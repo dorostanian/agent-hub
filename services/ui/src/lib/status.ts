@@ -160,7 +160,7 @@ const noEmoji = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const SIDEBAR_MAX = 60;
+const SIDEBAR_MAX = 160;
 const clip = (s: string) => (s.length > SIDEBAR_MAX ? `${s.slice(0, SIDEBAR_MAX - 1)}…` : s);
 
 export type SidebarLine = { kind: 'step' | 'waiting' | 'done' | 'state'; text: string; more: number };

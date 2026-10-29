@@ -148,8 +148,8 @@ test('sidebar line: current step, what it waits on, last done, else the state', 
   assert.equal(sidebarLine({ status_html: '', status_waiting: [ask] }, 'idle').kind, 'waiting');
   assert.deepEqual(sidebarLine({ status_html: '' }, 'idle'), { kind: 'state', text: 'idle', more: 0 });
   assert.equal(sidebarLine({ status_html: html }, 'offline').kind, 'state');
-  const long = sidebarLine({ status_html: `<b>Working on</b>\n• ${'x'.repeat(90)}` }, 'busy').text;
-  assert.equal(long.length, 60);
+  const long = sidebarLine({ status_html: `<b>Working on</b>\n• ${'x'.repeat(200)}` }, 'busy').text;
+  assert.equal(long.length, 160);
   assert.ok(long.endsWith('…'));
 });
 

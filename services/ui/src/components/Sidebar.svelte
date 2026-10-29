@@ -80,7 +80,7 @@
                 <!-- up to two lines: one line in the narrow desktop sidebar only showed "Waiting for CI on…" -->
                 <span class="flex min-w-0 items-start gap-0.5" title={`${line.kind === 'waiting' ? 'Waiting' : line.kind === 'done' ? 'Done' : 'Now'}: ${line.text}`} data-sidebar-line={line.kind}>
                   {#if line.kind === 'waiting'}<Hourglass size={10} class="mt-[3px] shrink-0" />{:else if line.kind === 'done'}<Check size={10} class="mt-[3px] shrink-0" />{/if}
-                  <span class="line-clamp-2 min-w-0 leading-snug break-words">{line.text}</span>
+                  <span class="line-clamp-4 min-w-0 leading-snug break-words">{line.text}</span>
                   {#if line.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
                   {#if line.kind === 'step' && active}<span class="flex shrink-0 items-center gap-0.5 opacity-70" title={`${active} running`}><Bot size={10} class="mt-px" />{active}</span>{/if}
                 </span>
