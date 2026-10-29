@@ -97,10 +97,12 @@ uv run agent-hub-node   # or: task node
 Run it at login with launchd:
 
 ```sh
-sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" deploy/com.agent-hub.node.plist \
+sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__UV__#$(command -v uv)#g" deploy/com.agent-hub.node.plist \
   > ~/Library/LaunchAgents/com.agent-hub.node.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.node.plist
 ```
+
+Update later with `task node:update` (or `deploy/update-node.sh`): fast-forward pull, `uv sync`, node tests, and a restart of the launchd job when node code changed. It prints the new commits and any changed rules or config, so the assistant can adapt its instructions.
 
 Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute path).
 

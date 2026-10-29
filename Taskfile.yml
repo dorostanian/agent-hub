@@ -31,6 +31,10 @@ tasks:
     dir: services/node
     cmd: uv run agent-hub-node
 
+  node:update:
+    desc: Pull the latest, sync and test the node, restart its launchd job if node code changed
+    cmd: deploy/update-node.sh
+
   test:
     desc: Hub and node tests, UI type check
     cmds:
