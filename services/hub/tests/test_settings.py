@@ -4,8 +4,8 @@ import time
 
 from sqlalchemy import select
 
-from app.hostinfo import LocalRules
-from app.models import Host
+from app.hostinfo import MemoryCache
+from app.models import Delivery, Host
 from tests.conftest import drain
 
 N = "/api/nodes/n1"
@@ -18,6 +18,7 @@ CAPS = {
     "compact": True,
     "schedules": "launchd",
     "rules": True,
+    "knowledge": True,
 }
 
 
@@ -97,7 +98,7 @@ def test_rules_local_text_never_stored(client, app):
 
 
 def test_local_rules_cache():
-    c = LocalRules(ttl=60)
+    c = MemoryCache(ttl=60)
     c.put("a", "x")
     assert c.get("a") == "x" and c.get("b") is None
     c.put("a", None)
@@ -144,3 +145,113 @@ def test_reload_rules_sends_line(client):
     assert d["cmd"] == "raw" and d["text"] == "[web] [rules] re-read" and d["ttl"] == 120
     client.post(f"{N}/register", json={"capabilities": {**CAPS, "rules": False}})
     assert client.post("/api/hosts/n1/settings/rules/reload").status_code == 409
+
+
+KNOWLEDGE = {
+    "dir": "/Users/x/.claude/projects/-Users-x-w/memory",
+    "count": 1,
+    "facts": [
+        {
+            "file": "wife.md",
+            "name": "wife",
+            "description": "PRIVATE wife phone",
+            "type": "user",
+            "body": "PRIVATE +31 6",
+        }
+    ],
+    "sections": ["People"],
+    "proposals": [{"id": "k1a2b3c", "op": "edit", "file": "wife.md", "summary": "PRIVATE x"}],
+}
+
+
+def stored_info(app) -> dict:
+    with app.state.Session() as s:
+        return s.scalar(select(Host).where(Host.name == "n1")).info
+
+
+def test_knowledge_listing_kept_in_memory_only(client, app):
+    client.post(f"{N}/register", json={"capabilities": CAPS})
+    q = app.state.broker.subscribe()
+    client.put(f"{N}/info", json={"parts": {"knowledge": KNOWLEDGE}, "req": "r1"})
+    [ev] = [d for e, d in drain(q) if e == "host_info"]
+    assert ev["req"] == "r1" and ev["parts"]["knowledge"]["facts"] == KNOWLEDGE["facts"]
+    got = client.get("/api/hosts/n1/settings").json()["info"]["knowledge"]
+    assert got["facts"][0]["body"] == "PRIVATE +31 6" and got["proposals"][0]["id"] == "k1a2b3c"
+    assert (got["count"], got["pending"]) == (1, 1)
+    stored = stored_info(app)["knowledge"]
+    assert "PRIVATE" not in str(stored_info(app))
+    assert set(stored) == {"dir", "count", "pending", "at"}
+    # after the memory ttl only the counts are left
+    app.state.knowledge.ttl = 0
+    time.sleep(0.01)
+    got = client.get("/api/hosts/n1/settings").json()["info"]["knowledge"]
+    assert got["facts"] is None and got["proposals"] is None and got["count"] == 1
+    # the listing carries text: larger than other parts, still bounded
+    big = {**KNOWLEDGE, "facts": [{"file": "a.md", "body": "x" * 300_000}]}
+    assert client.put(f"{N}/info", json={"parts": {"knowledge": big}}).status_code == 200
+    huge = {**KNOWLEDGE, "facts": [{"file": "a.md", "body": "x" * 1_100_000}]}
+    assert client.put(f"{N}/info", json={"parts": {"knowledge": huge}}).status_code == 413
+
+
+def test_knowledge_change_relayed_through_memory_once(client, app):
+    client.post(f"{N}/register", json={"capabilities": CAPS})
+    change = {
+        "op": "edit",
+        "file": "wife.md",
+        "description": "PRIVATE new",
+        "body": "PRIVATE +31 6 1111",
+    }
+    r = client.post("/api/hosts/n1/settings/knowledge", json=change)
+    assert r.status_code == 200
+    [d] = pending(client)
+    assert d == {
+        "cmd": "knowledge",
+        "req": r.json()["req"],
+        "ttl": 120,
+        "at": d["at"],
+        "delivery": d["delivery"],
+    }
+    with app.state.Session() as s:
+        assert "PRIVATE" not in str([x.payload for x in s.scalars(select(Delivery))])
+    # another node cannot take it; this node gets it once
+    assert client.get(f"/api/nodes/n2/knowledge/{d['req']}").status_code == 404
+    assert client.get(f"{N}/knowledge/{d['req']}").json() == change
+    assert client.get(f"{N}/knowledge/{d['req']}").status_code == 404
+    # delete relays only the file; an expired change is gone
+    r = client.post(
+        "/api/hosts/n1/settings/knowledge", json={"op": "delete", "file": "wife.md", "body": "x"}
+    )
+    app.state.knowledge_changes.ttl = 0
+    time.sleep(0.01)
+    assert client.get(f"{N}/knowledge/{r.json()['req']}").status_code == 404
+    app.state.knowledge_changes.ttl = 60
+    r = client.post("/api/hosts/n1/settings/knowledge", json={"op": "delete", "file": "wife.md"})
+    assert client.get(f"{N}/knowledge/{r.json()['req']}").json() == {
+        "op": "delete",
+        "file": "wife.md",
+    }
+
+
+def test_knowledge_change_validated(client):
+    client.post(f"{N}/register", json={"capabilities": CAPS})
+    url = "/api/hosts/n1/settings/knowledge"
+    for bad in (
+        {"op": "edit", "file": "MEMORY.md", "body": "x"},
+        {"op": "edit", "file": "../x.md", "body": "x"},
+        {"op": "edit", "file": "sub/x.md", "body": "x"},
+        {"op": "edit", "file": "x.txt", "body": "x"},
+        {"op": "edit", "file": "x.md", "type": "User Type"},
+        {"op": "edit", "file": "x.md", "body": "x" * 30_001},
+        {"op": "add", "file": "x.md", "type": "user", "description": "d"},
+        {"op": "chmod", "file": "x.md"},
+    ):
+        assert client.post(url, json=bad).status_code == 422, bad
+    assert pending(client) == []
+    # a node without a memory dir, or one older than this
+    for caps in ({**CAPS, "knowledge": False}, {k: v for k, v in CAPS.items() if k != "knowledge"}):
+        client.post(f"{N}/register", json={"capabilities": caps})
+        assert client.post(url, json={"op": "delete", "file": "x.md"}).status_code == 409
+    assert (
+        client.post("/api/hosts/n1/settings/refresh", json={"parts": ["knowledge"]}).status_code
+        == 200
+    )

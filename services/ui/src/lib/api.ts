@@ -1,5 +1,5 @@
 import type { Effort } from './effort';
-import type { HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
+import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
 import type { AppLink, Command, Host, Msg, PushSettings } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -46,6 +46,7 @@ export const api = {
   refreshHost: (host: string, parts: InfoPart[]) => req<{ req: string }>('POST', `${h(host)}/settings/refresh`, { parts }),
   runJob: (host: string, job: string) => req<{ req: string }>('POST', `${h(host)}/settings/schedules/${encodeURIComponent(job)}/run`),
   reloadRules: (host: string) => req<{ req: string }>('POST', `${h(host)}/settings/rules/reload`),
+  proposeFact: (host: string, change: FactChange) => req<{ req: string }>('POST', `${h(host)}/settings/knowledge`, change),
   links: () => req<AppLink[]>('GET', '/api/links'),
   putLinks: (links: AppLink[]) => req<AppLink[]>('PUT', '/api/links', { links }),
   read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),

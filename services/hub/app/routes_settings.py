@@ -19,7 +19,7 @@ from .core import enqueue, get_db, get_host, iso, now
 from .hostinfo import info_json
 from .models import Host, Setting
 from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
-from .schemas import PeersIn, RefreshIn
+from .schemas import KnowledgeChangeIn, PeersIn, RefreshIn
 
 router = APIRouter(prefix="/api")
 COMMAND_TTL = 120
@@ -90,7 +90,7 @@ async def host_settings(name: str, request: Request, s: Session = Depends(get_db
     return {
         "host": h.name,
         "capabilities": h.capabilities,
-        "info": info_json(request.app.state.local_rules, h),
+        "info": info_json(request.app.state.local_rules, h, request.app.state.knowledge),
     }
 
 
@@ -125,5 +125,27 @@ async def reload_rules(name: str, request: Request, s: Session = Depends(get_db)
     h = get_host(s, name)
     capable(h, "rules")
     payload = command("raw", text=RULES_RELOAD)
+    enqueue(request, s, h, payload)
+    return {"req": payload["req"]}
+
+
+@router.post("/hosts/{name}/settings/knowledge")
+async def knowledge_change(
+    name: str, body: KnowledgeChangeIn, request: Request, s: Session = Depends(get_db)
+):
+    """Propose a fact change. The text waits in hub memory for the node to fetch (the queued
+    command carries only its req); the node keeps it as a proposal and the assistant asks
+    the user to confirm in chat before anything is written."""
+    if body.file == "MEMORY.md":
+        raise HTTPException(422, "MEMORY.md is the index, it follows the facts")
+    if body.op == "add" and not (body.type and body.description and (body.body or "").strip()):
+        raise HTTPException(422, "a new fact needs a type, a description and a body")
+    h = get_host(s, name)
+    capable(h, "knowledge")
+    payload = command("knowledge")
+    change = body.model_dump(exclude_none=True)
+    if body.op == "delete":
+        change = {"op": "delete", "file": body.file}
+    request.app.state.knowledge_changes.put(payload["req"], {"host": h.name, "change": change})
     enqueue(request, s, h, payload)
     return {"req": payload["req"]}

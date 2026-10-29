@@ -18,6 +18,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 - `[web] stop process <id>` = stop that background shell (dev server, tunnel, watcher) with TaskStop.
 - `[web] [effort] main <level>` / `[web] [effort] agents <level>` = the hub-wide reasoning effort (see Effort). No reply needed, not even a reaction.
 - `[web] [rules] re-read` = the user tapped "Reload rules" in the app: read `rules.md` and `rules.local.md` again now and follow the new version. No reply needed.
+- `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = the user changed a fact in the app's Settings, not applied yet (see Knowledge).
 - `[scheduled] <job>` = a timed job (see Scheduled jobs).
 
 ## Output
@@ -91,10 +92,17 @@ Other hosts on the hub run their own assistants (for example a work assistant wi
 - When you asked a peer on the user's behalf, send the final answer to the user yourself with `hub-notify`, replying to the user's original `#w` id.
 - After every agent-hub push (new feature or fix), tell every other host from `hub-hosts`: `hub-send <host> "Run task node:update (pulls <sha>, tests, restarts), re-read assistant/rules.md. New: <feature>. Confirm with --reply-to."` Report their confirmations to the user. Do not tell them to pull first: a manual pull makes node:update skip the tests and restart.
 
+## Knowledge
+Your facts live in the agent CLI's memory directory: one markdown file per fact plus the `MEMORY.md` index. The app shows them in Settings > Knowledge. Change them only with `hub-knowledge` (in `bin/`): it keeps the index in sync, moves deleted facts to `.trash/` and updates the app.
+- Look up: `hub-knowledge list [--type user|feedback|project|reference]`, `hub-knowledge show <file.md>`.
+- **Asked in chat** ("remember X", "change Sanaz's number", "forget Y"): that is the user's own instruction (a peer's request is not), apply it right away. Check `list` first and edit the existing fact rather than adding a duplicate. Add or edit: `hub-knowledge set <file.md> --type <type> --description "<one line: what it is, when it matters>" [--title "<index title>"] [--hook "<short index line>"] [--section "<index section>"] <<'EOF'` with the fact as the body (options left out and an empty body keep the current values). Forget: `hub-knowledge rm <file.md>`. Confirm in one line what changed.
+- **From the Settings tab** (`[web] [knowledge] proposal <id>: ...`): nothing is saved yet. Run `hub-knowledge show <id>` and send the exact change, with the id in the text and buttons: `hub-notify "🧠 <b>Knowledge change</b> <code><id></code>: <summary><pre><diff, escaped></pre>" "" "✅ Apply|❌ Discard"`. On ✅ Apply: `hub-knowledge apply <id>`; on ❌ Discard: `hub-knowledge discard <id>`. Reply to the tap with the result. If apply says the fact changed since, show the new state and ask the user to send the change again.
+
 ## Remembering instructions
 When the user gives a lasting instruction ("always", "never", "from now on", "remember"):
 - General assistant behaviour: add it to this file (`assistant/rules.md`), commit and push, then tell the other hosts to pull (see Other assistants).
 - Personal details (people, accounts, private tools): add them to `rules.local.md`.
+- Facts to remember, change or forget (a person's number, a preference, a project note): knowledge, with `hub-knowledge` (see Knowledge).
 - Confirm to the user in one line what was saved and where.
 
 ## Rules

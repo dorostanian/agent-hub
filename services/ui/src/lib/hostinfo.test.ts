@@ -3,6 +3,13 @@ import { test } from 'node:test';
 import {
   ago,
   connectorRows,
+  factChange,
+  factFile,
+  factForm,
+  factProblem,
+  factTypes,
+  filterFacts,
+  validFactFile,
   contextPct,
   fmtTokens,
   jobWhen,
@@ -14,6 +21,7 @@ import {
   toggleTrusted,
   togglePair,
   type Capabilities,
+  type Fact,
   type Job,
   type PeerPolicy,
 } from './hostinfo.ts';
@@ -125,4 +133,87 @@ test('peer toggles: flip one direction, drop the entry when it matches trust', (
   assert.deepEqual(togglePair(POLICY, 'personal', 'bmw'), { allow: { 'personal>bmw': false } });
   assert.deepEqual(toggleTrusted(POLICY, 'bmw'), { trusted: ['personal', 'bmw'] });
   assert.deepEqual(toggleTrusted(POLICY, 'personal'), { trusted: [] });
+});
+
+const FACT: Fact = {
+  file: 'wife-sanaz.md',
+  name: 'wife-sanaz',
+  description: 'Wife Sanaz, phone',
+  type: 'user',
+  title: 'Wife Sanaz',
+  hook: 'Sanaz, phone',
+  section: 'People',
+  body: 'Sanaz, +31 6 0000.\n',
+  bytes: 200,
+  modified: '2026-10-29T10:00:00Z',
+};
+const FACTS: Fact[] = [
+  FACT,
+  { ...FACT, file: 'tea.md', name: 'tea', title: null, type: 'feedback', description: 'Likes tea', hook: null, body: 'Earl Grey' },
+  { ...FACT, file: 'repo.md', name: 'repo', title: 'Repo', type: 'project', description: 'agent-hub repo', body: null },
+  { ...FACT, file: 'loose.md', name: 'loose', title: null, type: null, description: '', body: 'x' },
+];
+
+test('knowledge tab: greyed without a memory dir, update for older nodes', () => {
+  assert.equal(tabState({ ...CAPS, knowledge: true }, 'knowledge'), 'ok');
+  assert.equal(tabState({ ...CAPS, knowledge: false }, 'knowledge'), 'off');
+  assert.equal(tabState(CAPS, 'knowledge'), 'update');
+  assert.equal(tabState({ ...CAPS, knowledge: null }, 'knowledge'), 'update');
+  assert.equal(tabState(CAPS, 'rules'), 'ok');
+});
+
+test('facts filter by type and every search word over all fields', () => {
+  assert.deepEqual(filterFacts(FACTS, '', '').length, 4);
+  assert.deepEqual(filterFacts(FACTS, 'user', '').map((f) => f.file), ['wife-sanaz.md']);
+  assert.deepEqual(filterFacts(FACTS, '', 'earl').map((f) => f.file), ['tea.md']);
+  assert.deepEqual(filterFacts(FACTS, '', 'SANAZ +31').map((f) => f.file), ['wife-sanaz.md']);
+  assert.deepEqual(filterFacts(FACTS, 'feedback', 'sanaz'), []);
+  assert.deepEqual(factTypes(FACTS), [['feedback', 1], ['other', 1], ['project', 1], ['user', 1]]);
+});
+
+test('fact file names: slug from the title, .md only, never the index or a path', () => {
+  assert.equal(factFile('Dentist (Dr. Smile)'), 'dentist-dr-smile.md');
+  assert.equal(factFile('Café Zoë'), 'cafe-zoe.md');
+  assert.equal(factFile('!!!'), '');
+  assert.ok(validFactFile('dentist.md'));
+  for (const bad of ['MEMORY.md', '../x.md', 'a/b.md', 'x.txt', '.x.md', '']) assert.ok(!validFactFile(bad), bad);
+});
+
+test('fact change: add sends all fields, edit only what changed, delete only the file', () => {
+  const add = { ...factForm(), file: 'tea.md', title: 'Tea', description: 'Likes tea', body: 'Earl Grey\n', section: 'People' };
+  assert.deepEqual(factChange(null, add), {
+    op: 'add',
+    file: 'tea.md',
+    title: 'Tea',
+    type: 'user',
+    description: 'Likes tea',
+    body: 'Earl Grey',
+    section: 'People',
+  });
+  const form = factForm(FACT);
+  assert.equal(form.title, 'Wife Sanaz');
+  assert.equal(factChange(FACT, form), null);
+  assert.deepEqual(factChange(FACT, { ...form, body: 'Sanaz, +31 6 1111.' }), {
+    op: 'edit',
+    file: 'wife-sanaz.md',
+    body: 'Sanaz, +31 6 1111.',
+  });
+  assert.deepEqual(factChange(FACT, { ...form, type: 'reference', description: ' New ' }), {
+    op: 'edit',
+    file: 'wife-sanaz.md',
+    type: 'reference',
+    description: 'New',
+  });
+  assert.deepEqual(factChange(FACT, form, 'delete'), { op: 'delete', file: 'wife-sanaz.md' });
+  // a fact outside the index gets a title from its name
+  assert.equal(factForm(FACTS[1]).title, 'tea');
+});
+
+test('fact form problems', () => {
+  const ok = { ...factForm(), file: 'tea.md', title: 'Tea', description: 'd', body: 'b' };
+  assert.equal(factProblem(ok, true), '');
+  assert.match(factProblem({ ...ok, file: 'MEMORY.md' }, true), /File name/);
+  assert.match(factProblem({ ...ok, body: ' ' }, true), /fact itself/);
+  assert.equal(factProblem({ ...ok, body: '' }, false), '');
+  assert.match(factProblem({ ...ok, description: '' }, false), /description/);
 });

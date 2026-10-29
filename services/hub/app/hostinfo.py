@@ -1,12 +1,14 @@
 """Per-assistant settings snapshot the node pushes (PUT /api/nodes/{name}/info): account,
-usage, connectors, live MCP status, host, schedules and rules, each with its time.
+usage, connectors, live MCP status, host, schedules, rules and knowledge, each with its time.
 
-The hub keeps only allowlisted account fields, and never stores rules.local.md text: that
-stays in memory for a few minutes, for the settings panel that asked for it.
+The hub keeps only allowlisted account fields, and never stores rules.local.md text or the
+assistant's knowledge (memory facts): those stay in memory for a few minutes, for the settings
+panel that asked for them. The DB only gets the fact and proposal counts.
 """
 
 import json
 import time
+from typing import Any
 
 from fastapi import HTTPException
 
@@ -32,33 +34,44 @@ OAUTH_KEYS = {
     "hasExtraUsageEnabled",
 }
 MAX_PART_BYTES = 128 * 1024
+# the knowledge listing carries the facts' text
+MAX_KNOWLEDGE_BYTES = 1024 * 1024
 LOCAL_TTL = 600.0
+KNOWLEDGE_MEMORY = ("facts", "sections", "proposals", "rejected")
 
 
-class LocalRules:
-    """rules.local.md text per host, in memory only, dropped after LOCAL_TTL seconds."""
+class MemoryCache:
+    """Values by key (rules.local.md text or a knowledge listing per host, a knowledge change
+    per request), in memory only, dropped after `ttl` seconds."""
 
     def __init__(self, ttl: float = LOCAL_TTL) -> None:
         self.ttl = ttl
-        self.items: dict[str, tuple[float, str]] = {}
+        self.items: dict[str, tuple[float, Any]] = {}
 
-    def put(self, host: str, text: str | None) -> None:
-        if text is None:
-            self.items.pop(host, None)
+    def put(self, key: str, value: Any) -> None:
+        if value is None:
+            self.items.pop(key, None)
         else:
-            self.items[host] = (time.monotonic(), text)
+            self.items[key] = (time.monotonic(), value)
 
-    def get(self, host: str) -> str | None:
-        item = self.items.get(host)
+    def get(self, key: str) -> Any:
+        item = self.items.get(key)
         if item and time.monotonic() - item[0] <= self.ttl:
             return item[1]
-        self.items.pop(host, None)
+        self.items.pop(key, None)
         return None
 
+    def pop(self, key: str) -> Any:
+        value = self.get(key)
+        self.items.pop(key, None)
+        return value
 
-def clean_part(name: str, data: dict) -> tuple[dict, str | None]:
-    """The section as stored, plus rules.local.md text (kept in memory only)."""
-    if len(json.dumps(data)) > MAX_PART_BYTES:
+
+def clean_part(name: str, data: dict) -> tuple[dict, Any]:
+    """The section as stored, plus what is kept in memory only: rules.local.md text, or the
+    knowledge facts and proposals."""
+    limit = MAX_KNOWLEDGE_BYTES if name == "knowledge" else MAX_PART_BYTES
+    if len(json.dumps(data)) > limit:
         raise HTTPException(413, f"info part {name} too large")
     local = None
     if name == "account":
@@ -70,6 +83,14 @@ def clean_part(name: str, data: dict) -> tuple[dict, str | None]:
         data = dict(data)
         text = data.pop("local_text", None)
         local = text if isinstance(text, str) else None
+    elif name == "knowledge":
+        local = {k: data.get(k) for k in KNOWLEDGE_MEMORY}
+        facts, proposals = data.get("facts"), data.get("proposals")
+        data = {
+            "dir": str(data.get("dir") or "")[:300],
+            "count": len(facts) if isinstance(facts, list) else 0,
+            "pending": len(proposals) if isinstance(proposals, list) else 0,
+        }
     return data, local
 
 
@@ -77,8 +98,15 @@ def with_local(part: dict, text: str | None) -> dict:
     return {**part, "local_text": text}
 
 
-def info_json(local: LocalRules, h: Host) -> dict:
+def with_knowledge(part: dict, kept: dict | None) -> dict:
+    """The stored counts plus the listing while it is in memory (facts null once gone)."""
+    return {**part, **(kept or dict.fromkeys(KNOWLEDGE_MEMORY))}
+
+
+def info_json(local: MemoryCache, h: Host, knowledge: MemoryCache | None = None) -> dict:
     info = dict(h.info or {})
     if "rules" in info:
         info["rules"] = with_local(info["rules"], local.get(h.name))
+    if "knowledge" in info and knowledge is not None:
+        info["knowledge"] = with_knowledge(info["knowledge"], knowledge.get(h.name))
     return info

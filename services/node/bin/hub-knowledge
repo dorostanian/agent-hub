@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""The assistant's knowledge (memory facts) on this host, kept in sync with its MEMORY.md index.
+
+hub-knowledge list [--type T]           facts: file, type, title, description; pending proposals
+hub-knowledge show <file.md>            a fact's text
+hub-knowledge show <id>                 a proposal from the app: the exact change as a diff
+hub-knowledge set <file.md> [--type T] [--name N] [--description D] [--title T] [--hook H]
+                  [--section S] < body  add or edit a fact now (the user asked in chat); options
+                                        left out and an empty stdin keep the current value
+hub-knowledge rm <file.md>              move a fact to .trash/ in the memory dir
+hub-knowledge apply <id>                apply a proposal the user confirmed
+hub-knowledge discard <id>              drop a proposal the user declined
+
+Every change re-sends the listing to the app's Settings > Knowledge tab.
+"""
+
+import argparse
+import os
+import sys
+from urllib.parse import quote
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import get, post  # noqa: E402
+
+FIELDS = ("type", "name", "description", "title", "hook", "section")
+
+
+def parse(argv: list[str], stdin=sys.stdin) -> tuple[str, str, dict | None]:
+    """(method, path, body) for the node's local API; a list filter rides in the body."""
+    ap = argparse.ArgumentParser(prog="hub-knowledge", description="Facts in the memory dir.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    ls = sub.add_parser("list")
+    ls.add_argument("--type")
+    sub.add_parser("show").add_argument("ref", help="file.md or proposal id")
+    st = sub.add_parser("set")
+    st.add_argument("file")
+    for f in FIELDS:
+        st.add_argument(f"--{f}")
+    sub.add_parser("rm").add_argument("file")
+    for cmd in ("apply", "discard"):
+        sub.add_parser(cmd).add_argument("id")
+    a = ap.parse_args(argv)
+    if a.cmd == "list":
+        return "GET", "/knowledge", {"type": a.type} if a.type else None
+    if a.cmd == "show":
+        if a.ref.endswith(".md"):
+            return "GET", f"/knowledge/facts/{quote(a.ref)}", None
+        return "GET", f"/knowledge/proposals/{quote(a.ref)}", None
+    if a.cmd == "set":
+        body = {"file": a.file, **{f: getattr(a, f) for f in FIELDS if getattr(a, f) is not None}}
+        text = "" if stdin.isatty() else stdin.read()
+        if text.strip():
+            body["body"] = text
+        return "POST", "/knowledge/set", body
+    if a.cmd == "rm":
+        return "POST", "/knowledge/rm", {"file": a.file}
+    return "POST", f"/knowledge/proposals/{quote(a.id)}/{a.cmd}", {}
+
+
+def rows(data: dict, kind: str | None = None) -> list[str]:
+    facts = [f for f in data.get("facts") or [] if not kind or f.get("type") == kind]
+    width = max((len(f["file"]) for f in facts), default=0)
+    out = [
+        f"{f['file']:<{width}}  {f.get('type') or '-':<9} {f.get('title') or f['name']}"
+        f": {f.get('description') or ''}".rstrip(" :")
+        for f in facts
+    ]
+    for p in data.get("proposals") or []:
+        out.append(f"pending {p['id']}: {p['op']} {p['file']}: {p.get('summary') or ''}")
+    return out or ["(no facts)"]
+
+
+def proposal_text(data: dict) -> str:
+    p = data["proposal"]
+    head = f"proposal {p['id']}: {p['op']} {p['file']}: {p.get('summary') or ''}"
+    stale = "\nWARNING: the fact changed since; apply will refuse." if data.get("stale") else ""
+    parts = [head + stale, data.get("diff") or "(fact unchanged)", data.get("index_diff") or ""]
+    return "\n\n".join(x.rstrip("\n") for x in parts if x)
+
+
+if __name__ == "__main__":
+    method, path, body = parse(sys.argv[1:])
+    result = get(path) if method == "GET" else post(path, body)
+    if path == "/knowledge":
+        print("\n".join(rows(result, (body or {}).get("type"))))
+    elif "proposal" in result:
+        print(proposal_text(result))
+    elif "text" in result:
+        print(result["text"], end="")
+    else:
+        print(result.get("done", result))

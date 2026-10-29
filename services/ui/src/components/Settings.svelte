@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bot, CalendarClock, MessageSquare, Network, Plug, ScrollText, Server, UserRound, X } from '@lucide/svelte';
+  import { Bot, Brain, CalendarClock, MessageSquare, Network, Plug, ScrollText, Server, UserRound, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { HOST_TABS, tabState, type HostTab } from '../lib/hostinfo';
   import { loadHost, loadPeers, panel } from '../lib/settings.svelte';
@@ -11,6 +11,7 @@
   import ChatSettings from './settings/ChatSettings.svelte';
   import ConnectorsTab from './settings/ConnectorsTab.svelte';
   import HostTab_ from './settings/HostTab.svelte';
+  import KnowledgeTab from './settings/KnowledgeTab.svelte';
   import Notice from './settings/Notice.svelte';
   import PeersSettings from './settings/PeersSettings.svelte';
   import RulesTab from './settings/RulesTab.svelte';
@@ -48,6 +49,7 @@
     connectors: { label: 'Connect', icon: Plug },
     schedules: { label: 'Jobs', icon: CalendarClock },
     rules: { label: 'Rules', icon: ScrollText },
+    knowledge: { label: 'Knowledge', icon: Brain },
   };
   const WHAT: Record<HostTab, string> = {
     chat: '',
@@ -56,6 +58,7 @@
     connectors: 'MCP connectors (opencode or no agent CLI found)',
     schedules: 'launchd jobs',
     rules: 'assistant rules',
+    knowledge: 'a memory directory (set MEMORY_DIR on the node if it lives elsewhere)',
   };
 </script>
 
@@ -112,14 +115,14 @@
             </button>
           {/each}
         </div>
-        <div class="mt-2.5 grid grid-cols-6" role="tablist" aria-label="Assistant settings">
+        <div class="-mx-1.5 mt-2.5 grid grid-cols-7" role="tablist" aria-label="Assistant settings">
           {#each HOST_TABS as t (t)}
             {@const st = tabState(caps, t)}
             {@const T = TABS[t]}
             <button
               role="tab"
               aria-selected={panel.tab === t}
-              class="flex flex-col items-center gap-0.5 border-b-2 px-0.5 pb-1.5 pt-1 text-[10.5px] transition-colors
+              class="flex flex-col items-center gap-0.5 border-b-2 px-0 pb-1.5 pt-1 text-[10px] tracking-tight transition-colors
                 {panel.tab === t ? 'border-accent text-accent' : 'border-transparent text-mute hover:text-ink'}
                 {st === 'ok' ? '' : 'opacity-45'}"
               title={st === 'off' ? `Not reported by this host` : st === 'update' ? 'Update the node to see this' : T.label}
@@ -140,7 +143,7 @@
       {:else}
         <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
           {#if state === 'update'}
-            <Notice tone="busy">{host.name} runs an older node that does not report settings. Update it on that laptop: <code class="font-mono">task node:update</code>.</Notice>
+            <Notice tone="busy">{host.name} runs an older node that does not report {caps ? WHAT[panel.tab].split(' (')[0] : 'settings'}. Update it on that laptop: <code class="font-mono">task node:update</code>.</Notice>
           {:else if state === 'off'}
             <Notice>{host.name} does not report {WHAT[panel.tab]}.</Notice>
           {:else if !s}
@@ -155,10 +158,12 @@
             <SchedulesTab {s} />
           {:else if panel.tab === 'rules'}
             <RulesTab {s} />
+          {:else if panel.tab === 'knowledge'}
+            <KnowledgeTab {s} />
           {/if}
         </div>
         <div class="safe-bottom flex border-t border-line px-4 pt-2">
-          <span class="self-center text-[10.5px] text-mute">Edits come in a later version.</span>
+          <span class="self-center text-[10.5px] text-mute">{panel.tab === 'knowledge' ? 'Changes apply after your yes in chat.' : 'Edits come in a later version.'}</span>
           <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
         </div>
       {/if}

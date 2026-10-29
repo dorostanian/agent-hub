@@ -22,7 +22,7 @@ from .core import (
     queue_effort,
     sse,
 )
-from .hostinfo import clean_part, with_local
+from .hostinfo import clean_part, with_knowledge, with_local
 from .models import Delivery, Host, Message
 from .peers import allowed, blocked_detail, get_policy
 from .render import push_text, render
@@ -289,10 +289,23 @@ async def info(name: str, body: InfoIn, request: Request, s: Session = Depends(g
         if part == "rules":
             request.app.state.local_rules.put(h.name, local)
             parts[part] = with_local(stored[part], local)
+        elif part == "knowledge":
+            request.app.state.knowledge.put(h.name, local)
+            parts[part] = with_knowledge(stored[part], local)
     h.info = stored
     s.commit()
     request.app.state.broker.publish("host_info", {"host": h.name, "parts": parts, "req": body.req})
     return {"ok": True}
+
+
+@router.get("/knowledge/{req}")
+async def knowledge_change(name: str, req: str, request: Request):
+    """A Settings-tab change for this node, once (it was only ever in memory)."""
+    item = request.app.state.knowledge_changes.get(req)
+    if not item or item["host"] != name:
+        raise HTTPException(404, "change expired or unknown")
+    request.app.state.knowledge_changes.pop(req)
+    return item["change"]
 
 
 @router.get("/peers")

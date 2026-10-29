@@ -19,11 +19,13 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import agents, commands, config, effort, info, tmux
+from . import agents, commands, config, effort, info, knowledge, tmux
 from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+# seconds the hub keeps a knowledge listing (and this node keeps it current)
+KNOWLEDGE_WATCH = 600
 
 
 class NotifyIn(BaseModel):
@@ -49,6 +51,23 @@ class PeerIn(BaseModel):
     to: str
     text: str
     reply_to: int | None = None
+
+
+class FactIn(BaseModel):
+    """hub-knowledge set: fields left out keep their current value."""
+
+    file: str
+    name: str | None = None
+    description: str | None = None
+    type: str | None = None
+    title: str | None = None
+    hook: str | None = None
+    section: str | None = None
+    body: str | None = None
+
+
+class FileIn(BaseModel):
+    file: str
 
 
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:
@@ -94,6 +113,9 @@ class Node:
         self.usage = info.UsageProbe()
         self.collecting: set[str] = set()
         self.info_pushed = 0.0
+        # the listing is re-sent on file changes while the app looked at it lately
+        self.knowledge_until = 0.0
+        self.knowledge_sig: tuple | None = None
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -177,6 +199,8 @@ class Node:
             self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
         elif cmd == "kickstart":
             self.spawn(self.run_job(str(p.get("job")), p.get("req")))
+        elif cmd == "knowledge":
+            self.spawn(self.knowledge_change(p.get("req")))
         else:
             log.warning("unknown command %s", cmd)
 
@@ -254,6 +278,7 @@ class Node:
             "compact": bool(cfg.assistant_dir and cfg.assistant_dir.is_dir()),
             "schedules": "launchd" if launchd else None,
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
+            "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
         }
 
     def collect(self, part: str, pane: str) -> dict | None:
@@ -275,6 +300,8 @@ class Node:
             return info.schedules(cfg.launch_agents)
         if part == "rules" and caps.get("rules") and cfg.assistant_dir:
             return info.rules(cfg.assistant_dir)
+        if part == "knowledge" and caps.get("knowledge"):
+            return self.knowledge_listing()
         return None
 
     async def push_info(self, parts, req: str | None = None) -> None:
@@ -319,6 +346,68 @@ class Node:
         except Exception as e:  # noqa: BLE001
             log.warning("info push failed: %s", e)
 
+    # knowledge: the memory dir, read and written only here
+
+    def knowledge_listing(self) -> dict:
+        d, pdir = self.cfg.memory_dir, self.cfg.knowledge_dir
+        self.knowledge_until = time.monotonic() + KNOWLEDGE_WATCH
+        self.knowledge_sig = knowledge.signature(d, pdir)
+        return knowledge.listing(d, pdir)
+
+    async def push_knowledge(self, req: str | None = None, rejected: str | None = None) -> None:
+        try:
+            data = await asyncio.to_thread(self.knowledge_listing)
+            if rejected:
+                data["rejected"] = rejected
+            r = await self.client.put("/info", json={"parts": {"knowledge": data}, "req": req})
+            r.raise_for_status()
+        except Exception as e:  # noqa: BLE001
+            log.warning("knowledge push failed: %s", e)
+
+    async def knowledge_change(self, req: str | None) -> None:
+        """A change from the app's Settings tab. Its text waits in hub memory (never the hub
+        DB): fetch it, keep it here as a proposal, and have the assistant ask the user."""
+        if not self.caps.get("knowledge") or not req:
+            return
+        r = await self.client.get(f"/knowledge/{quote(req)}")
+        if r.status_code == 404:
+            log.info("knowledge change %s expired on the hub", req)
+            return
+        r.raise_for_status()
+        d, pdir = self.cfg.memory_dir, self.cfg.knowledge_dir
+        try:
+            p = await asyncio.to_thread(knowledge.propose, d, pdir, r.json())
+        except knowledge.KnowledgeError as e:
+            await self.push_knowledge(req, rejected=str(e))
+            return
+        await self.inject(
+            one_line(f"[knowledge] proposal {p['id']}: {p['op']} {p['file']}: {p['summary']}")
+        )
+        await self.push_knowledge(req)
+
+    async def knowledge_do(self, fn, *args, push: bool = False):
+        """Run a hub-knowledge action; after a change send the new listing to the hub."""
+        if not self.caps.get("knowledge"):
+            raise HTTPException(404, "no memory directory on this host (set MEMORY_DIR)")
+        try:
+            out = await asyncio.to_thread(fn, *args)
+        except knowledge.KnowledgeError as e:
+            raise HTTPException(400, str(e)) from None
+        if push:
+            self.spawn(self.push_knowledge())
+        return out
+
+    async def watch_knowledge(self) -> None:
+        """Files changed outside hub-knowledge (the agent CLI writes memory itself): re-send
+        the listing while the app looked at it in the last minutes."""
+        if time.monotonic() > self.knowledge_until or not self.caps.get("knowledge"):
+            return
+        sig = await asyncio.to_thread(
+            knowledge.signature, self.cfg.memory_dir, self.cfg.knowledge_dir
+        )
+        if sig != self.knowledge_sig:
+            await self.push_knowledge()
+
     # state: agent -> hub
 
     def snapshot(self) -> dict:
@@ -354,6 +443,7 @@ class Node:
                 elif time.monotonic() - last_post > 15:
                     await self.client.post("/heartbeat")
                     last_post = time.monotonic()
+                await self.watch_knowledge()
             except Exception as e:  # noqa: BLE001
                 log.debug("state push failed: %s", e)
                 last = None
@@ -421,6 +511,42 @@ class Node:
         @api.post("/peer")
         async def peer(body: PeerIn):
             return await forward("POST", "/peer", body)
+
+        k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
+
+        @api.get("/knowledge")
+        async def knowledge_list():
+            return await self.knowledge_do(k.listing, *d())
+
+        @api.get("/knowledge/facts/{file}")
+        async def knowledge_fact(file: str):
+            path = await self.knowledge_do(k.fact_path, d()[0], file)
+            text = k.read(path)
+            if text is None:
+                raise HTTPException(404, f"no fact {file}")
+            return {"file": file, "text": text}
+
+        @api.post("/knowledge/set")
+        async def knowledge_set(body: FactIn):
+            change = {"op": "set", **body.model_dump(exclude_none=True)}
+            return {"done": await self.knowledge_do(k.apply, d()[0], change, push=True)}
+
+        @api.post("/knowledge/rm")
+        async def knowledge_rm(body: FileIn):
+            change = {"op": "delete", "file": body.file}
+            return {"done": await self.knowledge_do(k.apply, d()[0], change, push=True)}
+
+        @api.get("/knowledge/proposals/{pid}")
+        async def knowledge_show(pid: str):
+            return await self.knowledge_do(k.show, *d(), pid)
+
+        @api.post("/knowledge/proposals/{pid}/apply")
+        async def knowledge_apply(pid: str):
+            return {"done": await self.knowledge_do(k.apply_proposal, *d(), pid, push=True)}
+
+        @api.post("/knowledge/proposals/{pid}/discard")
+        async def knowledge_discard(pid: str):
+            return {"done": await self.knowledge_do(k.discard, d()[1], pid, push=True)}
 
         @api.get("/hosts")
         async def hosts():

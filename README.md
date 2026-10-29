@@ -8,7 +8,7 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
 - Message menu: right-click (desktop), long-press (touch) or the ⋯ button on a message for reply, copy text, read aloud, select text (touch), forward to another assistant (prefills that chat, never sends) and copy message id; actions and their order are set hub-wide in settings (`GET/PUT /api/settings/msgmenu`)
-- Settings in two scopes: **Agent-hub** (one value for the whole app: reasoning effort, assistant-to-assistant policy, message menu, apps; `/api/settings/...`) and **Assistants** (per host, picked in the panel: chat options and commands, plus read-only Host, Account with usage, Connectors with live MCP status, Jobs with "Run now" for brief, check-in and mail-watch, and Rules with "Reload rules"; `/api/hosts/{name}/settings/...`)
+- Settings in two scopes: **Agent-hub** (one value for the whole app: reasoning effort, assistant-to-assistant policy, message menu, apps; `/api/settings/...`) and **Assistants** (per host, picked in the panel: chat options and commands, plus read-only Host, Account with usage, Connectors with live MCP status, Jobs with "Run now" for brief, check-in and mail-watch, Rules with "Reload rules", and Knowledge: the assistant's memory facts to search, open, add, edit or delete, applied only after you confirm in chat; `/api/hosts/{name}/settings/...`)
 - Pinned status card per assistant (Working on / Done today)
 - Needs you: hand icon in the top bar, soft red with a count of open "Waiting on you" items across all assistants (muted at 0, pulses when an item arrives); its popup has a card per item with host, text, deadline, context, tap buttons and a reply box
 - Master state (idle, busy, compacting) with an Interrupt button; an idle master with subagents still running shows as working; the sidebar count is real work only (busy master, work subagents)
@@ -50,7 +50,7 @@ flowchart LR
 ```
 services/
   hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
-  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, stt-default, tts-default)
+  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-knowledge, stt-default, tts-default)
   ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
 deploy/  launchd template for the node
 ```
@@ -133,6 +133,8 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `CLAUDE_SETTINGS` | `~/.claude/settings.json` | `/effort` also saves the level as the CLI default for new sessions; the node puts the saved `effortLevel` keys back so your own sessions keep theirs. Empty: leave the file alone |
 | `CLAUDE_BIN` | `claude` on PATH, else the newest nvm install | Agent CLI for the settings snapshot (`auth status`, `/usage`, `mcp list`) |
 | `ASSISTANT_DIR` | `assistant/` in this repo | Rules, `assistant.env` (`ASSISTANT_CWD`, `COMPACT_AT`) for the settings snapshot |
+| `MEMORY_DIR` | the agent CLI's memory directory for `ASSISTANT_CWD` | Facts for the Knowledge tab and `hub-knowledge` (one `.md` per fact plus `MEMORY.md`) |
+| `KNOWLEDGE_STATE_DIR` | `services/node/data/knowledge` | Knowledge changes from the app waiting for the user's yes |
 | `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
 
 ### Voice
@@ -163,7 +165,9 @@ A change is queued to every node at once (offline nodes get it on reconnect); a 
 
 ### Assistant settings and peer policy
 
-Each node reports what it can show at register (`capabilities`: agent, version, account, mcp, model, compact, schedules, rules) and pushes a read-only snapshot per section (`PUT /api/nodes/{name}/info`): on connect, and when the app's Refresh asks for it (`info` command; commands carry `req` and a `ttl`, and the node ignores expired ones). Account uses `claude auth status --json` and allowlisted `oauthAccount` fields from `~/.claude.json`; usage runs `claude -p /usage` from `services/node/data/usage-probe` at most every 15 min; live connector status runs `claude mcp list` from `ASSISTANT_CWD` only on Refresh. Only names and statuses leave the laptop: no tokens, env values, MCP commands or URLs. `rules.local.md` text is never stored on the hub, only held in memory for 10 minutes. Older nodes report nothing and the app asks to update them.
+Each node reports what it can show at register (`capabilities`: agent, version, account, mcp, model, compact, schedules, rules, knowledge) and pushes a read-only snapshot per section (`PUT /api/nodes/{name}/info`): on connect, and when the app's Refresh asks for it (`info` command; commands carry `req` and a `ttl`, and the node ignores expired ones). Account uses `claude auth status --json` and allowlisted `oauthAccount` fields from `~/.claude.json`; usage runs `claude -p /usage` from `services/node/data/usage-probe` at most every 15 min; live connector status runs `claude mcp list` from `ASSISTANT_CWD` only on Refresh. Only names and statuses leave the laptop: no tokens, env values, MCP commands or URLs. `rules.local.md` text is never stored on the hub, only held in memory for 10 minutes. Older nodes report nothing and the app asks to update them.
+
+Knowledge: the node lists the facts in `MEMORY_DIR` (default: the agent CLI's memory directory for `ASSISTANT_CWD`) when the tab asks, and re-sends the list on changes for 10 minutes after. The hub keeps fact text in memory only (10 minutes); its DB gets just the counts. An add, edit or delete from the tab is not applied: the hub holds the change in memory until the node fetches it (the queued command carries only an id), the node saves it as a proposal and sends `[web] [knowledge] proposal <id>: <op> <file>: <summary>`, and the assistant shows the diff (`hub-knowledge show <id>`) and runs `hub-knowledge apply <id>` after the user's yes. Asked in chat, the assistant changes facts directly with `hub-knowledge set|rm`. Every write keeps `MEMORY.md` in sync; deletes move the file to `.trash/` in the memory directory. API: `POST /api/hosts/{name}/settings/knowledge`.
 
 Peer policy (hub-wide, "Assistant to assistant" in settings): a grid of who may message whom. A pair is allowed when set so by hand, else when either side is trusted (star). Without a saved policy every pair is allowed; the first save starts from the defaults (personal trusted, mondrio and bmw never directly, new hosts only with personal). A blocked `hub-send` gets 403 "blocked by hub policy; do not retry or relay, ask the user", and peer messages still queued for a newly blocked pair are dropped. API: `GET/PUT /api/settings/peers`, `GET /api/nodes/{name}/peers`.
 
@@ -201,6 +205,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
   send it that message (SendMessage).
 - `[web] stop process <id>`: stop that background shell (TaskStop with that task id).
+- `[web] [knowledge] proposal <id>: ...`: a fact change from the app. Show it (`hub-knowledge show <id>`)
+  with "✅ Apply|❌ Discard" buttons, then `hub-knowledge apply <id>` or `discard <id>`.
 - `[web] [effort] main <level>`: the node already switched this session (`/effort`); no reply.
   `[web] [effort] agents <level>`: pass `effort: "<level>"` on every subagent spawn (Agent tool)
   until the next such line; no reply.

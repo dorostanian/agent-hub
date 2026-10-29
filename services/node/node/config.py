@@ -5,8 +5,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from . import knowledge
 from .agents import DEFAULT_SCHEDULED_PATTERN
-from .info import find_claude
+from .info import assistant_env, find_claude
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -39,11 +40,19 @@ class Config:
     assistant_dir: Path | None = None
     launch_agents: Path | None = None
     probe_dir: Path | None = None
+    # the agent CLI's memory dir (facts + MEMORY.md) and where Settings-tab proposals wait
+    memory_dir: Path | None = None
+    knowledge_dir: Path | None = None
 
 
 def load() -> Config:
     load_dotenv(ROOT / ".env")
     inbox = os.getenv("INBOX_LOG")
+    assistant_dir = Path(
+        os.path.expanduser(os.getenv("ASSISTANT_DIR", ROOT.parent.parent / "assistant"))
+    )
+    memory = os.getenv("MEMORY_DIR")
+    cwd = assistant_env(assistant_dir / "assistant.env")["ASSISTANT_CWD"]
     return Config(
         name=os.environ["NODE_NAME"],
         hub_url=os.environ["HUB_URL"].rstrip("/"),
@@ -68,12 +77,14 @@ def load() -> Config:
         photo_dir=Path(os.path.expanduser(os.getenv("PHOTO_DIR", ROOT / "data" / "photos"))),
         claude_bin=find_claude(),
         claude_json=Path.home() / ".claude.json",
-        assistant_dir=Path(
-            os.path.expanduser(os.getenv("ASSISTANT_DIR", ROOT.parent.parent / "assistant"))
-        ),
+        assistant_dir=assistant_dir,
         launch_agents=(
             Path.home() / "Library" / "LaunchAgents" if sys.platform == "darwin" else None
         ),
         # `claude -p /usage` runs here: an empty folder, so no project settings or MCP load
         probe_dir=ROOT / "data" / "usage-probe",
+        memory_dir=Path(os.path.expanduser(memory)) if memory else knowledge.default_dir(cwd),
+        knowledge_dir=Path(
+            os.path.expanduser(os.getenv("KNOWLEDGE_STATE_DIR", ROOT / "data" / "knowledge"))
+        ),
     )

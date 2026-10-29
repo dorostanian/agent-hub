@@ -69,6 +69,8 @@ class Capabilities(BaseModel):
     compact: bool = False
     schedules: Literal["launchd"] | None = None
     rules: bool = False
+    # the agent CLI's memory directory (facts); None from nodes older than this
+    knowledge: bool | None = None
 
 
 class RegisterIn(BaseModel):
@@ -79,7 +81,9 @@ class RegisterIn(BaseModel):
     capabilities: Capabilities | None = None
 
 
-InfoPart = Literal["account", "usage", "connectors", "mcp_live", "host", "schedules", "rules"]
+InfoPart = Literal[
+    "account", "usage", "connectors", "mcp_live", "host", "schedules", "rules", "knowledge"
+]
 
 
 class InfoIn(BaseModel):
@@ -90,7 +94,22 @@ class InfoIn(BaseModel):
 
 
 class RefreshIn(BaseModel):
-    parts: list[InfoPart] = Field(min_length=1, max_length=7)
+    parts: list[InfoPart] = Field(min_length=1, max_length=8)
+
+
+class KnowledgeChangeIn(BaseModel):
+    """A fact change from the Settings tab, relayed to the node (never stored): add needs
+    type, description and body; edit sends the fields it changes; delete only the file."""
+
+    op: Literal["add", "edit", "delete"]
+    file: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.md$")
+    name: str | None = Field(None, max_length=100)
+    description: str | None = Field(None, max_length=1000)
+    type: str | None = Field(None, pattern=r"^[a-z][a-z0-9_-]{0,30}$")
+    title: str | None = Field(None, max_length=100)
+    hook: str | None = Field(None, max_length=300)
+    section: str | None = Field(None, max_length=100)
+    body: str | None = Field(None, max_length=30_000)
 
 
 class PeersIn(BaseModel):

@@ -1,7 +1,16 @@
 // Settings panel state, kept apart from the main store: which scope and tab is open, the
 // per-assistant snapshots and the hub-wide peer policy.
 import { api } from './api';
-import { mergeInfo, type HostInfo, type HostSettings, type HostTab, type InfoPart, type PeerPatch, type PeerPolicy } from './hostinfo';
+import {
+  mergeInfo,
+  type FactChange,
+  type HostInfo,
+  type HostSettings,
+  type HostTab,
+  type InfoPart,
+  type PeerPatch,
+  type PeerPolicy,
+} from './hostinfo';
 import { toast } from './store.svelte';
 
 export const panel = $state({
@@ -34,6 +43,8 @@ export function onHostInfo(ev: { host: string; parts: HostInfo; req: string | nu
   panel.refreshing[ev.host] = left;
   const kicked = ev.parts.schedules?.kicked;
   if (kicked && ev.req) toast(kicked.ok ? `${kicked.job} started on ${ev.host}` : `${kicked.job} did not start on ${ev.host}`);
+  const rejected = ev.parts.knowledge?.rejected;
+  if (rejected && ev.req) toast(`${ev.host} refused the change: ${rejected}`);
 }
 
 export async function refresh(name: string, parts: InfoPart[]) {
@@ -66,6 +77,18 @@ export async function reloadRules(name: string) {
     toast(`Reload sent to ${name}`);
   } catch (e) {
     toast(String(e));
+  }
+}
+
+/** A fact change goes to the assistant, which shows it in chat and applies it after a yes. */
+export async function proposeFact(name: string, change: FactChange): Promise<boolean> {
+  try {
+    await api.proposeFact(name, change);
+    toast(`Sent to ${name}: confirm the change in chat`);
+    return true;
+  } catch (e) {
+    toast(String(e));
+    return false;
   }
 }
 

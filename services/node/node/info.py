@@ -1,8 +1,9 @@
 """Settings snapshot for the hub: how this assistant is set up (read only).
 
-Sections: account, usage, connectors, mcp_live, host, schedules, rules. Each collector returns a
-small dict for PUT /info. Nothing here reads the Keychain or sends tokens, env values,
-headersHelper commands, MCP commands or URLs: only allowlisted fields and names.
+Sections: account, usage, connectors, mcp_live, host, schedules, rules (and knowledge, see
+knowledge.py). Each collector returns a small dict for PUT /info. Nothing here reads the Keychain
+or sends tokens, env values, headersHelper commands, MCP commands or URLs: only allowlisted
+fields and names.
 """
 
 import json
@@ -17,8 +18,8 @@ from pathlib import Path
 
 from . import agents, tmux
 
-PARTS = ("account", "usage", "connectors", "mcp_live", "host", "schedules", "rules")
-# collected on every connect; usage and mcp_live only when the user taps Refresh
+PARTS = ("account", "usage", "connectors", "mcp_live", "host", "schedules", "rules", "knowledge")
+# collected on every connect; usage, mcp_live and knowledge only when the app asks
 CHEAP = ("account", "connectors", "host", "schedules", "rules")
 SLOW = ("usage", "mcp_live")
 LABEL_PREFIX = "com.agent-hub.assistant-"

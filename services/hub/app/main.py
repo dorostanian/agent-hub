@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from . import routes_node, routes_push, routes_settings, routes_ui
 from .core import Broker, host_json
-from .hostinfo import LocalRules
+from .hostinfo import MemoryCache
 from .models import Host
 from .push import Pusher
 from .security import Guard
@@ -75,7 +75,10 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
 
     app.state.Session = sessionmaker(engine, expire_on_commit=False)
     app.state.broker = Broker()
-    app.state.local_rules = LocalRules()
+    app.state.local_rules = MemoryCache()
+    # the assistant's knowledge per host, and Settings-tab changes until the node fetches them
+    app.state.knowledge = MemoryCache()
+    app.state.knowledge_changes = MemoryCache(ttl=routes_settings.COMMAND_TTL)
     app.state.media_dir = data / "media"
     app.state.pusher = Pusher(app, data)
     app.include_router(routes_ui.router)

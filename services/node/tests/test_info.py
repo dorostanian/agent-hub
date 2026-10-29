@@ -6,6 +6,7 @@ import json
 import plistlib
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -412,6 +413,7 @@ def full_setup(tmp_path):
     plist(la / "com.agent-hub.assistant-brief.plist", "com.agent-hub.assistant-brief")
     cj = tmp_path / "claude.json"
     cj.write_text(json.dumps(CLAUDE_JSON))
+    (tmp_path / "memory").mkdir()
     return {
         "claude_bin": "/bin/claude",
         "claude_json": cj,
@@ -419,6 +421,8 @@ def full_setup(tmp_path):
         "launch_agents": la,
         "probe_dir": tmp_path / "probe",
         "project_dir": tmp_path,
+        "memory_dir": tmp_path / "memory",
+        "knowledge_dir": tmp_path / "proposals",
     }
 
 
@@ -441,11 +445,13 @@ def test_capabilities_and_register(tmp_path, fake, pane):
         "compact": True,
         "schedules": "launchd",
         "rules": True,
+        "knowledge": True,
     }
     # a bare host (tests' default config): nothing beyond the transcripts
     bare = make_node(tmp_path, handler)
     caps = bare.capabilities()
     assert caps["account"] is False and caps["schedules"] is None and caps["rules"] is False
+    assert caps["knowledge"] is False
     assert caps["version"] is None
 
 
@@ -518,7 +524,7 @@ def test_expired_kickstart_ignored_fresh_one_runs(tmp_path, fake, pane):
 def test_collect_skips_sections_the_host_does_not_report(tmp_path, pane):
     node = make_node(tmp_path, lambda r: httpx.Response(200, json={}))
     node.caps = node.capabilities()
-    for part in ("account", "usage", "connectors", "mcp_live", "schedules", "rules"):
+    for part in ("account", "usage", "connectors", "mcp_live", "schedules", "rules", "knowledge"):
         assert node.collect(part, "") is None
     assert node.collect("host", "")["tmux_target"] == "info-test:"
 
@@ -531,7 +537,15 @@ def test_config_load_points_at_real_sources(monkeypatch):
     monkeypatch.setenv("NODE_NAME", "x")
     monkeypatch.setenv("HUB_URL", "http://hub")
     monkeypatch.setenv("CLAUDE_BIN", "/opt/claude")
+    monkeypatch.setenv("ASSISTANT_CWD", "/Users/x/my.work")
+    monkeypatch.delenv("MEMORY_DIR", raising=False)
+    monkeypatch.delenv("KNOWLEDGE_STATE_DIR", raising=False)
     c = config.load()
     assert c.claude_bin == "/opt/claude" and c.claude_json.name == ".claude.json"
     assert c.assistant_dir.name == "assistant" and c.launch_agents.name == "LaunchAgents"
     assert c.probe_dir.parts[-2:] == ("data", "usage-probe")
+    # the agent CLI's memory dir for the session's cwd, unless MEMORY_DIR names one
+    assert c.memory_dir.parts[-3:] == ("projects", "-Users-x-my-work", "memory")
+    assert c.knowledge_dir.parts[-2:] == ("data", "knowledge")
+    monkeypatch.setenv("MEMORY_DIR", "~/facts")
+    assert config.load().memory_dir == Path.home() / "facts"

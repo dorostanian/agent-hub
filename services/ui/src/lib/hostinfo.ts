@@ -10,6 +10,8 @@ export type Capabilities = {
   compact: boolean;
   schedules: 'launchd' | null;
   rules: boolean;
+  /** the agent CLI's memory dir; null or missing from nodes older than this */
+  knowledge?: boolean | null;
 };
 
 type Stamped = { at?: string };
@@ -76,6 +78,32 @@ export type RulesInfo = Stamped & {
   /** in hub memory only for a few minutes; null once gone */
   local_text?: string | null;
 };
+export type Fact = {
+  file: string;
+  name: string;
+  description: string;
+  type: string | null;
+  /** from the MEMORY.md index line; null when the fact is not in the index */
+  title: string | null;
+  hook: string | null;
+  section: string | null;
+  /** null when too large to list */
+  body: string | null;
+  bytes: number;
+  modified: string;
+};
+export type FactOp = 'add' | 'edit' | 'delete';
+export type Proposal = { id: string; op: FactOp; file: string; summary: string; created: string };
+export type KnowledgeInfo = Stamped & {
+  dir?: string;
+  count?: number;
+  pending?: number;
+  /** in hub memory only for a few minutes; null once gone */
+  facts?: Fact[] | null;
+  sections?: string[] | null;
+  proposals?: Proposal[] | null;
+  rejected?: string | null;
+};
 export type HostInfo = Partial<{
   account: AccountInfo;
   usage: UsageInfo;
@@ -84,13 +112,14 @@ export type HostInfo = Partial<{
   host: HostInfoPart;
   schedules: SchedulesInfo;
   rules: RulesInfo;
+  knowledge: KnowledgeInfo;
 }>;
 export type InfoPart = keyof HostInfo;
 export type HostSettings = { host: string; capabilities: Capabilities | null; info: HostInfo };
 
 // tabs
 
-export const HOST_TABS = ['chat', 'host', 'account', 'connectors', 'schedules', 'rules'] as const;
+export const HOST_TABS = ['chat', 'host', 'account', 'connectors', 'schedules', 'rules', 'knowledge'] as const;
 export type HostTab = (typeof HOST_TABS)[number];
 
 /** What a tab refreshes. */
@@ -100,13 +129,21 @@ export const TAB_PARTS: Record<Exclude<HostTab, 'chat'>, InfoPart[]> = {
   connectors: ['connectors', 'mcp_live'],
   schedules: ['schedules'],
   rules: ['rules'],
+  knowledge: ['knowledge'],
 };
 
 /** 'ok' shows the tab, 'off' greys it (the host does not report it), 'update' = older node. */
 export function tabState(caps: Capabilities | null | undefined, tab: HostTab): 'ok' | 'off' | 'update' {
   if (tab === 'chat') return 'ok';
-  if (!caps) return 'update';
-  const on = { host: true, account: caps.account, connectors: caps.mcp, schedules: !!caps.schedules, rules: caps.rules }[tab];
+  if (!caps || (tab === 'knowledge' && caps.knowledge == null)) return 'update';
+  const on = {
+    host: true,
+    account: caps.account,
+    connectors: caps.mcp,
+    schedules: !!caps.schedules,
+    rules: caps.rules,
+    knowledge: !!caps.knowledge,
+  }[tab];
   return on ? 'ok' : 'off';
 }
 
@@ -169,6 +206,94 @@ export function jobWhen(j: Job): string {
   if (j.times.length) return j.times.join(' · ');
   if (j.interval) return j.interval % 60 ? `every ${j.interval}s` : `every ${j.interval / 60} min`;
   return j.keep_alive ? 'always on' : 'on demand';
+}
+
+// knowledge (the assistant's memory facts)
+
+export const FACT_TYPES = ['user', 'feedback', 'project', 'reference'];
+const FACT_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.md$/;
+
+export const factLabel = (f: Fact) => f.title || f.name || f.file;
+export const validFactFile = (file: string) => FACT_FILE.test(file) && file !== 'MEMORY.md';
+
+/** "Dentist (Dr. Smile)" -> "dentist-dr-smile.md" */
+export function factFile(title: string): string {
+  const slug = title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/, '');
+  return slug ? `${slug}.md` : '';
+}
+
+/** Facts of one type ('' = all) matching every word of the query in any field. */
+export function filterFacts(facts: Fact[], type: string, query: string): Fact[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return facts.filter((f) => {
+    if (type && f.type !== type) return false;
+    const hay = [f.file, f.name, f.title, f.description, f.hook, f.body].join('\n').toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** [type, count] by count, then name; facts without a type count as "other". */
+export function factTypes(facts: Fact[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const f of facts) n.set(f.type || 'other', (n.get(f.type || 'other') ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+export type FactForm = { file: string; title: string; type: string; description: string; hook: string; section: string; body: string };
+
+export function factForm(f?: Fact | null): FactForm {
+  return {
+    file: f?.file ?? '',
+    title: f ? factLabel(f) : '',
+    type: f?.type ?? 'user',
+    description: f?.description ?? '',
+    hook: f?.hook ?? '',
+    section: f?.section ?? '',
+    body: f?.body ?? '',
+  };
+}
+
+export type FactChange = { op: FactOp; file: string } & Partial<Omit<FactForm, 'file'>>;
+
+/** What to send: an add with every field, an edit with only the changed ones (null = no
+ * change), a delete with only the file. */
+export function factChange(before: Fact | null, form: FactForm, op: FactOp = before ? 'edit' : 'add'): FactChange | null {
+  if (op === 'delete') return before ? { op, file: before.file } : null;
+  const next = {
+    title: form.title.trim(),
+    type: form.type,
+    description: form.description.trim(),
+    hook: form.hook.trim(),
+    body: form.body.replace(/\s+$/, ''),
+  };
+  if (!before) {
+    const out: FactChange = { op: 'add', file: form.file.trim(), ...next };
+    if (form.section) out.section = form.section;
+    if (!out.hook) delete out.hook;
+    return out;
+  }
+  const cur = factForm(before);
+  const out: FactChange = { op: 'edit', file: before.file };
+  for (const k of ['title', 'type', 'description', 'hook', 'body'] as const) {
+    if (next[k] !== (k === 'body' ? cur.body.replace(/\s+$/, '') : cur[k].trim())) out[k] = next[k];
+  }
+  return Object.keys(out).length > 2 ? out : null;
+}
+
+/** Why the form cannot be sent yet ('' = it can). */
+export function factProblem(form: FactForm, adding: boolean): string {
+  if (adding && !validFactFile(form.file.trim())) return 'File name: letters, digits, - or _, ending in .md';
+  if (!form.title.trim()) return 'Add a title';
+  if (!form.description.trim()) return 'Add a description';
+  if (adding && !form.body.trim()) return 'Add the fact itself';
+  return '';
 }
 
 // peer policy (hub-wide)
