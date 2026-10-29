@@ -1,7 +1,8 @@
 import { api } from './api';
+import { auth, checkAuth } from './auth.svelte';
 import { DEFAULT_EFFORT, type Effort } from './effort';
 import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
-import { onHostInfo, onPeers } from './settings.svelte';
+import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
@@ -145,12 +146,18 @@ export async function toggleMute(host: string) {
 /** Tell the hub whether this device has the app visible (and which host is open),
  * so it skips OS pushes for messages that show in-app. */
 export function reportPresence() {
+  if (auth.state !== 'open') return;
   const visible = document.visibilityState === 'visible';
   api.presence(deviceId, visible ? store.current : null, visible).catch(() => {});
 }
 
-/** Open a deep link like `/?host=x#m12` (from a notification click). */
+/** Open a deep link like `/?host=x#m12` (from a notification click); after unlock if locked. */
+let deepLink: string | null = null;
 export function openLink(url: string) {
+  if (auth.state !== 'open') {
+    deepLink = url;
+    return;
+  }
   const u = new URL(url, location.origin);
   const host = u.searchParams.get('host');
   if (host) select(host);
@@ -167,9 +174,11 @@ export function openLink(url: string) {
   if (location.search || location.hash) history.replaceState(null, '', '/');
 }
 
+let es: EventSource | null = null;
 function connect() {
-  const es = new EventSource('/api/events');
-  es.onopen = async () => {
+  if (es) return;
+  const src = (es = new EventSource('/api/events'));
+  src.onopen = async () => {
     store.connected = true;
     api.links().then((l) => (store.links = l)).catch(() => {});
     api.effort().then((e) => (store.effort = e)).catch(() => {});
@@ -184,26 +193,35 @@ function connect() {
     if (store.current) await loadMessages(store.current);
     reportPresence();
   };
-  es.onerror = () => (store.connected = false);
-  es.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
-  es.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
-  es.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
-  es.addEventListener('msgmenu', (e) => setMenuPrefs(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener('host_info', (e) => onHostInfo(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener('peers', (e) => onPeers(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
-  es.addEventListener('message', (e) => {
+  src.onerror = () => {
+    store.connected = false;
+    // closed for good (401 when locked, or an error page): ask the hub before trying again
+    if (src.readyState !== EventSource.CLOSED || es !== src) return;
+    es = null;
+    checkAuth().then(() => auth.state === 'open' && setTimeout(() => auth.state === 'open' && connect(), 3000));
+  };
+  src.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
+  src.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
+  src.addEventListener('msgmenu', (e) => setMenuPrefs(JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('host_info', (e) => onHostInfo(JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('peers', (e) => onPeers(JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('message', (e) => {
     const m = JSON.parse((e as MessageEvent).data);
     announce(m);
     upsertMsg(m);
   });
 }
 
-export async function init() {
-  api.me().then((me) => (store.me = me)).catch(() => {});
+/** Once at startup; the data comes with start() after the PIN lock says this device is open. */
+export function init() {
   unlockAudio();
   const link = new URLSearchParams(location.search).get('host');
-  if (link) store.current = link;
+  if (link) {
+    store.current = link;
+    deepLink = location.href;
+  }
   document.addEventListener('visibilitychange', () => {
     markReadSoon();
     reportPresence();
@@ -213,8 +231,39 @@ export async function init() {
   setInterval(reportPresence, 30_000);
   reportPresence();
   navigator.serviceWorker?.addEventListener('message', (e) => e.data?.open && openLink(e.data.open));
+}
+
+/** Unlocked: load everything and listen for live events. */
+export function start() {
+  api.me().then((me) => (store.me = me)).catch(() => {});
   connect();
-  if (link) openLink(location.href);
+  const link = deepLink;
+  deepLink = null;
+  if (link) openLink(link);
+}
+
+/** Locked: close the event stream and drop everything loaded, so no data stays in the app. */
+export function stop() {
+  es?.close();
+  es = null;
+  Object.assign(store, {
+    hosts: [],
+    links: [],
+    messages: {},
+    hasMore: {},
+    replyTo: null,
+    connected: false,
+    me: null,
+    sidebar: false,
+    palette: null,
+    help: false,
+    settings: false,
+    agent: null,
+    needs: null,
+    toast: '',
+    muted: [],
+  });
+  Object.assign(panel, { hosts: {}, refreshing: {}, peers: null });
 }
 
 let tempId = 0;

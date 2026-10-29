@@ -26,6 +26,12 @@ tasks:
       - npm ci
       - npm run build
 
+  pin:reset:
+    desc: Clear the app PIN and sign out every device (database only, run on the hub machine)
+    dir: services/hub
+    prompt: Clear the PIN and sign out every device?
+    cmd: uv run python -m app.pin_reset
+
   node:
     desc: Run the node daemon on this laptop (reads services/node/.env)
     dir: services/node

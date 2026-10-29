@@ -12,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
-from . import routes_node, routes_push, routes_settings, routes_ui
+from . import routes_auth, routes_node, routes_push, routes_settings, routes_ui
+from .auth import PinLock
 from .core import Broker, host_json
 from .hostinfo import MemoryCache
 from .models import Host
@@ -65,6 +66,8 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
         task.cancel()
 
     app = FastAPI(title="agent-hub", lifespan=lifespan)
+    # Guard (added last) runs first: host and origin checks, then the PIN lock
+    app.add_middleware(PinLock)
     app.add_middleware(Guard)
     engine = create_engine(db_url, connect_args={"check_same_thread": False})
 
@@ -81,6 +84,8 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.state.knowledge_changes = MemoryCache(ttl=routes_settings.COMMAND_TTL)
     app.state.media_dir = data / "media"
     app.state.pusher = Pusher(app, data)
+    app.state.pin_attempts = asyncio.Lock()  # one PIN check at a time, hub-wide
+    app.include_router(routes_auth.router)
     app.include_router(routes_ui.router)
     app.include_router(routes_node.router)
     app.include_router(routes_push.router)

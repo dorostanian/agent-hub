@@ -2,7 +2,7 @@
 
 A web chat app for always-on AI assistants. Each laptop runs its own assistant in a tmux session; a small **node** daemon on each laptop connects it to one central **hub**. The hub serves a mobile and desktop chat UI that lists every assistant by name.
 
-Access is limited to your Tailscale tailnet. There is no app-level login; when served through `tailscale serve`, the `Tailscale-User-Login` header is shown in the UI. The hub only answers to its allowed host names (against DNS rebinding), refuses cross-site writes, and with `HUB_ALLOWED_LOGINS` set only serves those Tailscale users (tagged devices have no login and are refused).
+Access is limited to your Tailscale tailnet, and the web app is locked with a 4-digit PIN ([PIN lock](#pin-lock)). When served through `tailscale serve`, the `Tailscale-User-Login` header is shown in the UI. The hub only answers to its allowed host names (against DNS rebinding), refuses cross-site writes, and with `HUB_ALLOWED_LOGINS` set only serves those Tailscale users (tagged devices have no login and are refused).
 
 ## Features
 
@@ -174,6 +174,17 @@ Peer policy (hub-wide, "Assistant to assistant" in settings): a grid of who may 
 ### Notifications
 
 Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. The bell on each assistant in the sidebar (shows on hover on desktop, always on mobile) mutes that assistant on every device: no push, toast or sound anywhere, while the unread count still updates. The mute is stored per host on the hub (`/api/push/mutes`) and every open app updates live. On iPhone, add the app to the Home Screen first (iOS 16.4+).
+
+### PIN lock
+
+The web app and every browser API (REST, SSE, uploads, push settings, media) need an unlocked device; without one the hub answers 401 and the app shows the lock screen. The first open asks to set a 4-digit PIN (enter and repeat). After that each device asks again after 24 h without use: the timer restarts with every use, background traffic (event stream, presence, read markers) does not count. Settings, Agent-hub, PIN lock: change the PIN (needs the current one, signs out the other devices), Lock now (this device), Sign out all devices.
+
+- The PIN is stored as a salted scrypt hash. The device cookie (HttpOnly, SameSite=Strict, Secure over https) holds a random token; the hub keeps only its SHA-256 (`sessions` table).
+- After 5 wrong PINs, attempts are blocked hub-wide for 1 min, then 5, 15 and 60 min for each further miss; a correct PIN resets the count. Attempts are logged without the PIN.
+- Nodes and scripts need no PIN: nodes call `/api/nodes/<name>/...` and download voice notes and photos from `/media/...`, and the `hub-*` scripts only talk to their local node. A browser (it always sends `Sec-Fetch-Mode`) needs a session for those paths too.
+- Forgot the PIN: on the hub machine run `task pin:reset` (Docker: `docker compose exec hub uv run --no-dev python -m app.pin_reset`). It clears the PIN, the lockout and every session straight in the database; the next open asks for a new PIN.
+
+API: `GET /api/auth/status`, `POST /api/auth/setup`, `/unlock`, `/lock`, `/change`, `/signout-all`.
 
 ### Keyboard shortcuts
 

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import AgentPanel from './components/AgentPanel.svelte';
   import Composer from './components/Composer.svelte';
   import Help from './components/Help.svelte';
+  import Lock from './components/Lock.svelte';
   import Logo from './components/Logo.svelte';
   import MessageMenu from './components/MessageMenu.svelte';
   import HostHeader from './components/HostHeader.svelte';
@@ -13,11 +14,20 @@
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusLine from './components/StatusLine.svelte';
-  import { init, interrupt, select, store } from './lib/store.svelte';
+  import { auth, checkAuth, watch401 } from './lib/auth.svelte';
+  import { init, interrupt, select, start, stop, store } from './lib/store.svelte';
 
   onMount(() => {
+    watch401();
     init();
+    checkAuth();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+
+  // PIN lock: data only while this device is unlocked; locking drops it again
+  $effect(() => {
+    const state = auth.state;
+    untrack(() => (state === 'open' ? start() : state !== 'checking' && stop()));
   });
 
   $effect(() => {
@@ -28,6 +38,7 @@
   });
 
   function onKey(e: KeyboardEvent) {
+    if (auth.state !== 'open') return;
     const mod = e.metaKey || e.ctrlKey;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName);
     if (mod && e.key.toLowerCase() === 'k') {
@@ -60,39 +71,43 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="flex h-dvh overflow-hidden">
-  <div class="hidden w-64 shrink-0 border-r border-line md:block">
-    <Sidebar />
+{#if auth.state !== 'open'}
+  <Lock />
+{:else}
+  <div class="flex h-dvh overflow-hidden">
+    <div class="hidden w-64 shrink-0 border-r border-line md:block">
+      <Sidebar />
+    </div>
+    <MobileDrawer />
+
+    <main class="flex min-w-0 flex-1 flex-col">
+      {#if store.current}
+        <HostHeader />
+        <Messages />
+        <StatusLine />
+        <Composer />
+      {:else}
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <Logo class="size-12 opacity-80" />
+          <p class="max-w-xs text-[12.5px] leading-relaxed text-mute">
+            {store.connected ? 'Waiting for an assistant to connect. Run a node on a laptop to get started.' : 'Connecting to the hub…'}
+          </p>
+          <button class="rounded-lg border border-line px-3 py-1.5 text-[12px] md:hidden" onclick={() => (store.sidebar = true)}>Assistants</button>
+        </div>
+      {/if}
+    </main>
   </div>
-  <MobileDrawer />
 
-  <main class="flex min-w-0 flex-1 flex-col">
-    {#if store.current}
-      <HostHeader />
-      <Messages />
-      <StatusLine />
-      <Composer />
-    {:else}
-      <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <Logo class="size-12 opacity-80" />
-        <p class="max-w-xs text-[12.5px] leading-relaxed text-mute">
-          {store.connected ? 'Waiting for an assistant to connect. Run a node on a laptop to get started.' : 'Connecting to the hub…'}
-        </p>
-        <button class="rounded-lg border border-line px-3 py-1.5 text-[12px] md:hidden" onclick={() => (store.sidebar = true)}>Assistants</button>
-      </div>
-    {/if}
-  </main>
-</div>
+  <AgentPanel />
+  <NeedsYou />
+  <Settings />
+  <Palette />
+  <Help />
+  <MessageMenu />
 
-<AgentPanel />
-<NeedsYou />
-<Settings />
-<Palette />
-<Help />
-<MessageMenu />
-
-{#if store.toast}
-  <div class="toast-top pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4">
-    <div class="rounded-full bg-ink px-3.5 py-1.5 text-[12px] text-panel shadow-lg">{store.toast}</div>
-  </div>
+  {#if store.toast}
+    <div class="toast-top pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4">
+      <div class="rounded-full bg-ink px-3.5 py-1.5 text-[12px] text-panel shadow-lg">{store.toast}</div>
+    </div>
+  {/if}
 {/if}

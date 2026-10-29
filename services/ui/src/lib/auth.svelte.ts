@@ -1,0 +1,104 @@
+// PIN lock: is this device unlocked? The hub answers 401 to every data request without a
+// session (expired after 24 h without use, locked, or signed out elsewhere); any 401 brings
+// the lock screen back. The session cookie is HttpOnly, so the app only ever asks the hub.
+
+export type AuthState = 'checking' | 'offline' | 'setup' | 'locked' | 'open';
+
+export const auth = $state({
+  state: 'checking' as AuthState,
+  /** PIN attempts are blocked hub-wide until this time (ms epoch, 0 = allowed) */
+  blockedUntil: 0,
+});
+
+type Status = { pin_set: boolean; unlocked: boolean; retry_after: number };
+
+function apply(s: Status) {
+  auth.state = s.unlocked ? 'open' : s.pin_set ? 'locked' : 'setup';
+  auth.blockedUntil = s.retry_after ? Date.now() + s.retry_after * 1000 : 0;
+}
+
+let checking: Promise<void> | null = null;
+export function checkAuth(): Promise<void> {
+  checking ??= (async () => {
+    try {
+      const r = await fetch('/api/auth/status');
+      if (!r.ok) throw new Error(String(r.status));
+      apply(await r.json());
+    } catch {
+      // hub not reachable: an open app keeps trying to reconnect, a fresh one waits here
+      if (auth.state !== 'open') auth.state = 'offline';
+    } finally {
+      checking = null;
+    }
+  })();
+  return checking;
+}
+
+/** Any 401 from the hub means this device is locked now. Covers every fetch in the app. */
+export function watch401() {
+  const orig = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const r = await orig(input, init);
+    if (r.status === 401 && auth.state === 'open') {
+      auth.state = 'locked';
+      checkAuth();
+    }
+    return r;
+  };
+}
+
+const post = (path: string, body?: unknown) =>
+  fetch(path, {
+    method: 'POST',
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+const minutes = (s: number) => (s >= 60 ? `${Math.ceil(s / 60)} min` : `${s} s`);
+
+/** A PIN request; resolves to an error to show, or null when it worked. */
+async function pinCall(path: string, body: unknown, unlocks: boolean): Promise<string | null> {
+  let r: Response;
+  try {
+    r = await post(path, body);
+  } catch {
+    return 'Cannot reach the hub.';
+  }
+  const data = await r.json().catch(() => ({}));
+  if (r.ok) {
+    if (unlocks) apply(data);
+    return null;
+  }
+  const d = data.detail ?? {};
+  if (r.status === 403 || r.status === 429) {
+    const wait = Number(d.retry_after) || 0;
+    auth.blockedUntil = wait ? Date.now() + wait * 1000 : 0;
+    if (r.status === 429) return 'Too many tries.';
+    if (wait) return `Wrong PIN. Attempts paused for ${minutes(wait)}.`;
+    const left = Number(d.tries_left) || 0;
+    return left ? `Wrong PIN. ${left} ${left === 1 ? 'try' : 'tries'} left before a pause.` : 'Wrong PIN.';
+  }
+  if (r.status === 409) {
+    await checkAuth();
+    return typeof d === 'string' ? `${d[0].toUpperCase()}${d.slice(1)}.` : 'Try again.';
+  }
+  return `Error ${r.status}.`;
+}
+
+export const setupPin = (pin: string) => pinCall('/api/auth/setup', { pin }, true);
+export const unlock = (pin: string) => pinCall('/api/auth/unlock', { pin }, true);
+export const changePin = (current: string, pin: string) =>
+  pinCall('/api/auth/change', { current, pin }, false);
+
+/** End this device's session. */
+export async function lockNow() {
+  await post('/api/auth/lock').catch(() => {});
+  auth.state = 'locked';
+}
+
+/** End every device's session, this one too. */
+export async function signOutAll() {
+  const r = await post('/api/auth/signout-all');
+  if (!r.ok && r.status !== 401) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+  auth.state = 'locked';
+}

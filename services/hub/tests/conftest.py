@@ -1,7 +1,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import COOKIE, create_session
 from app.main import create_app
+
+BASE = "http://127.0.0.1:8790"
 
 
 @pytest.fixture
@@ -14,8 +17,17 @@ def app(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(app):
-    with TestClient(app, base_url="http://127.0.0.1:8790") as c:
+    """An unlocked browser: its session is made directly, no PIN involved."""
+    with TestClient(app, base_url=BASE) as c:
+        with app.state.Session() as s:
+            c.cookies.set(COOKIE, create_session(s))
         yield c
+
+
+@pytest.fixture
+def anon(client, app):
+    """A second client without a session (the app is already started by `client`)."""
+    return TestClient(app, base_url=BASE)
 
 
 def drain(q):

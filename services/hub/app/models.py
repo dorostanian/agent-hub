@@ -108,3 +108,15 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON)
+
+
+class BrowserSession(Base):
+    """An unlocked device (PIN lock). Only the SHA-256 of the cookie token is stored."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    # sliding expiry: written at most every few minutes, not on every request
+    last_used: Mapped[datetime] = mapped_column(DateTime)

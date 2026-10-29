@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 import uuid
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .auth import check_session
 from .core import (
     enqueue,
     get_db,
@@ -59,6 +61,7 @@ IMAGE_EXT = {
 }
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
 MAX_PHOTOS = 10
+SESSION_RECHECK = 15  # seconds between session checks on an open event stream
 
 
 def save_media(request: Request, upload: UploadFile) -> str:
@@ -362,9 +365,11 @@ async def put_msgmenu(body: MessageMenuIn, request: Request, s: Session = Depend
 @router.get("/events")
 async def events(request: Request):
     broker = request.app.state.broker
+    session = request.state.session  # token hash, set by the PIN lock
 
     async def stream():
         q = broker.subscribe()
+        checked = time.monotonic()
         try:
             yield "retry: 2000\n\n"
             while True:
@@ -375,6 +380,12 @@ async def events(request: Request):
                     yield ": ping\n\n"
                 if await request.is_disconnected():
                     break
+                # a locked, expired or signed-out device stops getting events
+                if time.monotonic() - checked > SESSION_RECHECK:
+                    checked = time.monotonic()
+                    with request.app.state.Session() as s:
+                        if not check_session(s, session)[0]:
+                            break
         finally:
             broker.unsubscribe(q)
 

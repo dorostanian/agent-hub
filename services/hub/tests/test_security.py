@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 from starlette.datastructures import Headers
 
+from app.auth import COOKIE, create_session
 from app.security import check, host_ok
 
 N = "/api/nodes/test-node"
@@ -67,6 +68,8 @@ def test_login_allowlist():
 def test_login_allowlist_env(app, monkeypatch):
     monkeypatch.setenv("HUB_ALLOWED_LOGINS", "amin@example.com")
     with TestClient(app, base_url="http://127.0.0.1:8790") as c:
+        with app.state.Session() as s:
+            c.cookies.set(COOKIE, create_session(s))
         assert c.get("/api/hosts").status_code == 200
         bad = {"X-Forwarded-For": "100.64.0.2", "Tailscale-User-Login": "eve@example.com"}
         assert c.get("/api/hosts", headers=bad).status_code == 403
