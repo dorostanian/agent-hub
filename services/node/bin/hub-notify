@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Send a message to the hub.
+
+  hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]] [--voice]
+
+html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
+Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label": "Qty",
+"type": "text|textarea|number|select|multiselect|date|toggle", "options": [...], "required": true,
+"default": ..., "placeholder": "..."}]}
+"""
+
+import argparse
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import msg_id, post, text_arg  # noqa: E402
+
+p = argparse.ArgumentParser(
+    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+)
+p.add_argument("html")
+p.add_argument("reply_to", nargs="?", default="")
+p.add_argument("buttons", nargs="?", default="")
+p.add_argument("--form", help="form spec as JSON")
+p.add_argument("--select", help='options separated by "|"')
+p.add_argument("--multi", action="store_true", help="allow several selections")
+p.add_argument("--voice", action="store_true", help="also attach a spoken version (TTS_CMD)")
+a = p.parse_args()
+
+body = {"html": text_arg(a.html), "voice": a.voice}
+if a.reply_to:
+    body["reply_to"] = msg_id(a.reply_to)
+if a.buttons:
+    body["buttons"] = [
+        [b.strip() for b in row.split("|") if b.strip()] for row in a.buttons.split(";")
+    ]
+if a.form:
+    form = json.loads(a.form)
+    body["form"] = form if isinstance(form, dict) and "fields" in form else {"fields": form}
+if a.select:
+    body["select"] = {
+        "options": [o.strip() for o in a.select.split("|") if o.strip()],
+        "multi": a.multi,
+    }
+print(post("/notify", body)["id"])

@@ -1,0 +1,64 @@
+<script lang="ts">
+  import { Moon, Sun, Keyboard, Command } from '@lucide/svelte';
+  import { select, store, toggleTheme } from '../lib/store.svelte';
+
+  const stateDot = (s: string, online: boolean) =>
+    !online ? 'bg-line' : s === 'busy' ? 'bg-busy' : s === 'compacting' ? 'bg-compact' : 'bg-idle';
+</script>
+
+<aside class="flex h-full w-full flex-col bg-panel">
+  <div class="safe-top flex items-center gap-2 px-4 pt-3 pb-2">
+    <img src="/icon.svg" alt="" class="size-6 rounded-md" />
+    <span class="text-[13px] font-semibold tracking-tight">Agent Hub</span>
+    <span
+      class="ml-1 size-1.5 rounded-full {store.connected ? 'bg-idle' : 'bg-danger'}"
+      title={store.connected ? 'Live' : 'Reconnecting'}
+    ></span>
+    <div class="ml-auto flex items-center gap-0.5 text-mute">
+      <button class="rounded-md p-1.5 hover:bg-line/50" title="Command palette (Ctrl/Cmd+K)" onclick={() => (store.palette = 'all')}>
+        <Command size={14} />
+      </button>
+      <button class="hidden rounded-md p-1.5 hover:bg-line/50 md:block" title="Shortcuts (?)" onclick={() => (store.help = true)}>
+        <Keyboard size={14} />
+      </button>
+      <button class="rounded-md p-1.5 hover:bg-line/50" title="Theme" onclick={toggleTheme}>
+        {#if store.dark}<Sun size={14} />{:else}<Moon size={14} />{/if}
+      </button>
+    </div>
+  </div>
+
+  <div class="px-4 pt-2 pb-1 text-[10px] font-medium tracking-wider text-mute uppercase">Assistants</div>
+  <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
+    {#each store.hosts as h, i (h.name)}
+      {@const active = h.agents?.active?.length ?? 0}
+      <button
+        class="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors
+          {h.name === store.current ? 'bg-accent-soft text-ink' : 'hover:bg-line/40'}"
+        onclick={() => select(h.name)}
+      >
+        <span class="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-[11px] font-semibold text-accent uppercase ring-1 ring-line">
+          {h.name.slice(0, 2)}
+          <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(h.master_state, h.online)}"></span>
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
+          <span class="block truncate text-[11px] text-mute">
+            {h.online ? h.master_state : 'offline'}{active ? ` · ${active} agent${active > 1 ? 's' : ''}` : ''}
+          </span>
+        </span>
+        {#if h.unread && h.name !== store.current}
+          <span class="rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold text-panel">{h.unread}</span>
+        {:else if i < 9}
+          <span class="hidden text-[10px] text-mute/70 group-hover:inline md:inline-block md:opacity-0 md:group-hover:opacity-100">⌘{i + 1}</span>
+        {/if}
+      </button>
+    {:else}
+      <p class="px-3 py-6 text-[12px] leading-relaxed text-mute">
+        No assistants yet. Start a node on a laptop and it shows up here.
+      </p>
+    {/each}
+  </nav>
+  {#if store.me?.login}
+    <div class="safe-bottom border-t border-line px-4 pt-2 text-[11px] text-mute">{store.me.login}</div>
+  {/if}
+</aside>

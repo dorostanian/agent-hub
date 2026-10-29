@@ -1,0 +1,12 @@
+[
+  {"name": "update", "description": "Ask for a progress update", "icon": "refresh-cw", "text": "/update", "action": null, "confirm": false, "args": null, "pinned": true},
+  {"name": "checkin", "description": "Run the scheduled check-in", "icon": "calendar-check", "text": "[scheduled] check-in", "action": null, "confirm": false, "args": null, "pinned": true},
+  {"name": "mailwatch", "description": "Run mail-watch now", "icon": "mail", "text": "[scheduled] mail-watch", "action": null, "confirm": false, "args": null, "pinned": true},
+  {"name": "brief", "description": "Morning brief", "icon": "sun", "text": "[scheduled] morning brief", "action": null, "confirm": false, "args": null, "pinned": true},
+  {"name": "status", "description": "What are you working on?", "icon": "activity", "text": "status: what are you working on right now, and what is waiting on me?", "action": null, "confirm": false, "args": null, "pinned": true},
+  {"name": "tasks", "description": "Show my open tasks", "icon": "list-checks", "text": "show my open tasks", "action": null, "confirm": false, "args": null, "pinned": false},
+  {"name": "approvals", "description": "Pending payment approvals", "icon": "badge-check", "text": "check pending approvals", "action": null, "confirm": false, "args": null, "pinned": false},
+  {"name": "car", "description": "Car status or action", "icon": "car", "text": "car", "action": null, "confirm": false, "args": "status, lock, climate on...", "pinned": false},
+  {"name": "compact", "description": "Compact the master context", "icon": "minimize-2", "text": "", "action": "compact", "confirm": true, "args": null, "pinned": false},
+  {"name": "interrupt", "description": "Interrupt the master (Escape)", "icon": "octagon-x", "text": "", "action": "interrupt", "confirm": true, "args": null, "pinned": true}
+]

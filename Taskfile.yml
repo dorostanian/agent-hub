@@ -1,0 +1,56 @@
+version: '3'
+
+vars:
+  HUB_PORT: '{{.HUB_PORT | default "8790"}}'
+  SERVE_PORT: '{{.SERVE_PORT | default "8447"}}'
+
+tasks:
+  hub:
+    desc: Run the hub (API + built UI) on 127.0.0.1
+    dir: services/hub
+    cmd: uv run uvicorn app.main:app --host 127.0.0.1 --port {{.HUB_PORT}} --timeout-graceful-shutdown 2
+
+  ui:
+    desc: Vite dev server with hot reload (proxies /api to the hub)
+    dir: services/ui
+    cmd: npm run dev
+
+  dev:
+    desc: Hub and UI dev server together
+    deps: [hub, ui]
+
+  build:
+    desc: Build the UI into services/hub/static
+    dir: services/ui
+    cmds:
+      - npm ci
+      - npm run build
+
+  node:
+    desc: Run the node daemon on this laptop (reads services/node/.env)
+    dir: services/node
+    cmd: uv run agent-hub-node
+
+  test:
+    desc: Hub and node tests, UI type check
+    cmds:
+      - cd services/hub && uv run pytest -q
+      - cd services/node && uv run pytest -q
+      - cd services/ui && npm run check
+
+  lint:
+    desc: ruff + black check
+    cmds:
+      - for: [hub, node]
+        cmd: cd services/{{.ITEM}} && uv run ruff check . && uv run black --check .
+
+  fmt:
+    desc: Format Python code
+    cmds:
+      - for: [hub, node]
+        cmd: cd services/{{.ITEM}} && uv run ruff check --fix . && uv run black .
+
+  serve:
+    desc: Print the tailscale serve command that exposes the hub on the tailnet
+    cmds:
+      - echo "tailscale serve --bg --https={{.SERVE_PORT}} http://127.0.0.1:{{.HUB_PORT}}"

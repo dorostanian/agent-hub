@@ -1,0 +1,56 @@
+"""Telegram-style HTML (or plain text with light markdown) to safe HTML."""
+
+import html
+import re
+
+import nh3
+
+TAGS = {
+    "b",
+    "strong",
+    "i",
+    "em",
+    "u",
+    "ins",
+    "s",
+    "strike",
+    "del",
+    "code",
+    "pre",
+    "blockquote",
+    "a",
+    "br",
+    "span",
+    "tg-spoiler",
+}
+HTML_HINT = re.compile(r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|tg-spoiler)\b[^>]*>", re.I)
+
+
+def markdownish(text: str) -> str:
+    out = html.escape(text, quote=False)
+    out = re.sub(
+        r"```(?:\w+\n)?(.*?)```",
+        lambda m: f"<pre>{m.group(1).strip(chr(10))}</pre>",
+        out,
+        flags=re.S,
+    )
+    out = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", out)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out)
+    out = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', out)
+    return out
+
+
+def render(text: str) -> str:
+    raw = text if HTML_HINT.search(text) else markdownish(text)
+    return nh3.clean(
+        raw,
+        tags=TAGS,
+        attributes={"a": {"href"}, "code": {"class"}, "span": {"class"}},
+        url_schemes={"http", "https", "mailto"},
+        link_rel="noopener noreferrer nofollow",
+        set_tag_attribute_values={"a": {"target": "_blank"}},
+    )
+
+
+def plain(html_text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", html_text))

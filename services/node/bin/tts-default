@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Text to speech with Kokoro (ONNX): echo "text" | tts-default  -> prints the path of an .m4a file.
+# KOKORO_DIR must hold kokoro-v1.0.onnx, voices-v1.0.bin and a .venv with kokoro-onnx installed.
+set -euo pipefail
+: "${KOKORO_DIR:?set KOKORO_DIR}"
+export KOKORO_DIR
+export FFMPEG="${FFMPEG:-$(command -v ffmpeg || echo /opt/homebrew/bin/ffmpeg)}"
+export OUT="$(mktemp -d)/reply.m4a"
+TTS_TEXT="$(cat)"
+export TTS_TEXT
+"$KOKORO_DIR/.venv/bin/python" - <<'PY'
+import os
+import subprocess
+
+from kokoro_onnx import Kokoro
+
+d = os.environ["KOKORO_DIR"]
+kokoro = Kokoro(f"{d}/kokoro-v1.0.onnx", f"{d}/voices-v1.0.bin")
+audio, rate = kokoro.create(
+    os.environ["TTS_TEXT"],
+    voice=os.getenv("KOKORO_VOICE", "af_heart"),
+    speed=float(os.getenv("KOKORO_SPEED", "1.0")),
+    lang=os.getenv("KOKORO_LANG", "en-us"),
+)
+subprocess.run(
+    [os.environ["FFMPEG"], "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(rate), "-ac", "1",
+     "-i", "-", "-c:a", "aac", "-b:a", "48k", os.environ["OUT"]],
+    input=audio.astype("float32").tobytes(), check=True,
+)
+PY
+echo "$OUT"

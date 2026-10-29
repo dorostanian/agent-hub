@@ -1,0 +1,46 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def default_project_dir() -> Path:
+    workspace = str(Path.home() / "workspace")
+    return Path.home() / ".claude" / "projects" / workspace.replace("/", "-")
+
+
+@dataclass
+class Config:
+    name: str
+    hub_url: str
+    tmux_target: str = "claude:"
+    project_dir: Path = Path(".")
+    inbox_log: Path | None = None
+    port: int = 8791
+    commands_file: Path = ROOT / "commands.json"
+    stt_cmd: str = ""
+    tts_cmd: str = ""
+    poll_seconds: float = 2.0
+
+
+def load() -> Config:
+    load_dotenv(ROOT / ".env")
+    inbox = os.getenv("INBOX_LOG")
+    return Config(
+        name=os.environ["NODE_NAME"],
+        hub_url=os.environ["HUB_URL"].rstrip("/"),
+        tmux_target=os.getenv("TMUX_TARGET", "claude:"),
+        project_dir=(
+            Path(os.path.expanduser(os.getenv("CLAUDE_PROJECT_DIR", "")))
+            if os.getenv("CLAUDE_PROJECT_DIR")
+            else default_project_dir()
+        ),
+        inbox_log=Path(os.path.expanduser(inbox)) if inbox else None,
+        port=int(os.getenv("NODE_PORT", "8791")),
+        commands_file=Path(os.path.expanduser(os.getenv("COMMANDS_FILE", ROOT / "commands.json"))),
+        stt_cmd=os.getenv("STT_CMD", str(ROOT / "bin" / "stt-default")),
+        tts_cmd=os.getenv("TTS_CMD", str(ROOT / "bin" / "tts-default")),
+    )

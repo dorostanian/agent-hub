@@ -1,0 +1,24 @@
+<script lang="ts">
+  import { ChevronDown, Pin } from '@lucide/svelte';
+  import { currentHost } from '../lib/store.svelte';
+  import { clock, enhance } from '../lib/util';
+
+  const host = $derived(currentHost());
+  let open = $state(true);
+</script>
+
+{#if host?.status_html}
+  <div class="mx-auto w-full max-w-3xl px-3 pt-3 md:px-6">
+    <div class="rounded-xl border border-line bg-raised/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <button class="flex w-full items-center gap-2 px-3.5 py-2 text-left" onclick={() => (open = !open)}>
+        <Pin size={12} class="text-accent" />
+        <span class="text-[11px] font-medium tracking-wide text-mute uppercase">Status</span>
+        {#if host.status_at}<span class="text-[10.5px] text-mute/70">{clock(host.status_at)}</span>{/if}
+        <ChevronDown size={13} class="ml-auto text-mute transition-transform {open ? 'rotate-180' : ''}" />
+      </button>
+      {#if open}
+        <div class="rich max-h-[38vh] overflow-y-auto px-3.5 pb-3 text-[12.5px]" use:enhance>{@html host.status_html}</div>
+      {/if}
+    </div>
+  </div>
+{/if}

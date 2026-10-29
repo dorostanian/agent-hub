@@ -1,0 +1,127 @@
+"""Web Push subscription, per-host settings, test sends, and presence reports."""
+
+import asyncio
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .core import get_db, now
+from .models import PushSub
+from .push import DEFAULTS, host_settings
+
+router = APIRouter(prefix="/api/push")
+
+
+class Keys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class Subscription(BaseModel):
+    endpoint: str
+    keys: Keys
+
+
+class SubscribeIn(BaseModel):
+    device_id: str = Field(min_length=8, max_length=64)
+    subscription: Subscription
+    tz: str = "UTC"
+    label: str = ""
+
+
+class DeviceIn(BaseModel):
+    device_id: str
+
+
+class HostSettings(BaseModel):
+    enabled: bool = True
+    events: list[Literal["message", "question", "agent", "alert"]] = list(DEFAULTS["events"])
+    muted_until: str | None = None
+    quiet_start: str | None = Field(None, pattern=r"^\d{2}:\d{2}$")
+    quiet_end: str | None = Field(None, pattern=r"^\d{2}:\d{2}$")
+
+
+class SettingsIn(BaseModel):
+    device_id: str
+    host: str
+    settings: HostSettings
+
+
+class PresenceIn(BaseModel):
+    device_id: str
+    host: str | None = None
+
+
+def device(s: Session, device_id: str) -> PushSub:
+    sub = s.scalar(select(PushSub).where(PushSub.device_id == device_id))
+    if not sub:
+        raise HTTPException(404, "device not subscribed")
+    return sub
+
+
+@router.get("/key")
+async def key(request: Request):
+    return {"public_key": request.app.state.pusher.public_key}
+
+
+@router.post("/subscribe")
+async def subscribe(body: SubscribeIn, s: Session = Depends(get_db)):
+    sub = s.scalar(select(PushSub).where(PushSub.device_id == body.device_id))
+    if not sub:
+        sub = PushSub(device_id=body.device_id, settings={}, created_at=now())
+        s.add(sub)
+    sub.endpoint = body.subscription.endpoint
+    sub.p256dh = body.subscription.keys.p256dh
+    sub.auth = body.subscription.keys.auth
+    sub.tz, sub.label = body.tz, body.label
+    s.commit()
+    return {"ok": True}
+
+
+@router.post("/unsubscribe")
+async def unsubscribe(body: DeviceIn, s: Session = Depends(get_db)):
+    sub = s.scalar(select(PushSub).where(PushSub.device_id == body.device_id))
+    if sub:
+        s.delete(sub)
+        s.commit()
+    return {"ok": True}
+
+
+@router.get("/settings")
+async def get_settings(device_id: str, host: str, s: Session = Depends(get_db)):
+    sub = s.scalar(select(PushSub).where(PushSub.device_id == device_id))
+    return {"subscribed": bool(sub), "settings": host_settings(sub, host) if sub else DEFAULTS}
+
+
+@router.put("/settings")
+async def put_settings(body: SettingsIn, s: Session = Depends(get_db)):
+    sub = device(s, body.device_id)
+    sub.settings = {**(sub.settings or {}), body.host: body.settings.model_dump()}
+    s.commit()
+    return host_settings(sub, body.host)
+
+
+@router.post("/test")
+async def test(body: DeviceIn, request: Request, s: Session = Depends(get_db)):
+    sub = device(s, body.device_id)
+    payload = {
+        "title": "Agent Hub",
+        "body": "Test notification. Push works on this device.",
+        "url": "/",
+        "tag": "test",
+        "event": "test",
+    }
+    sent = await asyncio.to_thread(request.app.state.pusher.deliver, [sub], payload)
+    if not sent:
+        raise HTTPException(410, "subscription expired, enable notifications again")
+    return {"ok": True}
+
+
+@router.post("/presence")
+async def presence(body: PresenceIn, request: Request):
+    request.app.state.pusher.presence[body.device_id] = (body.host, time.monotonic())
+    return {"ok": True}

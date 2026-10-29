@@ -1,0 +1,111 @@
+<script lang="ts">
+  import { Copy, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { answer, store } from '../lib/store.svelte';
+  import type { Msg } from '../lib/types';
+  import { clock, copy, enhance, longpress, plain, speak } from '../lib/util';
+  import FormView from './FormView.svelte';
+
+  let { m, quoted }: { m: Msg; quoted?: Msg } = $props();
+  const mine = $derived(m.direction === 'in');
+  const chosen = $derived(m.answer?.value);
+  let picks = $state<string[]>([]);
+
+  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice' };
+
+  function reply() {
+    store.replyTo = m;
+    document.getElementById('composer-input')?.focus();
+  }
+  function pick(o: string) {
+    if (m.answer) return;
+    if (!m.select?.multi) return answer(m, 'select', [o]);
+    picks = picks.includes(o) ? picks.filter((p) => p !== o) : [...picks, o];
+  }
+  function jump() {
+    document.getElementById(`m${m.reply_to}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+</script>
+
+<div id="m{m.id}" class="group flex {mine ? 'justify-end' : 'justify-start'}" use:longpress={reply}>
+  <div class="flex max-w-[88%] flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'}">
+    <div
+      class="rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
+        {mine ? 'rounded-br-md bg-mine' : 'rounded-bl-md border border-line bg-raised'}
+        {m.failed ? 'ring-1 ring-danger/50' : ''}"
+    >
+      {#if m.reply_to}
+        <button class="mb-1.5 block w-full rounded-md border-l-2 border-accent bg-line/30 px-2 py-1 text-left text-[11.5px] text-mute" onclick={jump}>
+          <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || '(voice)' : `#w${m.reply_to}`}</span>
+        </button>
+      {/if}
+      {#if mine && tag[m.kind]}
+        <div class="mb-0.5 text-[10px] font-medium tracking-wide text-accent uppercase">{tag[m.kind]}</div>
+      {/if}
+      {#if m.kind === 'voice' && m.audio_url}
+        <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
+        <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}">{m.text || 'Transcribing…'}</div>
+      {:else}
+        <div class="rich" use:enhance>{@html m.html}</div>
+      {/if}
+      {#if !mine && m.audio_url}
+        <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>
+      {/if}
+
+      {#if m.buttons?.length}
+        <div class="mt-2 space-y-1">
+          {#each m.buttons as row, r (r)}
+            <div class="flex gap-1">
+              {#each row as b (b)}
+                <button
+                  class="flex-1 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors
+                    {chosen === b ? 'border-accent bg-accent text-panel' : 'border-line bg-panel/60 hover:border-accent/60'}
+                    disabled:cursor-default {m.answer && chosen !== b ? 'opacity-45' : ''}"
+                  disabled={!!m.answer}
+                  onclick={() => answer(m, 'button', b)}
+                >{b}</button>
+              {/each}
+            </div>
+          {/each}
+        </div>
+      {/if}
+
+      {#if m.select}
+        {@const sel = (chosen as string[] | undefined) ?? picks}
+        <div class="mt-2 flex flex-wrap gap-1">
+          {#each m.select.options as o (o)}
+            <button
+              class="rounded-full border px-2.5 py-1 text-[12px] transition-colors
+                {sel.includes(o) ? 'border-accent bg-accent-soft text-ink' : 'border-line text-mute hover:text-ink'}
+                {m.answer && !sel.includes(o) ? 'opacity-45' : ''}"
+              disabled={!!m.answer}
+              onclick={() => pick(o)}
+            >{m.select.multi ? (sel.includes(o) ? '☑ ' : '☐ ') : ''}{o}</button>
+          {/each}
+        </div>
+        {#if m.select.multi && !m.answer}
+          <button
+            class="mt-1.5 rounded-lg bg-accent px-3 py-1 text-[12px] font-medium text-panel disabled:opacity-40"
+            disabled={!picks.length}
+            onclick={() => answer(m, 'select', picks)}
+          >Send {picks.length || ''}</button>
+        {/if}
+      {/if}
+
+      {#if m.form}<FormView {m} />{/if}
+    </div>
+
+    <div class="mt-0.5 flex items-center gap-1.5 px-1 text-[10.5px] text-mute">
+      {#if m.reactions.length}<span class="text-[13px]">{m.reactions.join(' ')}</span>{/if}
+      {#if m.pending && !m.failed}<LoaderCircle size={10} class="animate-spin" />{/if}
+      {#if m.failed}<TriangleAlert size={11} class="text-danger" /> failed{/if}
+      <span>{clock(m.created_at)}</span>
+      {#if m.id > 0}
+        <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-60">
+          <button class="rounded p-0.5 hover:text-ink" title="Reply" onclick={reply}><Reply size={12} /></button>
+          <button class="rounded p-0.5 hover:text-ink" title="Copy" onclick={() => copy(plain(m.html) || m.text)}><Copy size={12} /></button>
+          <button class="rounded p-0.5 hover:text-ink" title="Read aloud" onclick={() => speak(plain(m.html) || m.text)}><Volume2 size={12} /></button>
+        </span>
+      {/if}
+    </div>
+  </div>
+</div>

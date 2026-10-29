@@ -1,0 +1,53 @@
+import type { Command, Host, Msg, PushSettings } from './types';
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const form = body instanceof FormData;
+  const r = await fetch(path, {
+    method,
+    headers: form || body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: form ? body : body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
+
+const h = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
+
+export const api = {
+  me: () => req<{ login: string | null; name: string | null }>('GET', '/api/me'),
+  hosts: () => req<Host[]>('GET', '/api/hosts'),
+  messages: (host: string, before?: number) =>
+    req<Msg[]>('GET', `${h(host)}/messages?limit=150${before ? `&before=${before}` : ''}`),
+  send: (host: string, text: string, reply_to?: number | null) =>
+    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to }),
+  voice: (host: string, blob: Blob, reply_to?: number | null) => {
+    const fd = new FormData();
+    const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+    fd.append('file', blob, `voice.${ext}`);
+    if (reply_to) fd.append('reply_to', String(reply_to));
+    return req<Msg>('POST', `${h(host)}/voice`, fd);
+  },
+  read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),
+  control: (host: string, action: string, extra: { agent_id?: string; text?: string } = {}) =>
+    req('POST', `${h(host)}/control`, { action, ...extra }),
+  run: (host: string, name: string, args?: string) =>
+    req('POST', `${h(host)}/commands/${encodeURIComponent(name)}/run`, { args: args || null }),
+  putCommands: (host: string, commands: Command[]) =>
+    req('PUT', `${h(host)}/commands`, { commands }),
+  putPrefs: (host: string, prefs: Record<string, unknown>) => req('PUT', `${h(host)}/prefs`, prefs),
+  pushKey: () => req<{ public_key: string }>('GET', '/api/push/key'),
+  pushSubscribe: (body: unknown) => req('POST', '/api/push/subscribe', body),
+  pushUnsubscribe: (device_id: string) => req('POST', '/api/push/unsubscribe', { device_id }),
+  pushSettings: (device_id: string, host: string) =>
+    req<{ subscribed: boolean; settings: PushSettings }>(
+      'GET',
+      `/api/push/settings?device_id=${encodeURIComponent(device_id)}&host=${encodeURIComponent(host)}`,
+    ),
+  putPushSettings: (device_id: string, host: string, settings: PushSettings) =>
+    req<PushSettings>('PUT', '/api/push/settings', { device_id, host, settings }),
+  pushTest: (device_id: string) => req('POST', '/api/push/test', { device_id }),
+  presence: (device_id: string, host: string | null) =>
+    req('POST', '/api/push/presence', { device_id, host }),
+  answer: (id: number, type: string, value: unknown) =>
+    req('POST', `/api/messages/${id}/answer`, { type, value }),
+};

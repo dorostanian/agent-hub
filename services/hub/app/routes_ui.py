@@ -1,0 +1,213 @@
+"""Browser-facing API."""
+
+import asyncio
+import json
+import uuid
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .core import (
+    enqueue,
+    get_db,
+    get_host,
+    host_json,
+    msg_json,
+    publish_host,
+    publish_msg,
+    sse,
+    user_message,
+)
+from .models import Host, Message
+from .schemas import AnswerIn, Commands, ControlIn, PrefsIn, ReadIn, RunIn, SendIn
+
+router = APIRouter(prefix="/api")
+AUDIO_EXT = {
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+    "audio/mp4": "m4a",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "audio/x-m4a": "m4a",
+    "audio/aac": "aac",
+}
+
+
+def save_media(request: Request, upload: UploadFile) -> str:
+    ctype = (upload.content_type or "").split(";")[0]
+    ext = AUDIO_EXT.get(ctype) or Path(upload.filename or "").suffix.lstrip(".") or "bin"
+    name = f"{uuid.uuid4().hex}.{ext}"
+    media: Path = request.app.state.media_dir
+    (media / name).write_bytes(upload.file.read())
+    return f"/media/{name}"
+
+
+@router.get("/me")
+async def me(request: Request):
+    return {
+        "login": request.headers.get("tailscale-user-login"),
+        "name": request.headers.get("tailscale-user-name"),
+    }
+
+
+@router.get("/hosts")
+async def hosts(request: Request, s: Session = Depends(get_db)):
+    broker = request.app.state.broker
+    return [host_json(s, broker, h) for h in s.scalars(select(Host).order_by(Host.name))]
+
+
+@router.get("/hosts/{name}/messages")
+async def messages(
+    name: str, before: int | None = None, limit: int = 100, s: Session = Depends(get_db)
+):
+    h = get_host(s, name)
+    q = select(Message).where(Message.host_id == h.id)
+    if before:
+        q = q.where(Message.id < before)
+    rows = list(s.scalars(q.order_by(Message.id.desc()).limit(min(limit, 500))))
+    return [msg_json(m, h.name) for m in reversed(rows)]
+
+
+@router.post("/hosts/{name}/messages")
+async def send(name: str, body: SendIn, request: Request, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    return msg_json(user_message(request, s, h, "text", body.text, body.reply_to), h.name)
+
+
+@router.post("/hosts/{name}/voice")
+async def voice(
+    name: str,
+    request: Request,
+    file: UploadFile = File(...),
+    reply_to: int | None = Form(None),
+    s: Session = Depends(get_db),
+):
+    h = get_host(s, name)
+    url = save_media(request, file)
+    return msg_json(user_message(request, s, h, "voice", "", reply_to, audio_url=url), h.name)
+
+
+@router.post("/hosts/{name}/read")
+async def read(name: str, body: ReadIn, request: Request, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    if body.last_id > h.last_read_id:
+        h.last_read_id = body.last_id
+        s.commit()
+        publish_host(request, s, h)
+    return {"ok": True}
+
+
+@router.post("/hosts/{name}/control")
+async def control(name: str, body: ControlIn, request: Request, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    if body.action in ("stop_agent", "tell_agent") and not body.agent_id:
+        raise HTTPException(400, "agent_id required")
+    payload = {
+        "interrupt": lambda: {"cmd": "interrupt"},
+        "compact": lambda: {"cmd": "raw", "text": "/compact"},
+        "stop_agent": lambda: {"cmd": "raw", "text": f"[web] stop agent {body.agent_id}"},
+        "tell_agent": lambda: {
+            "cmd": "raw",
+            "text": f"[web] tell agent {body.agent_id}: {body.text or ''}",
+        },
+        "raw": lambda: {"cmd": "raw", "text": body.text or ""},
+    }[body.action]()
+    d = enqueue(request, s, h, payload)
+    return {"ok": True, "delivery": d.id}
+
+
+@router.put("/hosts/{name}/commands")
+async def put_commands(name: str, body: Commands, request: Request, s: Session = Depends(get_db)):
+    """Saved on the hub right away and sent to the node, which writes its commands file."""
+    h = get_host(s, name)
+    cmds = [c.model_dump() for c in body.commands]
+    h.commands = cmds
+    s.commit()
+    enqueue(request, s, h, {"cmd": "set_commands", "commands": cmds})
+    publish_host(request, s, h)
+    return {"commands": cmds}
+
+
+@router.post("/hosts/{name}/commands/{cmd}/run")
+async def run_command(
+    name: str, cmd: str, body: RunIn, request: Request, s: Session = Depends(get_db)
+):
+    h = get_host(s, name)
+    c = next((c for c in h.commands or [] if c["name"] == cmd), None)
+    if not c:
+        raise HTTPException(404, f"unknown command {cmd}")
+    if c.get("action") == "interrupt":
+        enqueue(request, s, h, {"cmd": "interrupt"})
+        return {"ok": True}
+    if c.get("action") == "compact":
+        enqueue(request, s, h, {"cmd": "raw", "text": "/compact"})
+        return {"ok": True}
+    text = (c.get("text") or f"/{cmd}") + (f" {body.args.strip()}" if body.args else "")
+    return msg_json(user_message(request, s, h, "text", text), h.name)
+
+
+@router.put("/hosts/{name}/prefs")
+async def put_prefs(name: str, body: PrefsIn, request: Request, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    h.prefs = {**(h.prefs or {}), **body.model_dump(exclude_none=True)}
+    s.commit()
+    enqueue(request, s, h, {"cmd": "prefs", "prefs": h.prefs})
+    publish_host(request, s, h)
+    return h.prefs
+
+
+@router.post("/messages/{mid}/answer")
+async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depends(get_db)):
+    m = s.get(Message, mid)
+    if not m or m.direction != "out":
+        raise HTTPException(404, "message not found")
+    if m.answer:
+        raise HTTPException(409, "already answered")
+    if body.type == "button":
+        labels = [b for row in m.buttons or [] for b in row]
+        if body.value not in labels:
+            raise HTTPException(400, "unknown button")
+        text = str(body.value)
+    elif body.type == "form":
+        if not m.form or not isinstance(body.value, dict):
+            raise HTTPException(400, "not a form")
+        text = json.dumps(body.value, ensure_ascii=False, separators=(",", ":"))
+    else:
+        if not m.select or not isinstance(body.value, list):
+            raise HTTPException(400, "not a selection")
+        text = ", ".join(map(str, body.value))
+    h = s.get(Host, m.host_id)
+    m.answer = {"type": body.type, "value": body.value}
+    s.commit()
+    publish_msg(request, m, h)
+    sent = user_message(request, s, h, body.type, text, reply_to=m.id)
+    return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
+
+
+@router.get("/events")
+async def events(request: Request):
+    broker = request.app.state.broker
+
+    async def stream():
+        q = broker.subscribe()
+        try:
+            yield "retry: 2000\n\n"
+            while True:
+                try:
+                    event, data = await asyncio.wait_for(q.get(), timeout=15)
+                    yield sse(event, data)
+                except TimeoutError:
+                    yield ": ping\n\n"
+                if await request.is_disconnected():
+                    break
+        finally:
+            broker.unsubscribe(q)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

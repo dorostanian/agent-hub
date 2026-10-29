@@ -1,0 +1,15 @@
+services:
+  hub:
+    build:
+      context: .
+      dockerfile: services/hub/Dockerfile
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8790}:8790"
+    environment:
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:agent-hub@example.com}
+    volumes:
+      - hub-data:/data
+    restart: unless-stopped
+
+volumes:
+  hub-data:

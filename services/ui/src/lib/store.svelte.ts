@@ -1,0 +1,272 @@
+import { api } from './api';
+import { deviceId } from './push';
+import { plain } from './util';
+import type { Command, Host, Msg } from './types';
+
+const ls = {
+  get: (k: string) => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* private mode */
+    }
+  },
+};
+
+export const store = $state({
+  hosts: [] as Host[],
+  current: ls.get('host') as string | null,
+  messages: {} as Record<string, Msg[]>,
+  hasMore: {} as Record<string, boolean>,
+  replyTo: null as Msg | null,
+  connected: false,
+  me: null as { login: string | null; name: string | null } | null,
+  sidebar: false,
+  palette: null as null | 'all' | 'commands',
+  help: false,
+  settings: false,
+  agent: null as string | null,
+  now: Date.now(),
+  toast: '',
+  dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
+});
+
+setInterval(() => (store.now = Date.now()), 1000);
+
+export const currentHost = () => store.hosts.find((h) => h.name === store.current) ?? null;
+export const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+export function toast(text: string) {
+  store.toast = text;
+  setTimeout(() => store.toast === text && (store.toast = ''), 3000);
+}
+
+export function toggleTheme() {
+  store.dark = !store.dark;
+  document.documentElement.classList.toggle('dark', store.dark);
+  ls.set('theme', store.dark ? 'dark' : 'light');
+}
+
+const order = (m: Msg) => (m.id < 0 ? 1e12 - m.id : m.id);
+
+function upsertHost(h: Host) {
+  const i = store.hosts.findIndex((x) => x.name === h.name);
+  if (i < 0) {
+    store.hosts.push(h);
+    store.hosts.sort((a, b) => a.name.localeCompare(b.name));
+  } else store.hosts[i] = h;
+}
+
+let maxSeen = 0;
+function announce(m: Msg) {
+  const fresh = m.id > maxSeen && Date.now() - new Date(m.created_at).getTime() < 30_000;
+  maxSeen = Math.max(maxSeen, m.id);
+  const here = m.host === store.current && document.visibilityState === 'visible';
+  if (fresh && m.direction === 'out' && !here) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
+}
+
+function upsertMsg(m: Msg) {
+  const list = store.messages[m.host];
+  if (!list) return;
+  const i = list.findIndex((x) => x.id === m.id);
+  if (i >= 0) list[i] = m;
+  else {
+    list.push(m);
+    list.sort((a, b) => order(a) - order(b));
+  }
+  if (m.host === store.current && m.direction === 'out') markReadSoon();
+}
+
+let readTimer: ReturnType<typeof setTimeout> | undefined;
+export function markReadSoon() {
+  clearTimeout(readTimer);
+  readTimer = setTimeout(() => {
+    const h = currentHost();
+    if (!h || document.visibilityState !== 'visible') return;
+    const last = Math.max(0, ...(store.messages[h.name] ?? []).map((m) => m.id));
+    if (last > h.last_read_id) api.read(h.name, last).catch(() => {});
+  }, 300);
+}
+
+export async function loadMessages(name: string, older = false) {
+  const list = store.messages[name];
+  const before = older && list?.length ? list.find((m) => m.id > 0)?.id : undefined;
+  const rows = await api.messages(name, before);
+  store.hasMore[name] = rows.length >= 150;
+  store.messages[name] = older && list ? [...rows, ...list] : rows;
+  maxSeen = Math.max(maxSeen, ...rows.map((m) => m.id));
+  markReadSoon();
+}
+
+export function select(name: string) {
+  store.current = name;
+  store.replyTo = null;
+  store.agent = null;
+  store.sidebar = false;
+  ls.set('host', name);
+  if (!store.messages[name]) loadMessages(name).catch((e) => toast(String(e)));
+  else markReadSoon();
+  reportPresence();
+}
+
+/** Tell the hub which host this device is looking at, so it skips pushes for it. */
+export function reportPresence() {
+  const looking = document.visibilityState === 'visible' && document.hasFocus();
+  api.presence(deviceId, looking ? store.current : null).catch(() => {});
+}
+
+/** Open a deep link like `/?host=x#m12` (from a notification click). */
+export function openLink(url: string) {
+  const u = new URL(url, location.origin);
+  const host = u.searchParams.get('host');
+  if (host) select(host);
+  const target = u.hash.slice(1);
+  if (target) {
+    let tries = 0;
+    const find = () => {
+      const el = document.getElementById(target);
+      if (el) el.scrollIntoView({ block: 'center' });
+      else if (tries++ < 20) setTimeout(find, 150);
+    };
+    setTimeout(find, 100);
+  }
+  if (location.search || location.hash) history.replaceState(null, '', '/');
+}
+
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onopen = async () => {
+    store.connected = true;
+    const hosts = await api.hosts();
+    store.hosts = hosts;
+    store.messages = {};
+    if (!store.current || !hosts.some((h) => h.name === store.current)) {
+      store.current = hosts[0]?.name ?? null;
+    }
+    if (store.current) await loadMessages(store.current);
+  };
+  es.onerror = () => (store.connected = false);
+  es.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
+  es.addEventListener('message', (e) => {
+    const m = JSON.parse((e as MessageEvent).data);
+    announce(m);
+    upsertMsg(m);
+  });
+}
+
+export async function init() {
+  api.me().then((me) => (store.me = me)).catch(() => {});
+  const link = new URLSearchParams(location.search).get('host');
+  if (link) store.current = link;
+  document.addEventListener('visibilitychange', () => {
+    markReadSoon();
+    reportPresence();
+  });
+  window.addEventListener('focus', reportPresence);
+  window.addEventListener('blur', reportPresence);
+  setInterval(reportPresence, 30_000);
+  navigator.serviceWorker?.addEventListener('message', (e) => e.data?.open && openLink(e.data.open));
+  connect();
+  if (link) openLink(location.href);
+}
+
+let tempId = 0;
+function optimistic(host: string, fields: Partial<Msg>): Msg {
+  const m: Msg = {
+    id: --tempId,
+    host,
+    direction: 'in',
+    kind: 'text',
+    text: '',
+    html: '',
+    reply_to: null,
+    buttons: null,
+    form: null,
+    select: null,
+    answer: null,
+    reactions: [],
+    audio_url: null,
+    user: null,
+    created_at: new Date().toISOString(),
+    pending: true,
+    ...fields,
+  };
+  store.messages[host]?.push(m);
+  return m;
+}
+
+async function settle(host: string, id: number, p: Promise<Msg>) {
+  const list = () => store.messages[host] ?? [];
+  try {
+    const real = await p;
+    store.messages[host] = list().filter((m) => m.id !== id);
+    upsertMsg(real);
+  } catch (e) {
+    const m = list().find((x) => x.id === id);
+    if (m) m.failed = true;
+    toast(`Send failed: ${e}`);
+  }
+}
+
+const escape = (s: string) =>
+  s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+
+export function send(text: string) {
+  const host = store.current;
+  if (!host || !text.trim()) return;
+  const reply = store.replyTo?.id ?? null;
+  store.replyTo = null;
+  const t = optimistic(host, { text, html: escape(text), reply_to: reply });
+  settle(host, t.id, api.send(host, text, reply));
+}
+
+export function sendVoice(blob: Blob) {
+  const host = store.current;
+  if (!host) return;
+  const reply = store.replyTo?.id ?? null;
+  store.replyTo = null;
+  const t = optimistic(host, { kind: 'voice', audio_url: URL.createObjectURL(blob), reply_to: reply });
+  settle(host, t.id, api.voice(host, blob, reply));
+}
+
+export async function runCommand(cmd: Command, args?: string) {
+  const host = store.current;
+  if (!host) return;
+  if (cmd.confirm && !confirm(`Run /${cmd.name} on ${host}?`)) return;
+  try {
+    await api.run(host, cmd.name, args);
+    if (cmd.action) toast(`/${cmd.name} sent`);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+export async function control(action: string, extra: { agent_id?: string; text?: string } = {}) {
+  const host = store.current;
+  if (!host) return;
+  try {
+    await api.control(host, action, extra);
+    toast(action === 'interrupt' ? 'Interrupt sent' : 'Sent');
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+export function interrupt() {
+  if (store.current && confirm(`Interrupt the master on ${store.current}?`)) control('interrupt');
+}
+
+export async function answer(m: Msg, type: string, value: unknown) {
+  try {
+    await api.answer(m.id, type, value);
+  } catch (e) {
+    toast(String(e));
+  }
+}

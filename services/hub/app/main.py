@@ -1,0 +1,90 @@
+import asyncio
+import mimetypes
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from dotenv import load_dotenv
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import sessionmaker
+
+from . import routes_node, routes_push, routes_ui
+from .core import Broker, host_json
+from .models import Host
+from .push import Pusher
+
+ROOT = Path(__file__).resolve().parent.parent
+mimetypes.add_type("audio/mp4", ".m4a")
+mimetypes.add_type("audio/webm", ".webm")
+
+
+def migrate(db_url: str) -> None:
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    command.upgrade(cfg, "head")
+
+
+async def watchdog(app: FastAPI, every: float = 20) -> None:
+    """Publish online/offline flips and push an alert when a node goes quiet."""
+    last: dict[str, bool] = {}
+    while True:
+        await asyncio.sleep(every)
+        with app.state.Session() as s:
+            for h in s.scalars(select(Host)):
+                info = host_json(s, app.state.broker, h)
+                was = last.get(h.name)
+                if was is not None and was != info["online"]:
+                    app.state.broker.publish("host", info)
+                    if not info["online"]:
+                        app.state.pusher.notify(
+                            h.name, "alert", f"{h.name} went offline", "The node stopped reporting."
+                        )
+                last[h.name] = info["online"]
+
+
+def create_app(data_dir: str | None = None, static_dir: str | None = None) -> FastAPI:
+    load_dotenv()
+    data = Path(data_dir or os.getenv("HUB_DATA_DIR", ROOT / "data")).resolve()
+    (data / "media").mkdir(parents=True, exist_ok=True)
+    db_url = f"sqlite:///{data / 'hub.db'}"
+    static = Path(static_dir or os.getenv("HUB_STATIC_DIR", ROOT / "static"))
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        migrate(db_url)
+        task = asyncio.create_task(watchdog(app))
+        yield
+        task.cancel()
+
+    app = FastAPI(title="agent-hub", lifespan=lifespan)
+    engine = create_engine(db_url, connect_args={"check_same_thread": False})
+
+    @event.listens_for(engine, "connect")
+    def _pragmas(conn, _):
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+
+    app.state.Session = sessionmaker(engine, expire_on_commit=False)
+    app.state.broker = Broker()
+    app.state.media_dir = data / "media"
+    app.state.pusher = Pusher(app, data)
+    app.include_router(routes_ui.router)
+    app.include_router(routes_node.router)
+    app.include_router(routes_push.router)
+    app.mount("/media", StaticFiles(directory=data / "media"), name="media")
+
+    @app.get("/healthz")
+    async def healthz():
+        return {"ok": True}
+
+    if static.is_dir():
+        app.mount("/", StaticFiles(directory=static, html=True), name="ui")
+    return app
+
+
+app = create_app()

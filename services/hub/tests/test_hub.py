@@ -1,0 +1,182 @@
+from tests.conftest import drain
+
+N = "/api/nodes/test-node"
+CMDS = [
+    {"name": "checkin", "description": "Check-in", "text": "[scheduled] check-in", "pinned": True},
+    {"name": "interrupt", "action": "interrupt", "confirm": True},
+]
+
+
+def pending(client):
+    return client.get(f"{N}/pending").json()
+
+
+def test_register_node_lists_host(client):
+    r = client.post(f"{N}/register", json={"commands": CMDS})
+    assert r.status_code == 200 and r.json() == {"prefs": {}}
+    hosts = client.get("/api/hosts").json()
+    assert [h["name"] for h in hosts] == ["test-node"]
+    assert hosts[0]["online"] is True
+    assert [c["name"] for c in hosts[0]["commands"]] == ["checkin", "interrupt"]
+
+
+def test_invalid_node_name(client):
+    assert client.post("/api/nodes/bad name!/register", json={}).status_code in (400, 404)
+
+
+def test_post_message_and_sse_fanout(client, app):
+    client.post(f"{N}/register", json={})
+    q = app.state.broker.subscribe()
+    r = client.post(
+        f"{N}/messages",
+        json={"html": "<b>hi</b><script>x</script>", "buttons": [["Yes", "No"], ["Later"]]},
+    )
+    m = r.json()
+    assert m["html"] == "<b>hi</b>" and m["direction"] == "out"
+    events = drain(q)
+    assert ("message", m) in events
+    host_ev = [d for e, d in events if e == "host"][-1]
+    assert host_ev["unread"] == 1
+    msgs = client.get("/api/hosts/test-node/messages").json()
+    assert [x["id"] for x in msgs] == [m["id"]]
+    client.post("/api/hosts/test-node/read", json={"last_id": m["id"]})
+    assert client.get("/api/hosts").json()[0]["unread"] == 0
+
+
+def test_user_message_queued_for_node_with_reply(client):
+    client.post(f"{N}/register", json={})
+    out = client.post(f"{N}/messages", json={"html": "Deploy <i>now</i>?"}).json()
+    sent = client.post(
+        "/api/hosts/test-node/messages", json={"text": "go ahead", "reply_to": out["id"]}
+    ).json()
+    [d] = pending(client)
+    assert d["cmd"] == "deliver" and d["id"] == sent["id"] and d["text"] == "go ahead"
+    assert d["reply_to"] == out["id"] and d["reply_text"] == "Deploy now?"
+    client.post(f"{N}/ack", json={"ids": [d["delivery"]]})
+    assert pending(client) == []
+
+
+def test_form_submit_delivered_and_locked(client):
+    client.post(f"{N}/register", json={})
+    form = {"fields": [{"name": "qty", "type": "number"}, {"name": "ok", "type": "toggle"}]}
+    m = client.post(f"{N}/messages", json={"html": "Order?", "form": form}).json()
+    r = client.post(
+        f"/api/messages/{m['id']}/answer", json={"type": "form", "value": {"qty": 2, "ok": True}}
+    )
+    assert r.status_code == 200 and r.json()["message"]["answer"]["value"] == {"qty": 2, "ok": True}
+    [d] = pending(client)
+    assert d["kind"] == "form" and d["text"] == '{"qty":2,"ok":true}' and d["reply_to"] == m["id"]
+    again = client.post(f"/api/messages/{m['id']}/answer", json={"type": "form", "value": {}})
+    assert again.status_code == 409
+
+
+def test_button_and_select(client):
+    client.post(f"{N}/register", json={})
+    b = client.post(f"{N}/messages", json={"html": "x", "buttons": [["A", "B"]]}).json()
+    assert (
+        client.post(
+            f"/api/messages/{b['id']}/answer", json={"type": "button", "value": "Z"}
+        ).status_code
+        == 400
+    )
+    client.post(f"/api/messages/{b['id']}/answer", json={"type": "button", "value": "B"})
+    sel = client.post(
+        f"{N}/messages",
+        json={"html": "pick", "select": {"options": ["a", "b", "c"], "multi": True}},
+    )
+    client.post(
+        f"/api/messages/{sel.json()['id']}/answer", json={"type": "select", "value": ["a", "c"]}
+    )
+    kinds = [(d["kind"], d["text"]) for d in pending(client)]
+    assert kinds == [("button", "B"), ("select", "a, c")]
+
+
+def test_status_react_and_state(client, app):
+    client.post(f"{N}/register", json={})
+    q = app.state.broker.subscribe()
+    client.put(f"{N}/status", json={"html": "<b>Working on</b>\n• x<img src=x>"})
+    client.post(
+        f"{N}/state",
+        json={"master_state": "busy", "agents": {"active": [{"id": "a1"}], "finished": []}},
+    )
+    h = client.get("/api/hosts").json()[0]
+    assert h["status_html"] == "<b>Working on</b>\n• x" and h["status_at"]
+    assert h["master_state"] == "busy" and h["agents"]["active"][0]["id"] == "a1"
+    sent = client.post("/api/hosts/test-node/messages", json={"text": "hello"}).json()
+    r = client.post(f"{N}/react", json={"id": sent["id"], "emoji": "👍"})
+    assert r.json()["reactions"] == ["👍"]
+    assert any(e == "host" and d["master_state"] == "busy" for e, d in drain(q))
+
+
+def test_controls(client):
+    client.post(f"{N}/register", json={})
+    api = "/api/hosts/test-node/control"
+    client.post(api, json={"action": "interrupt"})
+    client.post(api, json={"action": "stop_agent", "agent_id": "abc"})
+    client.post(api, json={"action": "tell_agent", "agent_id": "abc", "text": "hurry"})
+    assert client.post(api, json={"action": "stop_agent"}).status_code == 400
+    assert [(d["cmd"], d.get("text")) for d in pending(client)] == [
+        ("interrupt", None),
+        ("raw", "[web] stop agent abc"),
+        ("raw", "[web] tell agent abc: hurry"),
+    ]
+
+
+def test_commands_from_node_and_run(client):
+    client.post(f"{N}/register", json={"commands": CMDS})
+    m = client.post("/api/hosts/test-node/commands/checkin/run", json={}).json()
+    assert m["text"] == "[scheduled] check-in"
+    client.post("/api/hosts/test-node/commands/checkin/run", json={"args": "quick"})
+    client.post("/api/hosts/test-node/commands/interrupt/run", json={})
+    assert client.post("/api/hosts/test-node/commands/nope/run", json={}).status_code == 404
+    assert [(d["cmd"], d.get("text")) for d in pending(client)] == [
+        ("deliver", "[scheduled] check-in"),
+        ("deliver", "[scheduled] check-in quick"),
+        ("interrupt", None),
+    ]
+
+
+def test_edit_commands_goes_to_node_and_back(client):
+    client.post(f"{N}/register", json={"commands": CMDS})
+    new = [{"name": "car", "description": "Car", "icon": "car", "text": "car status"}]
+    client.put("/api/hosts/test-node/commands", json={"commands": new})
+    [d] = pending(client)
+    assert d["cmd"] == "set_commands" and d["commands"][0]["name"] == "car"
+    # the node writes its file and confirms with the stored list
+    client.put(f"{N}/commands", json={"commands": d["commands"]})
+    assert [c["name"] for c in client.get("/api/hosts").json()[0]["commands"]] == ["car"]
+    bad = client.put("/api/hosts/test-node/commands", json={"commands": [{"name": "Bad Name"}]})
+    assert bad.status_code == 422
+
+
+def test_voice_upload_transcript_and_prefs(client):
+    client.post(f"{N}/register", json={})
+    r = client.post(
+        "/api/hosts/test-node/voice", files={"file": ("v.webm", b"\x1aE\xdf\xa3", "audio/webm")}
+    )
+    m = r.json()
+    assert m["kind"] == "voice" and m["audio_url"].endswith(".webm")
+    assert client.get(m["audio_url"]).content == b"\x1aE\xdf\xa3"
+    [d] = pending(client)
+    assert d["cmd"] == "voice" and d["audio_url"] == m["audio_url"]
+    t = client.post(f"{N}/messages/{m['id']}/transcript", json={"text": "hello there"}).json()
+    assert t["text"] == "hello there"
+    client.put("/api/hosts/test-node/prefs", json={"voice_replies": True})
+    assert client.post(f"{N}/register", json={}).json() == {"prefs": {"voice_replies": True}}
+    out = client.post(f"{N}/messages", json={"html": "spoken"}).json()
+    a = client.post(
+        f"{N}/messages/{out['id']}/audio", files={"file": ("r.m4a", b"abc", "audio/mp4")}
+    ).json()
+    assert a["audio_url"].endswith(".m4a")
+
+
+def test_markdownish_and_identity(client):
+    client.post(f"{N}/register", json={})
+    m = client.post(
+        "/api/hosts/test-node/messages",
+        json={"text": "**hi** `x` 1 < 2"},
+        headers={"Tailscale-User-Login": "amin@example.com"},
+    ).json()
+    assert m["html"] == "<b>hi</b> <code>x</code> 1 &lt; 2"
+    assert m["user"] == "amin@example.com"
+    assert client.get("/api/me", headers={"Tailscale-User-Login": "a@b"}).json()["login"] == "a@b"

@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Replace this host's pinned status card: hub-status "<html>" ("-" reads stdin).
+
+Suggested sections: <b>Working on</b>, <b>Waiting on you</b>, <b>Done today</b>.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import post, text_arg  # noqa: E402
+
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
+post("/status", {"html": text_arg(sys.argv[1])})

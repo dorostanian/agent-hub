@@ -1,0 +1,27 @@
+"""Lines injected into the assistant, and text prepared for speech."""
+
+import html
+import re
+
+TAGS = {"button": "[button] ", "form": "[form] ", "select": "[select] ", "voice": "[voice] "}
+
+
+def one_line(text: str) -> str:
+    """The prompt submits on newline, so multi-line input is joined with a visible marker."""
+    return " ↵ ".join(line.strip() for line in text.strip().splitlines() if line.strip())
+
+
+def format_inbound(p: dict) -> str:
+    """`[#w<id>] [kind] text [reply to #w<N>: ...]` (without the `[web] ` prefix)."""
+    line = f"[#w{p['id']}] {TAGS.get(p.get('kind', 'text'), '')}{one_line(p.get('text') or '')}"
+    if p.get("reply_to"):
+        line += f" [reply to #w{p['reply_to']}: {one_line(p.get('reply_text') or '')[:300]}]"
+    return line
+
+
+def speakable(text: str, limit: int = 3000) -> str:
+    text = re.sub(r"<blockquote>.*?</blockquote>", "", text, flags=re.S)
+    text = re.sub(r"<pre>.*?</pre>", "", text, flags=re.S)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text)).replace("•", "\n")
+    text = re.sub(r"[\U0001F000-\U0001FFFF☀-➿️‍]", "", text)
+    return re.sub(r"\n\s*\n+", "\n", text).strip()[:limit]

@@ -1,0 +1,167 @@
+# agent-hub
+
+A web chat app for always-on AI assistants. Each laptop runs its own assistant in a tmux session; a small **node** daemon on each laptop connects it to one central **hub**. The hub serves a mobile and desktop chat UI that lists every assistant by name.
+
+Access is limited to your Tailscale tailnet. There is no app-level login; when served through `tailscale serve`, the `Tailscale-User-Login` header is shown in the UI.
+
+## Features
+
+- One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
+- Pinned status card per assistant (Working on / Waiting on you / Done today)
+- Master state (idle, busy, compacting) with an Interrupt button
+- Active subagents as live chips (elapsed time, last activity) with Stop, Message and transcript view; recently finished agents collapsible
+- Voice: hold-to-record (mobile) or click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
+- Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
+- Web Push notifications per device and per host: event types, mute, quiet hours, app badge
+- PWA: add to Home Screen on iOS and Android
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Phone / Desktop browser
+    UI[Svelte UI + service worker]
+  end
+  subgraph Hub laptop
+    TS[tailscale serve :8447] --> HUB[hub: FastAPI + SQLite :8790]
+  end
+  subgraph Laptop A
+    NA[node] -- tmux send-keys / capture-pane --> TA[tmux: claude]
+    NA -. reads .-> JA[session transcripts]
+    CA[hub-notify / hub-react / hub-status] --> NA
+  end
+  subgraph Laptop B
+    NB[node] --> TB[tmux: claude]
+  end
+  UI -- REST + SSE --> TS
+  NA -- REST + SSE stream --> TS
+  NB -- REST + SSE stream --> TS
+  HUB -- Web Push --> UI
+```
+
+```
+services/
+  hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
+  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, stt-default, tts-default)
+  ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
+deploy/  launchd template for the node
+```
+
+### Message flow
+
+- **User to assistant**: UI posts to the hub, the hub queues a delivery for that node (kept until acked, so offline nodes catch up), the node injects a line into tmux:
+
+  ```
+  [web] [#w12] text
+  [web] [#w13] [button] Yes [reply to #w11: Deploy now?]
+  [web] [#w14] [form] {"qty":2,"gift":true}
+  [web] [#w15] [select] alpha, gamma
+  [web] [#w16] [voice] transcript of the voice note
+  ```
+
+  With `INBOX_LOG` set, the node appends `<ISO time>\t[#w12] text` to that file instead, for an existing bridge to pick up.
+  Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`.
+- **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
+- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting") and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes.
+
+## Setup
+
+Requirements: [uv](https://docs.astral.sh/uv/), Node 22+, [go-task](https://taskfile.dev), tmux, Tailscale.
+
+### Hub (one laptop)
+
+```sh
+task build          # build the UI into services/hub/static
+task hub            # http://127.0.0.1:8790
+task serve          # prints the tailscale serve command; run it once
+# tailscale serve --bg --https=8447 http://127.0.0.1:8790
+```
+
+Open `https://<hub-machine>.<tailnet>.ts.net:8447`. Data (SQLite, audio, VAPID key) lives in `services/hub/data` (`HUB_DATA_DIR`). Set `VAPID_SUBJECT=mailto:you@yourdomain` in `services/hub/.env` for Web Push (Apple rejects placeholder addresses).
+
+Docker alternative: `docker compose up -d --build` (binds 127.0.0.1:8790, data in the `hub-data` volume).
+
+### Node (every laptop with an assistant)
+
+```sh
+cd services/node
+cp .env.example .env    # set NODE_NAME, HUB_URL, TMUX_TARGET, speech paths
+uv sync
+uv run agent-hub-node   # or: task node
+```
+
+Run it at login with launchd:
+
+```sh
+sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" deploy/com.agent-hub.node.plist \
+  > ~/Library/LaunchAgents/com.agent-hub.node.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.node.plist
+```
+
+Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute path).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `NODE_NAME` | required | Unique name shown in the hub |
+| `HUB_URL` | required | Hub base URL |
+| `TMUX_TARGET` | `claude:` | tmux target of the assistant |
+| `CLAUDE_PROJECT_DIR` | `~/.claude/projects/-Users-<you>-workspace` | Session transcripts, read only |
+| `INBOX_LOG` | unset | Append inbound lines here instead of tmux send-keys |
+| `NODE_PORT` | `8791` | Local API for the hub-* scripts (127.0.0.1 only) |
+| `COMMANDS_FILE` | `services/node/commands.json` | Shortcut commands (created from `commands.default.json`) |
+| `STT_CMD` | `bin/stt-default` | Receives an audio file path, prints the transcript |
+| `TTS_CMD` | `bin/tts-default` | Reads text on stdin, prints an audio file path |
+
+### Voice
+
+`bin/stt-default <file>` tries Parakeet MLX first (`PARAKEET_DIR` with `stt.py` and `.venv`), then falls back to ffmpeg plus whisper.cpp (`WHISPER_MODEL`, optional `WHISPER_BIN`). `bin/tts-default` uses Kokoro ONNX from `KOKORO_DIR` (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, `.venv` with `kokoro-onnx`) and writes an `.m4a`. Any other command with the same contract works.
+
+Spoken replies happen when the assistant passes `--voice`, or for every message when "Voice replies" is on in the host settings.
+
+### Shortcut commands
+
+Each node owns its list in `COMMANDS_FILE`:
+
+```json
+{"name": "checkin", "description": "Run the scheduled check-in", "icon": "calendar-check",
+ "text": "[scheduled] check-in", "action": null, "confirm": false, "args": null, "pinned": true}
+```
+
+`action` is `null` (inject `text`, plus any typed argument), `"interrupt"` or `"compact"`. `args` is a hint shown when the command takes input (`/car lock`). Pinned commands show as chips above the composer. Edits in the UI settings panel go hub to node, and the node writes the file atomically.
+
+### Notifications
+
+Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. On iPhone, add the app to the Home Screen first (iOS 16.4+).
+
+### Keyboard shortcuts
+
+Cmd/Ctrl+K palette, Cmd/Ctrl+1..9 switch assistant, Cmd/Ctrl+Shift+I interrupt, `/` commands, `?` help, Esc closes panels.
+
+## Assistant instructions
+
+Add this to the assistant's instructions (next to any Telegram rules):
+
+```markdown
+## agent-hub (web chat)
+- Lines starting with `[web] [#w<id>]` come from the agent-hub web app. Treat them like Telegram
+  messages. Reply with `hub-notify "<html>" <id>` (Telegram HTML: b, i, code, pre, blockquote, a).
+- Variants: `[button] <label>`, `[form] <json>`, `[select] a, b`, `[voice] <transcript>`, and
+  `[reply to #w<N>: ...]` for replies.
+- Acknowledge with `hub-react <id> 👀`, and `hub-react <id> ✅` when done.
+- Ask with buttons: `hub-notify "Deploy?" <id> "Yes|No;Later"`. Forms:
+  `hub-notify "Details" <id> --form '{"fields":[{"name":"qty","type":"number"}]}'`
+  (types: text, textarea, number, select, multiselect, date, toggle). Lists:
+  `hub-notify "Pick" <id> --select "a|b|c" --multi`. Add `--voice` for a spoken copy.
+- Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Waiting on you</b>\n• ...\n<b>Done today</b>\n• ..."`.
+- `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
+  send it that message (SendMessage).
+- When both Telegram and the web app are in use, send updates to both (notify.sh and hub-notify).
+```
+
+## Development
+
+```sh
+task dev     # hub on :8790 and Vite on :5173 (proxying /api)
+task test    # pytest (hub, node) and svelte-check
+task lint    # ruff + black
+```

@@ -1,0 +1,81 @@
+export type Activity = { at: string | null; kind: 'text' | 'tool' | 'result'; text: string };
+
+export type Agent = {
+  id: string;
+  type: string;
+  description: string;
+  depth: number | null;
+  shape: string | null;
+  finished: boolean;
+  started_at: string | null;
+  last_at: string | null;
+  last_activity: string;
+  tail: Activity[];
+};
+
+export type Command = {
+  name: string;
+  description: string;
+  icon: string;
+  text: string;
+  action: 'interrupt' | 'compact' | null;
+  confirm: boolean;
+  args: string | null;
+  pinned: boolean;
+};
+
+export type Host = {
+  name: string;
+  online: boolean;
+  last_seen: string | null;
+  master_state: string;
+  status_html: string;
+  status_at: string | null;
+  agents: { session?: string | null; active?: Agent[]; finished?: Agent[] };
+  commands: Command[];
+  prefs: { voice_replies?: boolean };
+  unread: number;
+  last_read_id: number;
+};
+
+export type FormField = {
+  name: string;
+  label?: string;
+  type?: 'text' | 'textarea' | 'number' | 'select' | 'multiselect' | 'date' | 'toggle';
+  options?: string[];
+  required?: boolean;
+  default?: unknown;
+  placeholder?: string;
+};
+
+export type FormSpec = { title?: string; submit?: string; fields: FormField[] };
+
+export type Msg = {
+  id: number;
+  host: string;
+  direction: 'in' | 'out';
+  kind: string;
+  text: string;
+  html: string;
+  reply_to: number | null;
+  buttons: string[][] | null;
+  form: FormSpec | null;
+  select: { options: string[]; multi?: boolean } | null;
+  answer: { type: string; value: unknown } | null;
+  reactions: string[];
+  audio_url: string | null;
+  user: string | null;
+  created_at: string;
+  pending?: boolean;
+  failed?: boolean;
+};
+
+export type PushEvent = 'message' | 'question' | 'agent' | 'alert';
+
+export type PushSettings = {
+  enabled: boolean;
+  events: PushEvent[];
+  muted_until: string | null;
+  quiet_start: string | null;
+  quiet_end: string | null;
+};

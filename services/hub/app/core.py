@@ -1,0 +1,175 @@
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException, Request
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .models import Delivery, Host, Message
+from .render import plain, render
+
+ONLINE_WINDOW = timedelta(seconds=45)
+
+
+def now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.isoformat(timespec="seconds") + "Z" if dt else None
+
+
+class Broker:
+    """Fan-out of events to browser SSE subscribers, plus wake-ups for node streams."""
+
+    def __init__(self) -> None:
+        self.subscribers: set[asyncio.Queue] = set()
+        self.node_events: dict[str, asyncio.Event] = {}
+        self.connected: dict[str, int] = {}
+
+    def subscribe(self) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue(maxsize=1000)
+        self.subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q: asyncio.Queue) -> None:
+        self.subscribers.discard(q)
+
+    def publish(self, event: str, data: dict) -> None:
+        for q in list(self.subscribers):
+            try:
+                q.put_nowait((event, data))
+            except asyncio.QueueFull:
+                pass
+
+    def node_event(self, name: str) -> asyncio.Event:
+        return self.node_events.setdefault(name, asyncio.Event())
+
+    def wake(self, name: str) -> None:
+        self.node_event(name).set()
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def get_db(request: Request):
+    with request.app.state.Session() as s:
+        yield s
+
+
+def get_host(s: Session, name: str, create: bool = False) -> Host:
+    host = s.scalar(select(Host).where(Host.name == name))
+    if host:
+        return host
+    if not create:
+        raise HTTPException(404, f"unknown host {name}")
+    host = Host(name=name, created_at=now(), agents={}, commands=[], prefs={})
+    s.add(host)
+    s.commit()
+    return host
+
+
+def host_json(s: Session, broker: Broker, h: Host) -> dict:
+    unread = s.scalar(
+        select(func.count(Message.id)).where(
+            Message.host_id == h.id, Message.direction == "out", Message.id > h.last_read_id
+        )
+    )
+    online = broker.connected.get(h.name, 0) > 0 or bool(
+        h.last_seen and now() - h.last_seen < ONLINE_WINDOW
+    )
+    return {
+        "name": h.name,
+        "online": online,
+        "last_seen": iso(h.last_seen),
+        "master_state": h.master_state,
+        "status_html": h.status_html,
+        "status_at": iso(h.status_at),
+        "agents": h.agents or {},
+        "commands": h.commands or [],
+        "prefs": h.prefs or {},
+        "unread": unread,
+        "last_read_id": h.last_read_id,
+    }
+
+
+def msg_json(m: Message, host_name: str) -> dict:
+    return {
+        "id": m.id,
+        "host": host_name,
+        "direction": m.direction,
+        "kind": m.kind,
+        "text": m.text,
+        "html": m.html,
+        "reply_to": m.reply_to,
+        "buttons": m.buttons,
+        "form": m.form,
+        "select": m.select,
+        "answer": m.answer,
+        "reactions": m.reactions or [],
+        "audio_url": m.audio_url,
+        "user": m.user,
+        "created_at": iso(m.created_at),
+    }
+
+
+def publish_host(request: Request, s: Session, h: Host) -> None:
+    broker: Broker = request.app.state.broker
+    broker.publish("host", host_json(s, broker, h))
+
+
+def publish_msg(request: Request, m: Message, h: Host) -> None:
+    request.app.state.broker.publish("message", msg_json(m, h.name))
+
+
+def enqueue(request: Request, s: Session, h: Host, payload: dict) -> Delivery:
+    d = Delivery(host_id=h.id, payload=payload, created_at=now())
+    s.add(d)
+    s.commit()
+    request.app.state.broker.wake(h.name)
+    return d
+
+
+def reply_context(s: Session, h: Host, reply_to: int | None) -> dict:
+    if not reply_to:
+        return {"reply_to": None, "reply_text": None}
+    m = s.get(Message, reply_to)
+    if not m or m.host_id != h.id:
+        raise HTTPException(400, "reply_to not found")
+    text = plain(m.html) or m.text
+    return {"reply_to": m.id, "reply_text": " ".join(text.split())[:300]}
+
+
+def user_message(
+    request: Request,
+    s: Session,
+    h: Host,
+    kind: str,
+    text: str,
+    reply_to: int | None = None,
+    audio_url: str | None = None,
+) -> Message:
+    """Store a user-to-agent message and queue it for the node."""
+    ctx = reply_context(s, h, reply_to)
+    m = Message(
+        host_id=h.id,
+        direction="in",
+        kind=kind,
+        text=text,
+        html=render(text) if text else "",
+        reply_to=ctx["reply_to"],
+        reactions=[],
+        audio_url=audio_url,
+        user=request.headers.get("tailscale-user-login"),
+        created_at=now(),
+    )
+    s.add(m)
+    s.commit()
+    publish_msg(request, m, h)
+    if kind == "voice":
+        enqueue(request, s, h, {"cmd": "voice", "id": m.id, "audio_url": audio_url, **ctx})
+    else:
+        enqueue(request, s, h, {"cmd": "deliver", "id": m.id, "kind": kind, "text": text, **ctx})
+    return m
