@@ -18,6 +18,8 @@ class Host(Base):
     master_state: Mapped[str] = mapped_column(String(20), default="unknown")
     status_html: Mapped[str] = mapped_column(Text, default="")
     status_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # structured "Waiting on you" items: [{"text", "buttons": [...], "answer": label | None}]
+    status_waiting: Mapped[list | None] = mapped_column(JSON)
     agents: Mapped[dict] = mapped_column(JSON, default=dict)
     activity: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     commands: Mapped[list] = mapped_column(JSON, default=list)

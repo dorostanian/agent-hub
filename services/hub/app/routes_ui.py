@@ -22,7 +22,17 @@ from .core import (
     user_message,
 )
 from .models import Host, Link, Message
-from .schemas import AnswerIn, Commands, ControlIn, Links, PrefsIn, ReadIn, RunIn, SendIn
+from .schemas import (
+    AnswerIn,
+    Commands,
+    ControlIn,
+    Links,
+    PrefsIn,
+    ReadIn,
+    RunIn,
+    SendIn,
+    StatusTapIn,
+)
 
 router = APIRouter(prefix="/api")
 AUDIO_EXT = {
@@ -189,6 +199,27 @@ async def run_command(
         return {"ok": True}
     text = (c.get("text") or f"/{cmd}") + (f" {body.args.strip()}" if body.args else "")
     return msg_json(user_message(request, s, h, "text", text), h.name)
+
+
+@router.post("/hosts/{name}/status/tap")
+async def status_tap(name: str, body: StatusTapIn, request: Request, s: Session = Depends(get_db)):
+    """A button on a "Waiting on you" item: sent to the assistant like a message button,
+    with the item text so it knows which item the tap is about."""
+    h = get_host(s, name)
+    items = list(h.status_waiting or [])
+    item = items[body.item] if body.item < len(items) else None
+    if not item or item["text"] != body.text:
+        raise HTTPException(409, "status changed, reload")
+    if body.label not in item["buttons"]:
+        raise HTTPException(400, "invalid choice")
+    if item.get("answer"):
+        raise HTTPException(409, "already answered")
+    items[body.item] = {**item, "answer": body.label}
+    h.status_waiting = items
+    s.commit()
+    publish_host(request, s, h)
+    sent = user_message(request, s, h, "status", f"{body.label} [re: {item['text']}]")
+    return msg_json(sent, h.name)
 
 
 @router.put("/hosts/{name}/prefs")

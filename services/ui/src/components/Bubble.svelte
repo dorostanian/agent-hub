@@ -35,7 +35,7 @@
     },
   };
 
-  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo' };
+  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', status: 'status' };
 
   function reply() {
     store.replyTo = m;

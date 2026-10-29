@@ -90,6 +90,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "master_state": h.master_state,
         "status_html": h.status_html,
         "status_at": iso(h.status_at),
+        "status_waiting": h.status_waiting or [],
         "activity": h.activity or {},
         "agents": h.agents or {},
         "description": h.description or "",

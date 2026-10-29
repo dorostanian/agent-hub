@@ -229,6 +229,12 @@ async def react(name: str, body: ReactIn, request: Request, s: Session = Depends
 async def status(name: str, body: StatusIn, request: Request, s: Session = Depends(get_db)):
     h = node_host(s, name)
     h.status_html = render(body.html)
+    # every hub-status replaces the whole card: HTML only clears the structured items
+    h.status_waiting = (
+        [{"text": w.text.strip(), "buttons": w.buttons, "answer": None} for w in body.waiting]
+        if body.waiting
+        else None
+    )
     h.status_at = now()
     s.commit()
     publish_host(request, s, h)

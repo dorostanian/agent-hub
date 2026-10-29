@@ -1,15 +1,44 @@
 #!/usr/bin/env python3
-"""Replace this host's pinned status card: hub-status "<html>" ("-" reads stdin).
+"""Replace this host's pinned status card.
+
+hub-status "<html>" [--waiting '<json>']     html "-" reads stdin
 
 Suggested sections: <b>Working on</b>, <b>Waiting on you</b>, <b>Done today</b>.
+--waiting: [{"text": "VAT Q3 due 31 Oct", "buttons": ["Paid", "Remind me tomorrow"]}, ...]
+shows those items with tap buttons under the HTML (leave "Waiting on you" out of the HTML then).
 """
 
+import argparse
+import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import post, text_arg  # noqa: E402
 
-if len(sys.argv) != 2:
-    sys.exit(__doc__)
-post("/status", {"html": text_arg(sys.argv[1])})
+
+def waiting_arg(value: str) -> list[dict]:
+    try:
+        items = json.loads(value)
+    except json.JSONDecodeError as e:
+        raise argparse.ArgumentTypeError(f"--waiting is not JSON: {e}") from None
+    if not isinstance(items, list) or not all(
+        isinstance(i, dict) and isinstance(i.get("text"), str) for i in items
+    ):
+        raise argparse.ArgumentTypeError('--waiting: a list of {"text": ..., "buttons": [...]}')
+    return items
+
+
+def parse(argv: list[str]) -> dict:
+    ap = argparse.ArgumentParser(prog="hub-status", description="Replace the pinned status card.")
+    ap.add_argument("html")
+    ap.add_argument("--waiting", type=waiting_arg, default=None)
+    a = ap.parse_args(argv)
+    body = {"html": text_arg(a.html)}
+    if a.waiting is not None:
+        body["waiting"] = a.waiting
+    return body
+
+
+if __name__ == "__main__":
+    post("/status", parse(sys.argv[1:]))

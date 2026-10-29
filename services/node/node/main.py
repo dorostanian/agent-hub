@@ -39,7 +39,8 @@ class ReactIn(BaseModel):
 
 
 class StatusIn(BaseModel):
-    html: str
+    html: str = ""
+    waiting: list[dict] | None = None
 
 
 class PeerIn(BaseModel):

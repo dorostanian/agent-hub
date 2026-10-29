@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -94,5 +94,19 @@ class ReactIn(BaseModel):
     emoji: str = Field(min_length=1, max_length=16)
 
 
+class WaitingItem(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+    buttons: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list, max_length=6
+    )
+
+
 class StatusIn(BaseModel):
-    html: str
+    html: str = ""
+    waiting: list[WaitingItem] | None = Field(None, max_length=20)
+
+
+class StatusTapIn(BaseModel):
+    item: int = Field(ge=0)
+    label: str = Field(min_length=1, max_length=40)
+    text: str  # the item text the user saw, so a status replaced meanwhile is not misread

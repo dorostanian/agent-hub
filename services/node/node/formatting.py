@@ -9,6 +9,7 @@ TAGS = {
     "select": "[select] ",
     "voice": "[voice] ",
     "photo": "[photo] ",
+    "status": "[status] [button] ",  # a button on a pinned-status "Waiting on you" item
 }
 
 

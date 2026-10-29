@@ -1,3 +1,5 @@
+import type { WaitingItem } from './status';
+
 export type Activity = { at: string | null; kind: 'text' | 'tool' | 'result'; text: string };
 
 export type Agent = {
@@ -34,6 +36,7 @@ export type Host = {
   master_state: string;
   status_html: string;
   status_at: string | null;
+  status_waiting?: WaitingItem[];
   activity?: {
     now?: string;
     kind?: 'scheduled' | 'work';

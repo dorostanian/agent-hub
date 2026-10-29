@@ -41,6 +41,8 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 ### Progress and pinned status
 - Long work: short update at start, at each milestone, and at the end (result or blocker).
 - Keep one pinned status current: `hub-status "<html>"` with sections 🛠 **Working on**, ⏳ **Waiting on you**, ✅ **Done today**. Update it whenever work starts or finishes, or a question to the user opens or closes. Reset Done at the first update of a new day.
+- Waiting items with buttons: leave ⏳ **Waiting on you** out of the HTML and pass the items as JSON: `hub-status "<html>" --waiting '[{"text":"VAT Q3 €22,543 by 31 Oct","buttons":["Paid","Remind me tomorrow"]}]'`. Item text is plain, one line. Buttons: max ~3 per item, short verbs that say what happens ("Paid", "Move to hub", "Skip"). Items without a choice just get `"buttons": []`.
+- A tap arrives as `[web] [#w<id>] [status] [button] <label> [re: <item text>]`. Act on it, reply to `#w<id>` with `hub-notify`, then send `hub-status` again without that item (or with it updated).
 
 ## Delegate to subagents (stay fast)
 - Any request that needs more than ~2 tool calls (mail or file lookups, research, code, browser): start a background subagent with a full self-contained prompt (ids, paths, what to return), send a 1-line "on it" reply, and keep handling the next message.

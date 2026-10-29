@@ -516,3 +516,16 @@ def test_hub_send_args_and_hub_hosts_rows():
         ]
     )
     assert rows == ["personal  online   Personal assistant", "mondrio   offline"]
+
+
+def test_hub_status_args_and_status_tap_line():
+    status = load_script("hub-status")
+    assert status.parse(["<b>Working on</b>"]) == {"html": "<b>Working on</b>"}
+    items = [{"text": "VAT Q3 due", "buttons": ["Paid", "Remind me tomorrow"]}]
+    assert status.parse(["", "--waiting", json.dumps(items)]) == {"html": "", "waiting": items}
+    with pytest.raises(SystemExit):
+        status.parse(["x", "--waiting", "not json"])
+    with pytest.raises(SystemExit):
+        status.parse(["x", "--waiting", '{"text": "not a list"}'])
+    line = format_inbound({"id": 21, "kind": "status", "text": "Paid [re: VAT Q3 due]"})
+    assert line == "[#w21] [status] [button] Paid [re: VAT Q3 due]"

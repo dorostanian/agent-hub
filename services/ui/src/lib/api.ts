@@ -69,6 +69,8 @@ export const api = {
       body: JSON.stringify({ device_id, host, visible }),
       keepalive: true,
     }),
+  statusTap: (host: string, item: number, label: string, text: string) =>
+    req('POST', `/api/hosts/${encodeURIComponent(host)}/status/tap`, { item, label, text }),
   answer: (id: number, type: string, value: unknown) =>
     req('POST', `/api/messages/${id}/answer`, { type, value }),
 };
