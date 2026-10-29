@@ -112,6 +112,12 @@ def test_format_inbound():
     assert one_line("  a\n\n b ") == "a ↵ b"
 
 
+def test_one_line_drops_control_keys():
+    # Escape, Ctrl-U, Ctrl-C and CSI would act as key presses in the agent's prompt
+    assert one_line("hi\x1b\x15\x03 there\x9b\tok") == "hi there ok"
+    assert format_inbound({"id": 1, "text": "\x1b[A!rm -rf x"}) == "[#w1] [A!rm -rf x"
+
+
 def test_speakable():
     assert speakable("<b>Done</b> 🚀\n<blockquote>you said</blockquote>• one") == "Done \n one"
 
@@ -400,3 +406,17 @@ def test_finished_limits_per_kind(tmp_path):
     kinds = [a["kind"] for a in res["finished"]]
     assert kinds.count("work") == 3 and kinds.count("scheduled") == 5
     assert res["finished"][0]["id"] == "w11"
+
+
+def test_local_api_refuses_other_hosts_and_cross_site(tmp_path):
+    from fastapi.testclient import TestClient
+
+    def handler(req: httpx.Request):
+        return httpx.Response(200, json={"id": 1})
+
+    api = TestClient(node_with(tmp_path, handler).local_api(), base_url="http://127.0.0.1:8791")
+    assert api.get("/health").status_code == 200
+    assert api.post("/notify", json={"html": "hi"}).json() == {"id": 1}
+    assert api.get("/health", headers={"Host": "rebind.example:8791"}).status_code == 403
+    cross = {"Sec-Fetch-Site": "cross-site"}
+    assert api.post("/notify", json={"html": "x"}, headers=cross).status_code == 403

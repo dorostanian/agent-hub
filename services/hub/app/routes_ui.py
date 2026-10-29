@@ -48,7 +48,8 @@ MAX_PHOTOS = 10
 
 def save_media(request: Request, upload: UploadFile) -> str:
     ctype = (upload.content_type or "").split(";")[0]
-    ext = AUDIO_EXT.get(ctype) or Path(upload.filename or "").suffix.lstrip(".") or "bin"
+    suffix = Path(upload.filename or "").suffix.lstrip(".").lower()
+    ext = AUDIO_EXT.get(ctype) or (suffix if suffix in AUDIO_EXT.values() else "bin")
     name = f"{uuid.uuid4().hex}.{ext}"
     media: Path = request.app.state.media_dir
     (media / name).write_bytes(upload.file.read())

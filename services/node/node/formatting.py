@@ -12,9 +12,16 @@ TAGS = {
 }
 
 
+CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+
+
 def one_line(text: str) -> str:
-    """The prompt submits on newline, so multi-line input is joined with a visible marker."""
-    return " ↵ ".join(line.strip() for line in text.strip().splitlines() if line.strip())
+    """The prompt submits on newline, so multi-line input is joined with a visible marker.
+
+    Control characters (Escape, Ctrl-C, Ctrl-U, ...) are dropped: tmux send-keys -l would deliver
+    them as key presses. Tabs become spaces."""
+    lines = (CONTROL.sub("", line.replace("\t", " ")).strip() for line in text.splitlines())
+    return " ↵ ".join(line for line in lines if line)
 
 
 def format_inbound(p: dict) -> str:

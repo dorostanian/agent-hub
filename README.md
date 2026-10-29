@@ -2,7 +2,7 @@
 
 A web chat app for always-on AI assistants. Each laptop runs its own assistant in a tmux session; a small **node** daemon on each laptop connects it to one central **hub**. The hub serves a mobile and desktop chat UI that lists every assistant by name.
 
-Access is limited to your Tailscale tailnet. There is no app-level login; when served through `tailscale serve`, the `Tailscale-User-Login` header is shown in the UI.
+Access is limited to your Tailscale tailnet. There is no app-level login; when served through `tailscale serve`, the `Tailscale-User-Login` header is shown in the UI. The hub only answers to its allowed host names (against DNS rebinding), refuses cross-site writes, and with `HUB_ALLOWED_LOGINS` set only serves those Tailscale users (tagged devices have no login and are refused).
 
 ## Features
 
@@ -82,6 +82,11 @@ task serve          # prints the tailscale serve command; run it once
 ```
 
 Open `https://<hub-machine>.<tailnet>.ts.net:8447`. Data (SQLite, audio, VAPID key) lives in `services/hub/data` (`HUB_DATA_DIR`). Set `VAPID_SUBJECT` in `services/hub/.env` for Web Push: `mailto:you@yourdomain` or the hub's `https://` URL (any port or path is dropped). Apple rejects placeholder addresses.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `HUB_ALLOWED_HOSTS` | `localhost,127.0.0.1,*.ts.net` | Host names the hub answers to (`*.` for a suffix) |
+| `HUB_ALLOWED_LOGINS` | unset (any) | Comma separated Tailscale logins allowed through `tailscale serve`; direct local requests stay allowed |
 
 Docker alternative: `docker compose up -d --build` (binds 127.0.0.1:8790, data in the `hub-data` volume).
 

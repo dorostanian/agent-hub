@@ -13,13 +13,15 @@ from urllib.parse import quote
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from . import agents, commands, config, tmux
 from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
+LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 
 
 class NotifyIn(BaseModel):
@@ -224,6 +226,15 @@ class Node:
 
     def local_api(self) -> FastAPI:
         api = FastAPI(title="agent-hub node")
+
+        @api.middleware("http")
+        async def local_only(request: Request, call_next):
+            """Refuse other Host names (DNS rebinding from a web page) and cross-site posts."""
+            host = request.headers.get("host", "").rsplit(":", 1)[0]
+            site = request.headers.get("sec-fetch-site", "none")
+            if host not in LOCAL_HOSTS or site not in ("none", "same-origin"):
+                return PlainTextResponse("forbidden", 403)
+            return await call_next(request)
 
         @api.get("/health")
         async def health():

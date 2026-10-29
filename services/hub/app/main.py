@@ -16,6 +16,7 @@ from . import routes_node, routes_push, routes_ui
 from .core import Broker, host_json
 from .models import Host
 from .push import Pusher
+from .security import Guard
 
 ROOT = Path(__file__).resolve().parent.parent
 mimetypes.add_type("audio/mp4", ".m4a")
@@ -51,6 +52,7 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     load_dotenv()
     data = Path(data_dir or os.getenv("HUB_DATA_DIR", ROOT / "data")).resolve()
     (data / "media").mkdir(parents=True, exist_ok=True)
+    data.chmod(0o700)
     db_url = f"sqlite:///{data / 'hub.db'}"
     static = Path(static_dir or os.getenv("HUB_STATIC_DIR", ROOT / "static"))
 
@@ -62,6 +64,7 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
         task.cancel()
 
     app = FastAPI(title="agent-hub", lifespan=lifespan)
+    app.add_middleware(Guard)
     engine = create_engine(db_url, connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
