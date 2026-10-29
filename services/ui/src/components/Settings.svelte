@@ -5,6 +5,7 @@
   import { currentHost, store, toast } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
   import Icon, { ICON_NAMES } from './Icon.svelte';
+  import AppsSettings from './AppsSettings.svelte';
   import NotifySettings from './NotifySettings.svelte';
 
   const host = $derived(currentHost());
@@ -80,6 +81,8 @@
       </label>
 
       <NotifySettings host={host.name} />
+
+      <AppsSettings />
 
       <div>
         <div class="mb-2 flex items-center">

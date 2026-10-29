@@ -2,7 +2,7 @@ import { api } from './api';
 import { deviceId } from './push';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { plain } from './util';
-import type { Command, Host, Msg } from './types';
+import type { AppLink, Command, Host, Msg } from './types';
 
 const ls = {
   get: (k: string) => {
@@ -23,6 +23,7 @@ const ls = {
 
 export const store = $state({
   hosts: [] as Host[],
+  links: [] as AppLink[],
   current: ls.get('host') as string | null,
   messages: {} as Record<string, Msg[]>,
   hasMore: {} as Record<string, boolean>,
@@ -147,6 +148,7 @@ function connect() {
   const es = new EventSource('/api/events');
   es.onopen = async () => {
     store.connected = true;
+    api.links().then((l) => (store.links = l)).catch(() => {});
     const hosts = await api.hosts();
     store.hosts = hosts;
     store.messages = {};
@@ -156,6 +158,7 @@ function connect() {
     if (store.current) await loadMessages(store.current);
   };
   es.onerror = () => (store.connected = false);
+  es.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
   es.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
   es.addEventListener('message', (e) => {
     const m = JSON.parse((e as MessageEvent).data);

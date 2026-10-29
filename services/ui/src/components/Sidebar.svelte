@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Moon, Sun, Keyboard, Command, RotateCw } from '@lucide/svelte';
   import { select, store, toggleTheme } from '../lib/store.svelte';
+  import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
   const stateDot = (s: string, online: boolean) =>
@@ -62,6 +63,27 @@
       </p>
     {/each}
   </nav>
+  {#if store.links.length}
+    <div class="border-t border-line px-2 pt-2 pb-2">
+      <div class="px-2 pb-1.5 text-[10px] font-medium tracking-wider text-mute uppercase">Apps</div>
+      <div class="grid grid-cols-5 gap-1">
+        {#each store.links as l, i (i)}
+          <a
+            href={l.url}
+            target="_blank"
+            rel="noopener"
+            class="group flex min-w-0 flex-col items-center gap-1 rounded-lg px-0.5 py-1.5 hover:bg-line/40"
+            title={l.url}
+          >
+            <span class="flex size-9 items-center justify-center rounded-xl bg-raised text-accent ring-1 ring-line group-hover:ring-accent/40">
+              <AppIcon name={l.icon} size={17} />
+            </span>
+            <span class="w-full truncate text-center text-[10px] text-mute group-hover:text-ink">{l.name}</span>
+          </a>
+        {/each}
+      </div>
+    </div>
+  {/if}
   {#if store.me?.login}
     <div class="safe-bottom border-t border-line px-4 pt-2 text-[11px] text-mute">{store.me.login}</div>
   {/if}

@@ -18,6 +18,16 @@ class Commands(BaseModel):
     commands: list[Command]
 
 
+class LinkIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    url: str = Field(pattern=r"^https?://\S+$", max_length=500)
+    icon: str = Field("globe", max_length=32)
+
+
+class Links(BaseModel):
+    links: list[LinkIn] = Field(max_length=50)
+
+
 class SendIn(BaseModel):
     text: str = Field(min_length=1)
     reply_to: int | None = None

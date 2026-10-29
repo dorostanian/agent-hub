@@ -1,4 +1,4 @@
-import type { Command, Host, Msg, PushSettings } from './types';
+import type { AppLink, Command, Host, Msg, PushSettings } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData;
@@ -34,6 +34,8 @@ export const api = {
     if (reply_to) fd.append('reply_to', String(reply_to));
     return req<Msg>('POST', `${h(host)}/photos`, fd);
   },
+  links: () => req<AppLink[]>('GET', '/api/links'),
+  putLinks: (links: AppLink[]) => req<AppLink[]>('PUT', '/api/links', { links }),
   read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),
   control: (host: string, action: string, extra: { agent_id?: string; text?: string } = {}) =>
     req('POST', `${h(host)}/control`, { action, ...extra }),

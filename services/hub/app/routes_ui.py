@@ -21,8 +21,8 @@ from .core import (
     sse,
     user_message,
 )
-from .models import Host, Message
-from .schemas import AnswerIn, Commands, ControlIn, PrefsIn, ReadIn, RunIn, SendIn
+from .models import Host, Link, Message
+from .schemas import AnswerIn, Commands, ControlIn, Links, PrefsIn, ReadIn, RunIn, SendIn
 
 router = APIRouter(prefix="/api")
 AUDIO_EXT = {
@@ -226,6 +226,28 @@ async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depend
     publish_msg(request, m, h)
     sent = user_message(request, s, h, body.type, text, reply_to=m.id)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
+
+
+def links_json(s: Session) -> list[dict]:
+    rows = s.scalars(select(Link).order_by(Link.position, Link.id))
+    return [{"name": r.name, "url": r.url, "icon": r.icon} for r in rows]
+
+
+@router.get("/links")
+async def get_links(s: Session = Depends(get_db)):
+    return links_json(s)
+
+
+@router.put("/links")
+async def put_links(body: Links, request: Request, s: Session = Depends(get_db)):
+    """Replace the whole list; order in the body is the display order."""
+    s.query(Link).delete()
+    for i, link in enumerate(body.links):
+        s.add(Link(name=link.name.strip(), url=link.url, icon=link.icon or "globe", position=i))
+    s.commit()
+    links = links_json(s)
+    request.app.state.broker.publish("links", {"links": links})
+    return links
 
 
 @router.get("/events")

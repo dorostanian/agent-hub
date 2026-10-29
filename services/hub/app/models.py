@@ -72,3 +72,15 @@ class PushSub(Base):
     tz: Mapped[str] = mapped_column(String(64), default="UTC")
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Link(Base):
+    """Quick-access web app shown as a tile in the sidebar; shared by all devices."""
+
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(40))
+    url: Mapped[str] = mapped_column(String(500))
+    icon: Mapped[str] = mapped_column(String(32), default="globe")
+    position: Mapped[int] = mapped_column(default=0)

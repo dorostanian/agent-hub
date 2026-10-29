@@ -223,3 +223,25 @@ def test_vapid_subject_drops_port():
     assert vapid_subject("https://h.ts.net:8447/x") == "https://h.ts.net"
     assert vapid_subject("mailto:a@b.nl") == "mailto:a@b.nl"
     assert vapid_subject("").startswith("mailto:")
+
+
+def test_links_seeded_and_replaced(client, app):
+    seeded = client.get("/api/links").json()
+    assert [x["name"] for x in seeded] == ["Home Assistant", "Dashboard", "bunqer", "Tasks", "Gist"]
+    assert seeded[0] == {
+        "name": "Home Assistant",
+        "url": "https://amins-macbook-pro.taild6e995.ts.net:8123",
+        "icon": "home",
+    }
+    q = app.state.broker.subscribe()
+    new = [
+        {"name": "Gist", "url": "https://kb.example:10000", "icon": "book"},
+        {"name": "Grafana", "url": "http://grafana.local"},
+    ]
+    r = client.put("/api/links", json={"links": new})
+    assert r.status_code == 200
+    assert client.get("/api/links").json() == [new[0], {**new[1], "icon": "globe"}]
+    assert any(e == "links" and len(d["links"]) == 2 for e, d in drain(q))
+    bad = client.put("/api/links", json={"links": [{"name": "x", "url": "javascript:alert(1)"}]})
+    assert bad.status_code == 422
+    assert client.put("/api/links", json={"links": []}).json() == []

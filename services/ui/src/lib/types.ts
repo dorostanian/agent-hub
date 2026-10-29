@@ -14,6 +14,8 @@ export type Agent = {
   tail: Activity[];
 };
 
+export type AppLink = { name: string; url: string; icon: string };
+
 export type Command = {
   name: string;
   description: string;
