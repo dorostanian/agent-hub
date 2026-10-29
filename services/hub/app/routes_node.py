@@ -4,6 +4,7 @@ import asyncio
 import re
 import shutil
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
@@ -245,6 +246,13 @@ async def state(name: str, body: StateIn, request: Request, s: Session = Depends
     return {"ok": True}
 
 
+def utc(dt: datetime | None) -> datetime | None:
+    """A deadline as naive UTC, like every stored time (no offset given = already UTC)."""
+    if dt and dt.tzinfo:
+        return dt.astimezone(UTC).replace(tzinfo=None)
+    return dt
+
+
 @router.post("/messages")
 async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depends(get_db)):
     h = node_host(s, name)
@@ -274,12 +282,14 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         or None,
         reactions=[],
         created_at=now(),
+        action=body.action,
+        due=utc(body.due) if body.action else None,
     )
     s.add(m)
     s.commit()
     publish_msg(request, m, h)
     publish_host(request, s, h)
-    question = bool(m.buttons or m.form or m.select or m.items)
+    question = bool(m.action or m.buttons or m.form or m.select or m.items)
     body_text = push_text(m.html) or "New message"
     request.app.state.pusher.notify(
         h.name,

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -195,6 +196,9 @@ class NotifyIn(BaseModel):
     form: dict | None = None
     select: dict | None = None
     items: list[MessageItem] | None = Field(None, max_length=20)
+    # something the user must do: shows in the "Needs you" bell, optionally until a deadline
+    action: bool = False
+    due: datetime | None = None
 
 
 class TranscriptIn(BaseModel):

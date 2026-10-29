@@ -46,6 +46,9 @@ class NotifyIn(BaseModel):
     select: dict | None = None
     items: list[dict] | None = None
     voice: bool = False
+    # an action for the user (hub-notify --action), with an optional ISO deadline
+    action: bool = False
+    due: str | None = None
 
 
 class ReactIn(BaseModel):

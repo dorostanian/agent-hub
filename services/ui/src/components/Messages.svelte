@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { answeredIds } from '../lib/receipts';
+  import { repliedIds } from '../lib/status';
   import { loadMessages, store } from '../lib/store.svelte';
   import Bubble from './Bubble.svelte';
   import StatusCard from './StatusCard.svelte';
@@ -8,6 +9,7 @@
   const list = $derived(store.current ? (store.messages[store.current] ?? []) : []);
   const byId = $derived(new Map(list.map((m) => [m.id, m])));
   const answered = $derived(answeredIds(list));
+  const replied = $derived(repliedIds(list));
   let el: HTMLDivElement | undefined = $state();
   let stick = true;
   let lastHost: string | null = null;
@@ -43,7 +45,7 @@
       </div>
     {/if}
     {#each list as m (m.id)}
-      <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} />
+      <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
     {:else}
       <p class="pt-16 text-center text-[12px] text-mute">No messages yet. Say hi, or press / for commands.</p>
     {/each}

@@ -109,4 +109,5 @@ export const api = {
     req('POST', `/api/messages/${id}/items/reply`, { item, text, reply }),
   answer: (id: number, type: string, value: unknown) =>
     req('POST', `/api/messages/${id}/answer`, { type, value }),
+  actionDone: (id: number) => req<Msg>('POST', `/api/messages/${id}/done`),
 };

@@ -69,6 +69,70 @@ export const openKeys = (entries: NeedsEntry[]) =>
 export const arrived = (prev: Set<string> | null, next: string[]) =>
   !!prev && next.some((k) => !prev.has(k));
 
+/** The fields of a message that decide its card style and its place in the bell. */
+export type ActionMsg = {
+  id: number;
+  direction?: string;
+  kind?: string;
+  reply_to?: number | null;
+  /** hub-notify --action: something the user must do; only these feed the bell */
+  action?: boolean;
+  /** deadline (ISO, UTC); the action leaves the bell once it has passed */
+  due?: string | null;
+  /** answered, replied to or opened in the bell */
+  done_at?: string | null;
+  buttons?: string[][] | null;
+  form?: unknown;
+  select?: unknown;
+  answer?: unknown;
+  items?: WaitingItem[] | null;
+};
+
+/** An action still waiting on the user: not done and not past its deadline. */
+export const actionOpen = (m: ActionMsg, now = Date.now()) =>
+  !!m.action && !m.done_at && !(m.due && Date.parse(m.due) <= now);
+
+export type BellEntry<M extends ActionMsg = ActionMsg> =
+  | (NeedsEntry & { kind: 'waiting' })
+  | { kind: 'action'; host: string; online: boolean; msg: M; key: string };
+
+export const bellOpen = (e: BellEntry<ActionMsg>) => e.kind === 'action' || isOpen(e.item);
+
+const bellDue = (e: BellEntry<ActionMsg>) => dueTime(e.kind === 'action' ? e.msg.due : e.item.due);
+
+/** The "Needs you" bell: status "Waiting on you" items plus open action messages from every
+ * host. Open ones first, soonest deadline first, no deadline last (then host order). */
+export function bell<M extends ActionMsg>(hosts: (StatusHost & { actions?: M[] })[], now = Date.now()): BellEntry<M>[] {
+  const waiting = needsYou(hosts).map((e) => ({ ...e, kind: 'waiting' as const }));
+  const actions = hosts.flatMap((h) =>
+    (h.actions ?? [])
+      .filter((m) => actionOpen(m, now))
+      .map((msg) => ({ kind: 'action' as const, host: h.name, online: h.online, msg, key: `a${msg.id}` })),
+  );
+  const rank = (e: BellEntry<M>) => (bellOpen(e) ? 0 : 1);
+  return [...waiting, ...actions].sort((a, b) => {
+    const [da, db] = [bellDue(a), bellDue(b)];
+    return rank(a) - rank(b) || (da === db ? 0 : da < db ? -1 : 1);
+  });
+}
+
+/** Identity of each open bell entry, for the pulse when a new one arrives. */
+export const bellKeys = (entries: BellEntry<ActionMsg>[]) =>
+  entries.filter(bellOpen).map((e) => (e.kind === 'action' ? `#${e.msg.id}` : `${e.host}\n${e.item.text}`));
+
+/** Card style of an assistant message: an action (amber, bell badge), an inline question
+ * (buttons, list, form or items without --action: soft grey), or plain. */
+export const cardKind = (m: ActionMsg): 'action' | 'question' | 'plain' =>
+  m.action ? 'action' : m.buttons?.length || m.form || m.select || m.items?.length ? 'question' : 'plain';
+
+/** Answered: a choice was sent, every item answered, the user replied, or (actions) done. */
+export const msgAnswered = (m: ActionMsg, replied: boolean) =>
+  !!m.answer || replied || !!m.done_at || (!!m.items?.length && !m.items.some(isOpen));
+
+/** Ids of assistant messages the user replied to (taps on buttons reply too). */
+export const repliedIds = (list: ActionMsg[]) =>
+  new Set(list.filter((m) => m.direction === 'in' && m.kind !== 'peer' && m.reply_to).map((m) => m.reply_to!));
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH =
   'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
@@ -84,16 +148,25 @@ const DUE_RE = new RegExp(
   'i',
 );
 
-function isoDue(value: string, now: number): { label: string; over: boolean } | null {
+function isoDate(value: string): { at: Date; timed: boolean } | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})([T ]\d{2}:\d{2}.*)?$/.exec(value);
   if (!m) return null;
   const [y, mo, d] = [+m[1], +m[2] - 1, +m[3]];
   const day = new Date(y, mo, d, 23, 59, 59); // a date alone is due by the end of that day
   if (day.getMonth() !== mo || day.getDate() !== d) return null; // 2026-13-45 would roll over
   const at = m[4] ? new Date(value.replace(' ', 'T')) : day;
-  if (Number.isNaN(at.getTime())) return null;
+  return Number.isNaN(at.getTime()) ? null : { at, timed: !!m[4] };
+}
+
+/** A deadline as a time to sort by: ISO date or date-time; Infinity for none or short text. */
+export const dueTime = (due: string | null | undefined) => (due && isoDate(due.trim())?.at.getTime()) || Infinity;
+
+function isoDue(value: string, now: number): { label: string; over: boolean } | null {
+  const parsed = isoDate(value);
+  if (!parsed) return null;
+  const { at, timed } = parsed;
   const year = at.getFullYear() !== new Date(now).getFullYear() ? ` ${at.getFullYear()}` : '';
-  const time = m[4] ? ` ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+  const time = timed ? ` ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
   return { label: `${at.getDate()} ${MONTHS[at.getMonth()]}${year}${time}`, over: at.getTime() < now };
 }
 

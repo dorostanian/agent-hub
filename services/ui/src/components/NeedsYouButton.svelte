@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Hand } from '@lucide/svelte';
-  import { arrived, needsYou, openKeys } from '../lib/status';
+  import { arrived, bell, bellKeys } from '../lib/status';
   import { store } from '../lib/store.svelte';
 
-  // open waiting items on every host: the popup lists them all, each card names its host
-  const keys = $derived(openKeys(needsYou(store.hosts)));
+  // open waiting items and action messages on every host: the popup lists them all, each card
+  // names its host
+  const keys = $derived(bellKeys(bell(store.hosts, store.now)));
   const count = $derived(keys.length);
   let btn: HTMLButtonElement | undefined = $state();
 

@@ -3,7 +3,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .models import Delivery, Host, Message, Setting
@@ -105,7 +105,30 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "system": broker.system.get(h.name),
         "unread": unread,
         "last_read_id": h.last_read_id,
+        "actions": [msg_json(m, h.name) for m in open_actions(s, h)],
     }
+
+
+def open_actions(s: Session, h: Host) -> list[Message]:
+    """Action messages still waiting on the user: not done and not past their deadline."""
+    t = now()
+    q = select(Message).where(
+        Message.host_id == h.id,
+        Message.action.is_(True),
+        Message.done_at.is_(None),
+        or_(Message.due.is_(None), Message.due > t),
+    )
+    return list(s.scalars(q.order_by(Message.id.desc()).limit(50)))
+
+
+def close_action(request: Request, s: Session, m: Message, h: Host) -> None:
+    """An action message leaves the bell: answered, replied to, or opened there."""
+    if not m.action or m.done_at:
+        return
+    m.done_at = now()
+    s.commit()
+    publish_msg(request, m, h)
+    publish_host(request, s, h)
 
 
 def msg_json(m: Message, host_name: str) -> dict:
@@ -131,6 +154,9 @@ def msg_json(m: Message, host_name: str) -> dict:
         "created_at": iso(m.created_at),
         "delivered_at": iso(m.delivered_at),
         "seen_at": iso(m.seen_at),
+        "action": bool(m.action),
+        "due": iso(m.due),
+        "done_at": iso(m.done_at),
     }
 
 
@@ -189,6 +215,9 @@ def user_message(
     s.add(m)
     s.commit()
     publish_msg(request, m, h)
+    target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
+    if target and target.direction == "out":
+        close_action(request, s, target, h)
     if kind == "voice":
         enqueue(request, s, h, {"cmd": "voice", "id": m.id, "audio_url": audio_url, **ctx})
     elif kind == "photo":

@@ -81,6 +81,8 @@ export type Host = {
   system?: SystemStats | null;
   unread: number;
   last_read_id: number;
+  /** open action messages (hub-notify --action) for the "Needs you" bell */
+  actions?: Msg[];
 };
 
 export type FormField = {
@@ -120,6 +122,10 @@ export type Msg = {
   /** read receipts on the user's messages: the node got it, the agent CLI took it */
   delivered_at?: string | null;
   seen_at?: string | null;
+  /** hub-notify --action: shown in the bell until done or past `due` (ISO) */
+  action?: boolean;
+  due?: string | null;
+  done_at?: string | null;
   pending?: boolean;
   failed?: boolean;
 };

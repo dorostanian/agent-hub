@@ -1,19 +1,26 @@
 <script lang="ts">
-  import { Bot, Check, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
+  import { cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, store } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, longpress, plain, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
   import MsgItems from './MsgItems.svelte';
 
-  let { m, quoted, answered = false }: { m: Msg; quoted?: Msg; answered?: boolean } = $props();
+  let { m, quoted, answered = false, replied = false }: { m: Msg; quoted?: Msg; answered?: boolean; replied?: boolean } =
+    $props();
   // assistant-to-assistant messages sit on the left in both chats: never the user's own
   const peer = $derived(m.kind === 'peer');
   const mine = $derived(m.direction === 'in' && !peer);
   const chosen = $derived(m.answer?.value);
+  // assistant cards: an action (amber edge, bell badge) or an inline question (soft grey,
+  // dimmed once answered)
+  const card = $derived(mine || peer ? 'plain' : cardKind(m));
+  const done = $derived(card !== 'plain' && msgAnswered(m, replied));
+  const due = $derived(m.due ? dueOf({ text: '', buttons: [], answer: null, due: m.due }, store.now).due : null);
   const readingThis = $derived(reading.id === m.id && reading.phase !== 'idle');
   const rc = $derived(receipt(m, answered));
   let picks = $state<string[]>([]);
@@ -112,10 +119,18 @@
     style={dx ? `transform: translateX(${dx}px)` : undefined}
   >
     <div
-      class="max-w-full min-w-0 rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
-        {mine ? 'rounded-br-md bg-mine' : peer ? 'rounded-bl-md border border-dashed border-accent/40 bg-accent-soft/40' : 'rounded-bl-md border border-line bg-raised'}
+      class="relative max-w-full min-w-0 rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
+        {mine ? 'rounded-br-md bg-mine' : peer ? 'rounded-bl-md border border-dashed border-accent/40 bg-accent-soft/40' : card === 'question' ? 'rounded-bl-md border border-line/70 bg-line/25' : 'rounded-bl-md border border-line bg-raised'}
+        {card === 'action' ? `border-l-[3px] ${done ? 'border-l-busy/40' : 'border-l-busy'}` : ''} {card === 'question' && done ? 'opacity-70' : ''}
         {m.failed ? 'ring-1 ring-danger/50' : ''} {selecting ? 'select-text ring-2 ring-accent/40' : 'pointer-coarse:select-none'}"
     >
+      {#if card === 'action'}
+        <span
+          class="absolute -top-1.5 -right-1.5 flex size-4 items-center justify-center rounded-full ring-2 ring-panel {done ? 'bg-line text-mute' : 'bg-busy/20 text-busy'}"
+          title={done ? 'Action done' : due ? `Action needed, due ${due}` : 'Action needed'}
+          aria-label={done ? 'Action done' : 'Action needed'}
+        ><Bell size={9} strokeWidth={2.25} /></span>
+      {/if}
       {#if peer}
         <div class="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-accent">
           <Bot size={12} />

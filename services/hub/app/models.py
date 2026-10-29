@@ -65,6 +65,11 @@ class Message(Base):
     # it (the message showed up in its transcript)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime)
     seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # hub-notify --action: in the "Needs you" bell until done (answered, replied to or opened
+    # there) or past its deadline (`due`, UTC)
+    action: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    due: Mapped[datetime | None] = mapped_column(DateTime)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Delivery(Base):

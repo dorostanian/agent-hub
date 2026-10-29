@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from .auth import check_session
 from .core import (
+    close_action,
     enqueue,
     get_db,
     get_effort,
@@ -279,6 +280,11 @@ def open_msg_item(s: Session, mid: int, index: int, text: str) -> tuple[Message,
     return m, items, item
 
 
+def close_when_all_answered(request: Request, s: Session, m: Message, h: Host) -> None:
+    if all(i.get("answer") or i.get("reply") for i in m.items or []):
+        close_action(request, s, m, h)
+
+
 @router.post("/messages/{mid}/items/tap")
 async def item_tap(mid: int, body: StatusTapIn, request: Request, s: Session = Depends(get_db)):
     """A button on an item inside a message: sent like a status tap, with the item text."""
@@ -291,6 +297,7 @@ async def item_tap(mid: int, body: StatusTapIn, request: Request, s: Session = D
     s.commit()
     publish_msg(request, m, h)
     sent = user_message(request, s, h, "item", f"{body.label} [re: {item['text']}]")
+    close_when_all_answered(request, s, m, h)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
 
@@ -309,6 +316,7 @@ async def item_reply(mid: int, body: StatusReplyIn, request: Request, s: Session
     s.commit()
     publish_msg(request, m, h)
     sent = user_message(request, s, h, "item_reply", f"{reply} [re: {item['text']}]")
+    close_when_all_answered(request, s, m, h)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
 
@@ -348,6 +356,18 @@ async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depend
     publish_msg(request, m, h)
     sent = user_message(request, s, h, body.type, text, reply_to=m.id)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
+
+
+@router.post("/messages/{mid}/done")
+async def action_done(mid: int, request: Request, s: Session = Depends(get_db)):
+    """An action message opened in the "Needs you" bell (alerts without buttons): it leaves
+    the bell on every device."""
+    m = s.get(Message, mid)
+    if not m or m.direction != "out" or not m.action:
+        raise HTTPException(404, "action not found")
+    h = s.get(Host, m.host_id)
+    close_action(request, s, m, h)
+    return msg_json(m, h.name)
 
 
 @router.post("/messages/{mid}/speech")

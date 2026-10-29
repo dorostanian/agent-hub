@@ -1,14 +1,38 @@
 <script lang="ts">
-  import { ArrowUp, CalendarClock, CircleCheck, Hand, X } from '@lucide/svelte';
+  import { ArrowUp, Bell, CalendarClock, ChevronRight, CircleCheck, Hand, X } from '@lucide/svelte';
   import { api } from '../lib/api';
-  import { buttonState, canReply, dueOf, isOpen, needsYou, type NeedsEntry } from '../lib/status';
-  import { store, toast } from '../lib/store.svelte';
+  import { bell, bellOpen, buttonState, canReply, dueOf, isOpen, type NeedsEntry } from '../lib/status';
+  import { openLink, store, toast } from '../lib/store.svelte';
+  import type { Msg } from '../lib/types';
+  import { plain } from '../lib/util';
 
-  // "Waiting on you" items from every host, one card each, answered ones dimmed until the
-  // assistant drops them from its status
-  const entries = $derived(needsYou(store.hosts));
-  const open = $derived(entries.filter((e) => isOpen(e.item)).length);
+  // "Waiting on you" items and action messages (hub-notify --action) from every host, one card
+  // each, soonest deadline first; answered waiting items dimmed until the assistant drops them
+  // from its status, actions leave once done or past their deadline
+  const entries = $derived(bell(store.hosts, store.now));
+  const open = $derived(entries.filter(bellOpen).length);
   const close = () => (store.needs = null);
+
+  const flat = (m: Msg) => (m.buttons ?? []).flat();
+  // no buttons, list, form or items: an alert, done once opened from here
+  const alertOnly = (m: Msg) => !flat(m).length && !m.select && !m.form && !m.items?.length;
+
+  function openAction(m: Msg) {
+    close();
+    openLink(`/?host=${encodeURIComponent(m.host)}#m${m.id}`);
+    if (alertOnly(m)) api.actionDone(m.id).catch((err) => toast(String(err)));
+  }
+
+  async function choose(key: string, m: Msg, label: string) {
+    if (pending[key]) return;
+    pending[key] = label;
+    try {
+      await api.answer(m.id, 'button', label); // the hub drops the card once answered
+    } catch (err) {
+      delete pending[key];
+      toast(String(err));
+    }
+  }
 
   // per item key: label of a tap in flight (shows at once), reply draft, reply in flight
   let pending = $state<Record<string, string>>({});
@@ -56,6 +80,46 @@
 
     <div class="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2.5">
       {#each entries as e (e.key)}
+        {#if e.kind === 'action'}
+        {@const m = e.msg}
+        {@const d = dueOf({ text: '', buttons: [], answer: null, due: m.due }, store.now)}
+        <article class="rounded-lg border border-l-2 border-line border-l-busy bg-panel/60 px-2.5 py-2">
+          <div class="mb-1 flex min-w-0 items-center gap-1.5 text-[10.5px] text-mute">
+            <span
+              class="flex size-4 shrink-0 items-center justify-center rounded bg-raised text-[8px] font-semibold text-accent uppercase ring-1 ring-line"
+            >{e.host.slice(0, 2)}</span>
+            <span class="truncate font-medium">{e.host}</span>
+            {#if !e.online}<span class="shrink-0 opacity-70">· offline</span>{/if}
+            <Bell size={10} class="shrink-0 text-busy" aria-label="Action" />
+            {#if d.due}
+              <span class="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-busy/12 px-1.5 py-px text-busy" title="Due {d.due}">
+                <CalendarClock size={10} class="shrink-0" /><span class="truncate">{d.due}</span>
+              </span>
+            {/if}
+          </div>
+          <button
+            class="flex w-full items-start gap-1 text-left text-[12.5px] leading-snug break-words hover:text-accent"
+            title={alertOnly(m) ? 'Open in chat (marks it seen)' : 'Open in chat'}
+            onclick={() => openAction(m)}
+          >
+            <span class="line-clamp-3 min-w-0 flex-1">{plain(m.html) || m.text}</span>
+            <ChevronRight size={13} class="mt-px shrink-0 text-mute" />
+          </button>
+          {#if flat(m).length}
+            <div class="mt-1.5 flex flex-wrap gap-1">
+              {#each flat(m) as b (b)}
+                {@const sel = pending[e.key]}
+                <button
+                  class="rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors
+                    {sel === b ? 'border-accent bg-accent text-panel' : sel ? 'border-line text-mute opacity-45' : 'border-line hover:border-accent/60 hover:text-accent'}"
+                  disabled={!!sel}
+                  onclick={() => choose(e.key, m, b)}
+                >{b}{sel === b ? ' …' : ''}</button>
+              {/each}
+            </div>
+          {/if}
+        </article>
+        {:else}
         {@const d = dueOf(e.item, store.now)}
         {@const w = e.item}
         {@const sending = pending[e.key] ?? null}
@@ -124,6 +188,7 @@
             </form>
           {/if}
         </article>
+        {/if}
       {:else}
         <div class="flex flex-col items-center gap-1.5 px-4 py-6 text-center text-[12px] text-mute">
           <CircleCheck size={18} strokeWidth={1.75} class="text-idle" />

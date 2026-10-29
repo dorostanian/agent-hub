@@ -742,6 +742,13 @@ def test_hub_notify_args_with_items_and_item_lines():
             notify.parse(["x", "--items", bad])
     with pytest.raises(SystemExit):
         notify.parse(["x", "--items", json.dumps([{"text": "x", "buttons": "Paid"}])])
+    assert "action" not in notify.parse(["x", "w3", "A|B"])
+    body = notify.parse(["x", "--action", "--due", "2026-10-31T17:00+01:00"])
+    assert body["action"] is True and body["due"].startswith("2026-10-31T")
+    assert notify.parse(["x", "--action"]).get("due") is None
+    for bad in (["--due", "2026-10-31T17:00"], ["--action", "--due", "Friday"]):
+        with pytest.raises(SystemExit):
+            notify.parse(["x", *bad])
     tap = {"id": 31, "kind": "item", "text": "Snooze [re: VAT Q3 €22,543]"}
     assert format_inbound(tap) == "[#w31] [item] [button] Snooze [re: VAT Q3 €22,543]"
     reply = {"id": 32, "kind": "item_reply", "text": "paid ↵ via bunq [re: VAT Q3 €22,543]"}

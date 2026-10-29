@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrived, buttonState, canReply, dueOf, itemReplyBox, needsYou, openKeys, workingOnCount, workingOnTitle } from './status.ts';
+import {
+  actionOpen,
+  arrived,
+  bell,
+  bellKeys,
+  buttonState,
+  canReply,
+  cardKind,
+  dueOf,
+  dueTime,
+  itemReplyBox,
+  msgAnswered,
+  needsYou,
+  openKeys,
+  repliedIds,
+  workingOnCount,
+  workingOnTitle,
+} from './status.ts';
 
 test('waiting item buttons: idle, then sending/answered marks the choice', () => {
   const item = { text: 'VAT Q3', buttons: ['Paid', 'Later'], answer: null };
@@ -189,4 +206,63 @@ test('sidebarLine: a stale pinned step gives way to the live activity while busy
   assert.equal(sidebarLine(h, 'busy', now + PIN_FRESH_MS).text, 'Running… · Bash(npm test)');
   // waiting (idle, nothing running) keeps the pin whatever its age
   assert.equal(sidebarLine({ status_html: html, status_at: stale }, 'waiting', now).text, 'Sidebar status lag');
+});
+
+const NOW = Date.parse('2026-10-29T12:00:00Z');
+const act = (id: number, extra = {}) => ({ id, action: true, due: null, done_at: null, ...extra });
+
+test('action open until done or past its deadline', () => {
+  assert.equal(actionOpen(act(1), NOW), true);
+  assert.equal(actionOpen(act(1, { due: '2026-10-29T13:00:00Z' }), NOW), true);
+  assert.equal(actionOpen(act(1, { due: '2026-10-29T11:59:00Z' }), NOW), false);
+  assert.equal(actionOpen(act(1, { done_at: '2026-10-29T11:00:00Z' }), NOW), false);
+  assert.equal(actionOpen({ id: 1, buttons: [['Yes']] }, NOW), false); // inline question
+});
+
+test('bell: waiting items plus open actions, open first, soonest due first, no due last', () => {
+  const hs = [
+    {
+      name: 'bmw',
+      online: true,
+      status_at: 't1',
+      status_waiting: [item('Sign timesheet'), item('Old', { answer: 'Done' }), item('VAT', { due: '2026-10-30' })],
+      actions: [act(5, { due: '2026-10-29T15:00:00Z' }), act(6, { due: '2026-10-29T10:00:00Z' })],
+    },
+    { name: 'personal', online: false, status_at: null, actions: [act(7), act(8, { done_at: 'x' })] },
+  ];
+  const all = bell(hs, NOW);
+  assert.deepEqual(
+    all.map((e) => (e.kind === 'action' ? e.msg.id : e.item.text)),
+    [5, 'VAT', 'Sign timesheet', 7, 'Old'],
+  );
+  assert.deepEqual(bellKeys(all), ['#5', 'bmw\nVAT', 'bmw\nSign timesheet', '#7']);
+  assert.equal(all.find((e) => e.kind === 'action' && e.msg.id === 7)?.online, false);
+  assert.deepEqual(bell([], NOW), []);
+});
+
+test('due time: ISO sorts, short text and none go last', () => {
+  assert.equal(dueTime('2026-10-29T10:00:00Z'), Date.parse('2026-10-29T10:00:00Z'));
+  assert.ok(dueTime('2026-10-30') < Infinity);
+  assert.equal(dueTime('Fri'), Infinity);
+  assert.equal(dueTime(null), Infinity);
+});
+
+test('card kind and answered state', () => {
+  assert.equal(cardKind(act(1)), 'action');
+  assert.equal(cardKind(act(1, { buttons: [['Ok']] })), 'action');
+  assert.equal(cardKind({ id: 1, buttons: [['Ok']] }), 'question');
+  assert.equal(cardKind({ id: 1, items: [item('A')] }), 'question');
+  assert.equal(cardKind({ id: 1, buttons: [] }), 'plain');
+  assert.equal(msgAnswered({ id: 1, buttons: [['Ok']] }, false), false);
+  assert.equal(msgAnswered({ id: 1, answer: { type: 'button', value: 'Ok' } }, false), true);
+  assert.equal(msgAnswered({ id: 1 }, true), true);
+  assert.equal(msgAnswered({ id: 1, items: [item('A', { answer: 'Ok' }), item('B')] }, false), false);
+  assert.equal(msgAnswered({ id: 1, items: [item('A', { answer: 'Ok' }), item('B', { reply: 'x' })] }, false), true);
+  const list = [
+    { id: 1, direction: 'out', kind: 'text' },
+    { id: 2, direction: 'in', kind: 'button', reply_to: 1 },
+    { id: 3, direction: 'in', kind: 'peer', reply_to: 9 },
+    { id: 4, direction: 'out', kind: 'text', reply_to: 2 },
+  ];
+  assert.deepEqual([...repliedIds(list)], [1]);
 });

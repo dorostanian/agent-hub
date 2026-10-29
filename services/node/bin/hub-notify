@@ -2,7 +2,7 @@
 """Send a message to the hub.
 
   hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]]
-             [--items '<json>'] [--voice]
+             [--items '<json>'] [--voice] [--action [--due "<ISO datetime>"]]
 
 html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
 Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label": "Qty",
@@ -10,12 +10,17 @@ Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label"
 "default": ..., "placeholder": "..."}]}
 Items: [{"text": "VAT Q3 €22,543", "buttons": ["Pay reminder", "Snooze"], "input": true}, ...]
 shows one row per item in the message, with its own buttons and, with "input", a reply box.
+--action: something the user must do (decision, alert); it shows in the app's "Needs you" bell
+until answered, replied to or opened there. --due sets its deadline (no offset = this machine's
+local time); it leaves the bell once the deadline has passed. Without --action, buttons are an
+inline question that never shows in the bell.
 """
 
 import argparse
 import json
 import os
 import sys
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import msg_id, post, text_arg  # noqa: E402
@@ -31,6 +36,14 @@ def items_arg(value: str) -> list[dict]:
             '--items: a list of {"text": ..., "buttons": [...], "input": true|false}'
         )
     return items
+
+
+def due_arg(value: str) -> str:
+    try:
+        due = datetime.fromisoformat(value.strip())
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"--due is not an ISO datetime: {value}") from None
+    return due.astimezone().isoformat(timespec="seconds")
 
 
 def valid_item(item) -> bool:
@@ -59,7 +72,11 @@ def parse(argv: list[str]) -> dict:
         action="store_true",
         help="also attach a spoken version (Gemini on the hub, else TTS_CMD)",
     )
+    p.add_argument("--action", action="store_true", help="the user must act: show in the bell")
+    p.add_argument("--due", type=due_arg, help="deadline of the --action, ISO datetime")
     a = p.parse_args(argv)
+    if a.due and not a.action:
+        p.error("--due needs --action")
 
     body = {"html": text_arg(a.html), "voice": a.voice}
     if a.reply_to:
@@ -78,6 +95,10 @@ def parse(argv: list[str]) -> dict:
         }
     if a.items:
         body["items"] = a.items
+    if a.action:
+        body["action"] = True
+    if a.due:
+        body["due"] = a.due
     return body
 
 
