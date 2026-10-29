@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, OctagonX, RotateCw, Settings, SquareTerminal } from '@lucide/svelte';
-  import { currentHost, interrupt, store } from '../lib/store.svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, Moon, OctagonX, RotateCw, Settings, SquareTerminal, Sun } from '@lucide/svelte';
+  import { currentHost, interrupt, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, processCounts } from '../lib/effort';
+  import { workingOnTitle } from '../lib/status';
   import EffortIcon from './EffortIcon.svelte';
   import NeedsYouButton from './NeedsYouButton.svelte';
   import Processes from './Processes.svelte';
@@ -33,8 +34,8 @@
       </button>
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <h1 class="truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
-          <StatePill state={hostState(host)} online={host.online} />
+          <h1 class="max-w-[40vw] shrink-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
+          <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} />
         </div>
         {#if !host.online && host.last_seen}
           <div class="text-[10.5px] text-mute">last seen {clock(host.last_seen)}</div>
@@ -65,6 +66,9 @@
           title="Interrupt master (Ctrl/Cmd+Shift+I)"
         >
           <OctagonX size={14} /> <span class="hidden sm:inline">Interrupt</span>
+        </button>
+        <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={toggleTheme} title="Theme" aria-label="Theme">
+          {#if store.dark}<Sun size={15} />{:else}<Moon size={15} />{/if}
         </button>
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.settings = true)} title="Settings">
           <Settings size={15} />

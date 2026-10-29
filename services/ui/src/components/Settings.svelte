@@ -9,6 +9,8 @@
   import MessageMenuSettings from './MessageMenuSettings.svelte';
   import DevicesSettings from './DevicesSettings.svelte';
   import PinSettings from './PinSettings.svelte';
+  import SecretsSettings from './SecretsSettings.svelte';
+  import VoiceSettings from './VoiceSettings.svelte';
   import AccountTab from './settings/AccountTab.svelte';
   import ChatSettings from './settings/ChatSettings.svelte';
   import ConnectorsTab from './settings/ConnectorsTab.svelte';
@@ -97,7 +99,9 @@
         <PeersSettings />
         <!-- Message menu (hub-wide): MessageMenuSettings.svelte -->
         <MessageMenuSettings />
+        <VoiceSettings />
         <AppsSettings />
+        <SecretsSettings />
         <PinSettings />
         <DevicesSettings />
       </div>

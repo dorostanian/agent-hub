@@ -977,3 +977,56 @@ def test_enroll_with_an_older_hub(tmp_path):
     node = Node(cfg, client)
     asyncio.run(node.enroll())
     assert node.enrolled == "approved"
+
+
+def test_voice_reply_uses_hub_gemini_first(tmp_path):
+    tts = tmp_path / "tts"
+    tts.write_text("#!/bin/sh\necho should-not-run >&2; exit 1\n")
+    tts.chmod(0o755)
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append(req.url.path)
+        return httpx.Response(200, json={"id": 7, "audio_url": "/media/a.wav"})
+
+    node = node_with(tmp_path, handler)
+    node.cfg.tts_cmd = str(tts)
+    asyncio.run(node.speak(7, "<b>Done</b> 🚀"))
+    assert calls == ["/api/nodes/n1/messages/7/speak"]
+    asyncio.run(node.speak(8, "🚀"))  # nothing to say: no call at all
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("status", [409, 502, 404])
+def test_voice_reply_falls_back_to_tts_cmd(tmp_path, status):
+    out = tmp_path / "reply.m4a"
+    tts = tmp_path / "tts"
+    said = tmp_path / "said.txt"
+    tts.write_text(f'#!/bin/sh\ncat > "{said}"\nprintf audio > "{out}"\necho "{out}"\n')
+    tts.chmod(0o755)
+    calls = []
+
+    def handler(req: httpx.Request):
+        calls.append((req.url.path, req.headers.get("content-type", "").split(";")[0]))
+        if req.url.path.endswith("/speak"):
+            return httpx.Response(status, json={"detail": "GEMINI_API_KEY is not set"})
+        return httpx.Response(200, json={})
+
+    node = node_with(tmp_path, handler)
+    node.cfg.tts_cmd = str(tts)
+    asyncio.run(node.speak(7, "<b>Done</b> 🚀"))
+    assert calls == [
+        ("/api/nodes/n1/messages/7/speak", ""),
+        ("/api/nodes/n1/messages/7/audio", "multipart/form-data"),
+    ]
+    assert said.read_text() == "Done"
+    assert not out.exists()
+
+
+def test_voice_reply_hub_unreachable_and_no_tts_cmd(tmp_path):
+    def handler(req: httpx.Request):
+        raise httpx.ConnectError("down")
+
+    node = node_with(tmp_path, handler)
+    node.cfg.tts_cmd = ""
+    asyncio.run(node.speak(7, "hello"))  # no exception

@@ -54,7 +54,11 @@ def parse(argv: list[str]) -> dict:
     p.add_argument("--select", help='options separated by "|"')
     p.add_argument("--multi", action="store_true", help="allow several selections")
     p.add_argument("--items", type=items_arg, help="per-item decisions as JSON (see above)")
-    p.add_argument("--voice", action="store_true", help="also attach a spoken version (TTS_CMD)")
+    p.add_argument(
+        "--voice",
+        action="store_true",
+        help="also attach a spoken version (Gemini on the hub, else TTS_CMD)",
+    )
     a = p.parse_args(argv)
 
     body = {"html": text_arg(a.html), "voice": a.voice}

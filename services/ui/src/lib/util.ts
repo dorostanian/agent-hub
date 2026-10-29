@@ -68,12 +68,6 @@ export function enhance(node: HTMLElement) {
   };
 }
 
-export function speak(text: string) {
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 4000)));
-}
-
 /** Swallow the click that ends a long-press, so it cannot also tap whatever is under the finger. */
 function swallowClick() {
   const stop = (e: Event) => {

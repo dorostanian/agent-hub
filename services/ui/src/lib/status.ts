@@ -31,7 +31,7 @@ export const canReply = (item: WaitingItem, pending: string | null, replying: bo
 export const isOpen = (item: WaitingItem) => !item.answer && !item.reply;
 
 /** An item inside a message (hub-notify --items): a waiting item with an optional reply box. */
-export type MsgItem = WaitingItem & { input?: boolean };
+export type MsgItem = WaitingItem & { input?: boolean; html?: string };
 
 /** Message items show a reply box only when the assistant asked for one (`input`). */
 export const itemReplyBox = (item: MsgItem, pending: string | null, replying: boolean) =>
@@ -115,25 +115,44 @@ export function dueOf(item: WaitingItem, now = Date.now()): { text: string; due:
 
 const BULLET = /^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*\S/;
 
-/** Items listed under the "Working on" heading of a pinned status (HTML or plain text).
- * The section runs until the next non-empty line that is not a bullet ("•", "-", "1."
- * or an <li>), which is taken as the next heading. 0 when the section is missing or empty. */
-export function workingOnCount(html: string | null | undefined): number {
-  if (!html) return 0;
+/** Items listed under the "Working on" heading of a pinned status (HTML or plain text), as
+ * plain text with the bullet removed. The section runs until the next non-empty line that is
+ * not a bullet ("•", "-", "1." or an <li>), which is taken as the next heading. */
+export function workingOnItems(html: string | null | undefined): string[] {
+  if (!html) return [];
   const text = html
     .replace(/<li\b[^>]*>/gi, '\n• ')
     .replace(/<br\s*\/?>|<\/(?:p|div|li|ul|ol|h\d)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&');
   const lines = text.split('\n');
   const start = lines.findIndex((l) => /working on/i.test(l) && !BULLET.test(l));
-  if (start < 0) return 0;
-  let count = 0;
+  if (start < 0) return [];
+  const items: string[] = [];
   for (const line of lines.slice(start + 1)) {
     if (!line.trim()) continue;
     if (!BULLET.test(line)) break;
-    count++;
+    items.push(line.replace(/^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*/, '').trim());
   }
-  return count;
+  return items;
+}
+
+/** Number of "Working on" items. 0 when the section is missing or empty. */
+export const workingOnCount = (html: string | null | undefined) => workingOnItems(html).length;
+
+/** Short title of what a host is working on: the first "Working on" item without emoji, plus
+ * how many more items follow. null when there is none (or it is only emoji). */
+export function workingOnTitle(html: string | null | undefined): { title: string; more: number } | null {
+  const items = workingOnItems(html);
+  if (!items.length) return null;
+  const title = items[0]
+    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return title ? { title, more: items.length - 1 } : null;
 }

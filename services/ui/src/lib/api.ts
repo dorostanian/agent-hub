@@ -1,6 +1,7 @@
 import type { AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
+import type { SecretsStatus, TtsSettings } from './readaloud';
 import type { AppLink, Command, Host, Msg, PushSettings } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -51,6 +52,9 @@ export const api = {
   putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents'>>) =>
     req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),
   // settings: hub-wide under /api/settings, per assistant under /api/hosts/{name}/settings
+  tts: () => req<TtsSettings>('GET', '/api/settings/tts'),
+  putTts: (voice: string) => req<TtsSettings>('PUT', '/api/settings/tts', { voice }),
+  secrets: () => req<SecretsStatus>('GET', '/api/settings/secrets'),
   peers: () => req<PeerPolicy>('GET', '/api/settings/peers'),
   putPeers: (patch: PeerPatch) => req<PeerPolicy & { dropped: number }>('PUT', '/api/settings/peers', patch),
   hostSettings: (host: string) => req<HostSettings>('GET', `${h(host)}/settings`),

@@ -17,10 +17,11 @@ def pending(client):
 def test_items_stored_and_returned(client):
     m = notify(client, items=ITEMS)
     assert m["items"] == [
-        {**ITEMS[0], "answer": None, "reply": None},
+        {**ITEMS[0], "html": "VAT Q3 €22,543", "answer": None, "reply": None},
         # one line, no input box unless asked for
         {
             "text": "Dentist invoice €80",
+            "html": "Dentist invoice €80",
             "buttons": ["Paid"],
             "input": False,
             "answer": None,

@@ -1,7 +1,13 @@
 <script lang="ts">
   import { Hourglass } from '@lucide/svelte';
-  let { state, online = true }: { state: string; online?: boolean } = $props();
-  const label = $derived(online ? state : 'offline');
+  let {
+    state,
+    online = true,
+    working = null,
+  }: { state: string; online?: boolean; working?: { title: string; more: number } | null } = $props();
+  // busy or waiting with a "Working on" item: show what it works on instead of the word
+  const doing = $derived(online && (state === 'busy' || state === 'waiting') ? working : null);
+  const label = $derived(online ? (doing?.title ?? state) : 'offline');
   const tone = $derived(
     !online
       ? 'text-mute bg-line/60'
@@ -17,16 +23,26 @@
   );
 </script>
 
-<span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium {tone}">
+<span
+  class="inline-flex min-w-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium {tone}"
+  title={doing ? `${state}: ${doing.title}` : undefined}
+>
   {#if online && state === 'waiting'}
-    <Hourglass size={10} />
+    <Hourglass size={10} class="shrink-0" />
   {:else}
-    <span class="relative flex size-1.5">
+    <span class="relative flex size-1.5 shrink-0">
       {#if online && state !== 'idle' && state !== 'unknown'}
         <span class="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-60"></span>
       {/if}
       <span class="relative inline-flex size-1.5 rounded-full bg-current"></span>
     </span>
   {/if}
-  {label}
+  {#if doing}
+    <!-- phones: no room next to the header buttons, keep the word (the drawer shows the title) -->
+    <span class="sm:hidden">{state}</span>
+    <span class="hidden max-w-[14rem] truncate sm:block">{label}</span>
+    {#if doing.more}<span class="hidden shrink-0 opacity-70 sm:block">+{doing.more}</span>{/if}
+  {:else}
+    {label}
+  {/if}
 </span>

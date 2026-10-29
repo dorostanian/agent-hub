@@ -4,7 +4,8 @@
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
   import { LABELS, forwardText, messageText, msgRef, placeMenu, type MenuAction } from '../lib/msgmenu';
   import { select, store, toast } from '../lib/store.svelte';
-  import { clock, copy, speak } from '../lib/util';
+  import { clock, copy } from '../lib/util';
+  import { toggleRead } from '../lib/player.svelte';
 
   // one menu for every bubble: a popover at the pointer on desktop, a bottom sheet on touch
   const o = $derived(menu.open);
@@ -83,7 +84,7 @@
     else if (a === 'copy-id') {
       const id = msgRef(m);
       toast((await copy(id)) ? `Copied ${id}` : 'Copy needs https');
-    } else if (a === 'speak') speak(text);
+    } else if (a === 'speak') toggleRead(m);
     else if (a === 'select') {
       menu.selecting = m.id;
       await tick();

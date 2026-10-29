@@ -15,11 +15,13 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from . import vault
 from .core import enqueue, get_db, get_host, iso, now
 from .hostinfo import info_json
 from .models import Host, Setting
 from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
-from .schemas import KnowledgeChangeIn, PeersIn, RefreshIn
+from .schemas import KnowledgeChangeIn, PeersIn, RefreshIn, TTSIn
+from .tts import VOICES, Speech, get_voice
 
 router = APIRouter(prefix="/api")
 COMMAND_TTL = 120
@@ -79,6 +81,45 @@ async def put_peers(body: PeersIn, request: Request, s: Session = Depends(get_db
     out = policy_json(s)
     request.app.state.broker.publish("peers", out)
     return {**out, "dropped": dropped}
+
+
+def tts_json(s: Session) -> dict:
+    return {
+        "voice": get_voice(s),
+        "voices": [{"name": n, "style": st} for n, st in VOICES.items()],
+        "configured": Speech.configured(),
+        "model": Speech.model(),
+    }
+
+
+@router.get("/settings/tts")
+async def get_tts(s: Session = Depends(get_db)):
+    return tts_json(s)
+
+
+@router.put("/settings/tts")
+async def put_tts(body: TTSIn, request: Request, s: Session = Depends(get_db)):
+    """The hub-wide Gemini voice for "Read aloud" and spoken replies."""
+    if body.voice not in VOICES:
+        raise HTTPException(422, f"unknown voice {body.voice}")
+    row = s.get(Setting, "tts")
+    if row:
+        row.value = {"voice": body.voice}
+    else:
+        s.add(Setting(key="tts", value={"voice": body.voice}))
+    s.commit()
+    out = tts_json(s)
+    request.app.state.broker.publish("tts", out)
+    return out
+
+
+@router.get("/settings/secrets")
+async def get_secrets():
+    """Declared 1Password refs and whether each is set in the hub env. Never a value."""
+    try:
+        return vault.status()
+    except vault.SyncError as e:
+        raise HTTPException(500, str(e)) from None
 
 
 # Assistant scope (per host)

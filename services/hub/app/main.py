@@ -19,6 +19,7 @@ from .hostinfo import MemoryCache
 from .models import Host
 from .push import Pusher
 from .security import Guard
+from .tts import Speech
 
 ROOT = Path(__file__).resolve().parent.parent
 mimetypes.add_type("audio/mp4", ".m4a")
@@ -51,7 +52,7 @@ async def watchdog(app: FastAPI, every: float = 20) -> None:
 
 
 def create_app(data_dir: str | None = None, static_dir: str | None = None) -> FastAPI:
-    load_dotenv()
+    load_dotenv(os.getenv("HUB_ENV_FILE") or None)
     data = Path(data_dir or os.getenv("HUB_DATA_DIR", ROOT / "data")).resolve()
     (data / "media").mkdir(parents=True, exist_ok=True)
     data.chmod(0o700)
@@ -83,6 +84,7 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.state.knowledge = MemoryCache()
     app.state.knowledge_changes = MemoryCache(ttl=routes_settings.COMMAND_TTL)
     app.state.media_dir = data / "media"
+    app.state.speech = Speech(data)
     app.state.pusher = Pusher(app, data)
     app.state.pin_attempts = asyncio.Lock()  # one PIN check at a time, hub-wide
     # off (grace): nodes without an approved token still get in, so they can enroll first

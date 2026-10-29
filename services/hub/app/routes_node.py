@@ -2,6 +2,9 @@
 
 import asyncio
 import re
+import shutil
+import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
@@ -41,6 +44,7 @@ from .schemas import (
     StatusIn,
     TranscriptIn,
 )
+from .tts import TTSError, get_voice
 
 router = APIRouter(prefix="/api/nodes/{name}")
 NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
@@ -225,6 +229,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         items=[
             {
                 "text": " ".join(i.text.split()),
+                "html": render(" ".join(i.text.split())),
                 "buttons": i.buttons,
                 "input": i.input,
                 "answer": None,
@@ -276,6 +281,26 @@ async def audio(
     h = node_host(s, name)
     m = own_message(s, h, mid)
     m.audio_url = save_media(request, file)
+    s.commit()
+    publish_msg(request, m, h)
+    return msg_json(m, h.name)
+
+
+@router.post("/messages/{mid}/speak")
+async def speak(name: str, mid: int, request: Request, s: Session = Depends(get_db)):
+    """hub-notify --voice: attach Gemini speech of the node's own message. On an error (no
+    key: 409) the node falls back to its own TTS_CMD."""
+    h = node_host(s, name)
+    m = own_message(s, h, mid)
+    s.commit()
+    try:
+        path = await request.app.state.speech.audio(m.id, m.html or m.text, get_voice(s))
+    except TTSError as e:
+        raise HTTPException(e.status, e.detail) from None
+    media: Path = request.app.state.media_dir
+    target = f"{uuid.uuid4().hex}.wav"
+    await asyncio.to_thread(shutil.copyfile, path, media / target)
+    m.audio_url = f"/media/{target}"
     s.commit()
     publish_msg(request, m, h)
     return msg_json(m, h.name)

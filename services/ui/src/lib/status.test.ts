@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrived, buttonState, canReply, dueOf, itemReplyBox, needsYou, openKeys, workingOnCount } from './status.ts';
+import { arrived, buttonState, canReply, dueOf, itemReplyBox, needsYou, openKeys, workingOnCount, workingOnTitle } from './status.ts';
 
 test('waiting item buttons: idle, then sending/answered marks the choice', () => {
   const item = { text: 'VAT Q3', buttons: ['Paid', 'Later'], answer: null };
@@ -105,6 +105,21 @@ test('working on: counts bullets under the heading until the next heading', () =
   assert.equal(workingOnCount('✅ <b>Done today</b>\n• shipped X'), 0);
   assert.equal(workingOnCount(''), 0);
   assert.equal(workingOnCount(null), 0);
+});
+
+test('working on title: first item without html or emoji, plus how many more', () => {
+  const card = (working: string) => `🛠 <b>Working on</b>\n${working}\n\n✅ <b>Done today</b>\n• shipped X`;
+  assert.deepEqual(workingOnTitle(card('• 🚀 <b>PR #12</b> waiting on CI\n• release notes\n• 3rd')), {
+    title: 'PR #12 waiting on CI',
+    more: 2,
+  });
+  assert.deepEqual(workingOnTitle('Working on:<br>- deploy &amp; verify ✅<br>Done today<br>- a'), { title: 'deploy & verify', more: 0 });
+  assert.deepEqual(workingOnTitle('<b>Working on</b><ul><li>👨‍💻 fix <i>login</i></li></ul>'), { title: 'fix login', more: 0 });
+  assert.deepEqual(workingOnTitle('Working on\n1. 🇳🇱 VAT &lt;Q3&gt;'), { title: 'VAT <Q3>', more: 0 });
+  // nothing to show: emoji-only item, empty section, no status
+  assert.equal(workingOnTitle(card('• 🔥')), null);
+  assert.equal(workingOnTitle(card('')), null);
+  assert.equal(workingOnTitle(null), null);
 });
 
 test('message items: reply box only when asked for, gone once answered', () => {

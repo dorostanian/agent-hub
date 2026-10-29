@@ -127,6 +127,10 @@ class EffortIn(BaseModel):
     agents: EffortLevel | None = None
 
 
+class TTSIn(BaseModel):
+    voice: str = Field(min_length=1, max_length=40)
+
+
 class MenuItemIn(BaseModel):
     action: str = Field(pattern=r"^[a-z][a-z-]{0,23}$")
     on: bool = True

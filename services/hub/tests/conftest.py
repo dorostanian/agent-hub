@@ -1,8 +1,14 @@
-import pytest
-from fastapi.testclient import TestClient
+import os
 
-from app.auth import COOKIE, create_session
-from app.main import create_app
+# set before app.main is imported (it builds an app at import time): the tests never load the
+# real services/hub/.env, whose values (node token mode, secrets) would leak into os.environ
+os.environ["HUB_ENV_FILE"] = os.devnull
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.auth import COOKIE, create_session  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 BASE = "http://127.0.0.1:8790"
 
@@ -12,6 +18,9 @@ def app(tmp_path, monkeypatch):
     # keep the developer's .env out of the request guard
     monkeypatch.setenv("HUB_ALLOWED_HOSTS", "")
     monkeypatch.setenv("HUB_ALLOWED_LOGINS", "")
+    # never the real services/hub/.env: secrets come from a fake env file per test
+    monkeypatch.setenv("HUB_ENV_FILE", str(tmp_path / "test.env"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     return create_app(data_dir=str(tmp_path), static_dir=str(tmp_path / "nostatic"))
 
 

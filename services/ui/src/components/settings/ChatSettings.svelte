@@ -76,7 +76,7 @@
   <label class="flex items-center gap-3">
     <span class="flex-1">
       <span class="block text-[12.5px] font-medium">Voice replies</span>
-      <span class="block text-[11px] text-mute">The node speaks every message from this assistant (TTS_CMD).</span>
+      <span class="block text-[11px] text-mute">Every message from this assistant gets a spoken copy (Gemini on the hub, else the node's TTS_CMD).</span>
     </span>
     <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={!!host.prefs.voice_replies} onchange={(e) => voiceReplies(e.currentTarget.checked)} />
   </label>

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
+  import { Bell, BellOff, Keyboard, Command, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts, workCount } from '../lib/effort';
-  import { select, store, toggleMute, toggleTheme } from '../lib/store.svelte';
+  import { workingOnTitle } from '../lib/status';
+  import { select, store, toggleMute } from '../lib/store.svelte';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
@@ -32,9 +33,6 @@
       <button class="hidden rounded-md p-1.5 hover:bg-line/50 md:block" title="Shortcuts (?)" onclick={() => (store.help = true)}>
         <Keyboard size={14} />
       </button>
-      <button class="rounded-md p-1.5 hover:bg-line/50" title="Theme" onclick={toggleTheme}>
-        {#if store.dark}<Sun size={14} />{:else}<Moon size={14} />{/if}
-      </button>
       <button class="rounded-md p-1.5 hover:bg-line/50 md:hidden" title="Reload" aria-label="Reload" onclick={() => location.reload()}>
         <RotateCw size={14} />
       </button>
@@ -47,6 +45,7 @@
       {@const active = workCount(h)}
       {@const procs = processCounts(h).total}
       {@const st = hostState(h)}
+      {@const wo = st === 'busy' || st === 'waiting' ? workingOnTitle(h.status_html) : null}
       {@const muted = store.muted.includes(h.name)}
       <div
         class="group flex w-full items-center rounded-lg transition-colors
@@ -61,8 +60,14 @@
             <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
             <span class="flex items-center gap-1.5 text-[11px] text-mute">
               {#if st === 'waiting'}
-                <span class="flex shrink-0 items-center gap-0.5" title="Idle, items still listed under Working on">
-                  <Hourglass size={10} />waiting
+                <span class="flex min-w-0 items-center gap-0.5" title={wo ? `Waiting: ${wo.title}` : 'Idle, items still listed under Working on'}>
+                  <Hourglass size={10} class="shrink-0" /><span class="truncate">{wo?.title ?? 'waiting'}</span>
+                  {#if wo?.more}<span class="shrink-0 opacity-70">+{wo.more}</span>{/if}
+                </span>
+              {:else if wo}
+                <span class="flex min-w-0 items-center gap-0.5" title={`Busy: ${wo.title}`}>
+                  <span class="truncate">{wo.title}</span>
+                  {#if wo.more}<span class="shrink-0 opacity-70">+{wo.more}</span>{/if}
                 </span>
               {:else}
                 <span class="truncate">{st}{active ? ` · ${active} running` : ''}</span>

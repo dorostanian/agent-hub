@@ -504,8 +504,19 @@ class Node:
         return m
 
     async def speak(self, mid: int, html: str) -> None:
+        """Gemini TTS on the hub first (the key stays there); TTS_CMD when the hub cannot
+        (no key, Gemini error, older hub)."""
         text = speakable(html)
-        if not text or not self.cfg.tts_cmd:
+        if not text:
+            return
+        try:
+            r = await self.client.post(f"/messages/{mid}/speak", timeout=150)
+            if r.is_success:
+                return
+            log.info("hub tts unavailable (%s), using TTS_CMD", r.status_code)
+        except httpx.HTTPError as e:
+            log.info("hub tts failed (%s), using TTS_CMD", type(e).__name__)
+        if not self.cfg.tts_cmd:
             return
         try:
             path = Path((await run_cmd(self.cfg.tts_cmd, stdin=text)).splitlines()[-1])

@@ -37,6 +37,11 @@ tasks:
     dir: services/hub
     cmd: uv run python -m app.device_approve {{.CLI_ARGS}}
 
+  secrets:sync:
+    desc: Copy the names in services/hub/secrets.list from 1Password (op://assistant/agent-hub/<NAME>) into services/hub/.env
+    dir: services/hub
+    cmd: uv run python -m app.vault
+
   node:
     desc: Run the node daemon on this laptop (reads services/node/.env)
     dir: services/node

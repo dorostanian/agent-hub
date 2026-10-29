@@ -46,7 +46,7 @@
     {@const typed = w.reply ?? replying[i] ?? null}
     <div class="px-2.5 py-1.5" data-item={i}>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="min-w-0 flex-1 basis-36 text-[12px] leading-snug break-words {isOpen(w) ? '' : 'text-mute'}">{w.text}</span>
+        <span class="min-w-0 flex-1 basis-36 text-[12px] leading-snug break-words {isOpen(w) ? '' : 'text-mute'}">{#if w.html}<span class="rich">{@html w.html}</span>{:else}{w.text}{/if}</span>
         {#if w.buttons.length}
           <span class="flex flex-wrap gap-1">
             {#each w.buttons as b (b)}

@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Bot, Copy, Ellipsis, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bot, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
+  import { reading, toggleRead } from '../lib/player.svelte';
   import { answer, isTouch, store } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { clock, copy, enhance, longpress, plain, speak, swipe } from '../lib/util';
+  import { clock, copy, enhance, longpress, plain, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
   import MsgItems from './MsgItems.svelte';
 
@@ -12,6 +13,7 @@
   const peer = $derived(m.kind === 'peer');
   const mine = $derived(m.direction === 'in' && !peer);
   const chosen = $derived(m.answer?.value);
+  const readingThis = $derived(reading.id === m.id && reading.phase !== 'idle');
   let picks = $state<string[]>([]);
   let viewing = $state<string | null>(null);
   let root: HTMLDivElement | undefined = $state();
@@ -197,9 +199,19 @@
       <span>{clock(m.created_at)}</span>
       {#if m.id > 0}
         <button class="rounded p-0.5 opacity-70 hover:text-ink hover:opacity-100" title="Reply" aria-label="Reply" onclick={reply}><Reply size={12} /></button>
-        <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-60">
+        <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-60 {readingThis ? '!opacity-100' : ''}">
           <button class="rounded p-0.5 hover:text-ink" title="Copy" onclick={() => copy(plain(m.html) || m.text)}><Copy size={12} /></button>
-          <button class="rounded p-0.5 hover:text-ink" title="Read aloud" onclick={() => speak(plain(m.html) || m.text)}><Volume2 size={12} /></button>
+          <button
+            class="rounded p-0.5 hover:text-ink {readingThis ? 'text-accent' : ''}"
+            title={reading.phase === 'loading' && readingThis ? 'Preparing audio… (tap to cancel)' : readingThis ? 'Stop reading' : 'Read aloud'}
+            aria-label={readingThis ? 'Stop reading' : 'Read aloud'}
+            aria-busy={readingThis && reading.phase === 'loading'}
+            onclick={() => toggleRead(m)}
+          >
+            {#if readingThis && reading.phase === 'loading'}<LoaderCircle size={12} class="animate-spin" />
+            {:else if readingThis}<Square size={11} fill="currentColor" strokeWidth={0} class="animate-pulse" />
+            {:else}<Volume2 size={12} />{/if}
+          </button>
           {#if hasMenu()}<button class="rounded p-0.5 hover:text-ink" title="More" aria-label="Message actions" aria-haspopup="menu" onclick={more}><Ellipsis size={12} /></button>{/if}
         </span>
       {/if}

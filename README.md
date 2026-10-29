@@ -19,7 +19,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Processes: the session's background shells (dev servers, tunnels, `caffeinate`, CI watchers) kept apart from work: a muted chip in the header, a Processes section in the status popup, each with age and Stop
 - Slim status line above the composer: state, what the master is doing now, active subagents; tap for the full status
 - Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
-- Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
+- Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message with Gemini TTS (hub-wide voice, browser voice as fallback)
 - Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
 - Web Push notifications per device and per host: event types, mute, quiet hours, app badge; bell icon per assistant in the sidebar to silence it on every device
 - PWA: add to Home Screen on iOS and Android
@@ -97,6 +97,21 @@ Open `https://<hub-machine>.<tailnet>.ts.net:8447`. Data (SQLite, audio, VAPID k
 | --- | --- | --- |
 | `HUB_ALLOWED_HOSTS` | `localhost,127.0.0.1,*.ts.net` | Host names the hub answers to (`*.` for a suffix) |
 | `HUB_ALLOWED_LOGINS` | unset (any) | Comma separated Tailscale logins allowed through `tailscale serve`; direct local requests stay allowed |
+| `HUB_ENV_FILE` | `services/hub/.env` | The env file the hub loads and reads secrets from |
+| `GEMINI_API_KEY` | unset | Gemini TTS for read aloud and spoken replies; set it with `task secrets:sync` |
+| `GEMINI_TTS_MODEL` | `gemini-2.5-pro-preview-tts` | Gemini speech model |
+
+### Secrets (1Password)
+
+Secrets for the hub live in 1Password, never in the repo or in chat:
+
+- Vault **assistant**, item **agent-hub**, one field per secret, named exactly like the env var (`GEMINI_API_KEY`).
+- `services/hub/secrets.list` declares which fields the hub takes, one name per line.
+- `task secrets:sync` (on the hub machine, signed in to the `op` CLI) reads each `op://assistant/agent-hub/<NAME>` with `op read` and writes `NAME=value` into `services/hub/.env` (mode 0600), keeping every other line, plus a `SECRETS_SYNCED_AT` time. Values go from the `op` output straight into the file: never on the command line, never printed.
+- Run it after creating or rotating a field. The hub reads secrets from the file when it uses them, so no restart is needed.
+- Settings, Agent-hub, Secrets lists each ref, the env var it fills, set or missing, and the last sync. The hub never returns a value.
+
+To add one: create the field in the item, add its name to `secrets.list`, run `task secrets:sync`.
 
 Docker alternative: `docker compose up -d --build` (binds 127.0.0.1:8790, data in the `hub-data` volume).
 
@@ -145,7 +160,9 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 
 `bin/stt-default <file>` tries Parakeet MLX first (`PARAKEET_DIR` with `stt.py` and `.venv`), then falls back to ffmpeg plus whisper.cpp (`WHISPER_MODEL`, optional `WHISPER_BIN`). `bin/tts-default` uses Kokoro ONNX from `KOKORO_DIR` (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, `.venv` with `kokoro-onnx`) and writes an `.m4a`. Any other command with the same contract works.
 
-Spoken replies happen when the assistant passes `--voice`, or for every message when "Voice replies" is on in the host settings.
+Spoken replies happen when the assistant passes `--voice`, or for every message when "Voice replies" is on in the host settings. The node first asks the hub (`POST /api/nodes/<name>/messages/<id>/speak`), which speaks the message with Gemini TTS; without a Gemini key, on a Gemini error or with an older hub it uses `TTS_CMD`.
+
+Read aloud (the speaker on a message, or "Read aloud" in its menu): the hub turns the message into plain sentences (no emoji, code, links or quotes), asks Gemini TTS (`gemini-2.5-pro-preview-tts`, 16-bit PCM at 24 kHz, wrapped as WAV) and caches the audio per message and voice in `services/hub/data/tts`. The voice is hub-wide: Settings, Agent-hub, Voice (30 Gemini voices, default Kore). Without `GEMINI_API_KEY`, or when Gemini fails, the browser's own voice reads instead. API: `GET/PUT /api/settings/tts`, `POST /api/messages/<id>/speech` (audio/wav), `GET /api/settings/secrets`.
 
 ### Shortcut commands
 

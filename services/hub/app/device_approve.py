@@ -14,7 +14,7 @@ from . import auth
 
 
 def main(argv: list[str]) -> None:
-    load_dotenv()
+    load_dotenv(os.getenv("HUB_ENV_FILE") or None)
     data = Path(os.getenv("HUB_DATA_DIR", Path(__file__).resolve().parent.parent / "data"))
     db = data.resolve() / "hub.db"
     if not db.is_file():

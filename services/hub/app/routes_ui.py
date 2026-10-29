@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,7 @@ from .schemas import (
     StatusReplyIn,
     StatusTapIn,
 )
+from .tts import TTSError, get_voice
 
 router = APIRouter(prefix="/api")
 AUDIO_EXT = {
@@ -340,6 +341,20 @@ async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depend
     publish_msg(request, m, h)
     sent = user_message(request, s, h, body.type, text, reply_to=m.id)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
+
+
+@router.post("/messages/{mid}/speech")
+async def speech(mid: int, request: Request, s: Session = Depends(get_db)):
+    """The message read aloud by Gemini in the hub-wide voice, as WAV (cached on disk).
+    409: no key (the app falls back to the browser's voice), 422: nothing to read."""
+    m = s.get(Message, mid)
+    if not m:
+        raise HTTPException(404, "message not found")
+    try:
+        path = await request.app.state.speech.audio(m.id, m.html or m.text, get_voice(s))
+    except TTSError as e:
+        raise HTTPException(e.status, e.detail) from None
+    return FileResponse(path, media_type="audio/wav")
 
 
 def links_json(s: Session) -> list[dict]:
