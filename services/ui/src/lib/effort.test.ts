@@ -50,3 +50,17 @@ test('process counts: named running shells, footer count as the floor', () => {
   assert.deepEqual(processCounts(h(0)), { named: 2, other: 0, total: 2 });
   assert.deepEqual(processCounts(h(undefined, [])), { named: 0, other: 0, total: 0 });
 });
+
+test('idle with nothing running but items under Working on shows as waiting', () => {
+  const status_html = '🛠 <b>Working on</b>\n• PR #12 waiting on CI\n\n✅ <b>Done today</b>\n• a';
+  const base = { online: true, master_state: 'idle', status_html };
+  assert.equal(hostState(base), 'waiting');
+  assert.equal(hostState({ ...base, status_html: '🛠 <b>Working on</b>\n\n✅ <b>Done today</b>\n• a' }), 'idle');
+  // real work, busy, compacting and offline win
+  assert.equal(hostState({ ...base, agents: { active: [{ kind: 'work' }] } }), 'working');
+  assert.equal(hostState({ ...base, master_state: 'busy' }), 'busy');
+  assert.equal(hostState({ ...base, master_state: 'compacting' }), 'compacting');
+  assert.equal(hostState({ ...base, online: false }), 'offline');
+  // background processes alone do not end the wait
+  assert.equal(hostState({ ...base, agents: { active: [], background: 3 } }), 'waiting');
+});

@@ -1,5 +1,7 @@
 // Reasoning effort levels (hub-wide) and the host state shown in the UI.
 
+import { workingOnCount } from './status.ts';
+
 export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Level = (typeof LEVELS)[number];
 export type Effort = { main: Level; agents: Level; saved: boolean };
@@ -30,6 +32,7 @@ type HostLike = {
   online: boolean;
   master_state: string;
   activity?: { kind?: string };
+  status_html?: string | null;
   agents?: { active?: { kind?: string }[]; background?: number; processes?: { running?: boolean }[] };
 };
 
@@ -50,9 +53,12 @@ export function processCounts(h: HostLike): { named: number; other: number; tota
 }
 
 /** What the host is doing: the master state, but "working" while it sits idle and
- * subagents are still doing work (background processes alone keep it idle). */
+ * subagents are still doing work (background processes alone keep it idle), and
+ * "waiting" while it sits idle with nothing running but its pinned status still lists
+ * items under "Working on" (e.g. parked on external CI). */
 export function hostState(h: HostLike): string {
   if (!h.online) return 'offline';
   if (h.master_state === 'idle' && workCount(h) > 0) return 'working';
+  if (h.master_state === 'idle' && workingOnCount(h.status_html) > 0) return 'waiting';
   return h.master_state;
 }

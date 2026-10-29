@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrived, buttonState, canReply, dueOf, needsYou, openKeys } from './status.ts';
+import { arrived, buttonState, canReply, dueOf, needsYou, openKeys, workingOnCount } from './status.ts';
 
 test('waiting item buttons: idle, then sending/answered marks the choice', () => {
   const item = { text: 'VAT Q3', buttons: ['Paid', 'Later'], answer: null };
@@ -88,4 +88,21 @@ test('due field wins: ISO dates formatted and flagged once past, other text as g
   assert.deepEqual(dueOf({ ...vat, due: '2026-13-45' }, now), { text: vat.text, due: '2026-13-45', over: false });
   assert.equal(dueOf({ ...vat, due: '2026-10-29T11:00:00Z' }, now).over, new Date('2026-10-29T11:00:00Z').getTime() < now);
   assert.equal(dueOf({ ...vat, due: '2026-10-29Tnope' }, now).due, '2026-10-29Tnope');
+});
+
+test('working on: counts bullets under the heading until the next heading', () => {
+  const card = (working: string) => `🛠 <b>Working on</b>\n${working}\n\n✅ <b>Done today</b>\n• shipped X\n• fixed Y`;
+  // emoji prefix, <b> heading, "•" bullet lines
+  assert.equal(workingOnCount(card('• PR #12 waiting on CI\n• release notes')), 2);
+  // dash bullets, <br> line breaks, plain heading
+  assert.equal(workingOnCount('Working on:<br>- deploy<br>Done today<br>- a'), 1);
+  // list items
+  assert.equal(workingOnCount('<b>Working on</b><ul><li>one</li><li>two</li></ul><b>Done</b>'), 2);
+  // empty section: heading straight into the next one, or a non-bullet note
+  assert.equal(workingOnCount(card('')), 0);
+  assert.equal(workingOnCount(card('nothing right now')), 0);
+  // missing section or no status
+  assert.equal(workingOnCount('✅ <b>Done today</b>\n• shipped X'), 0);
+  assert.equal(workingOnCount(''), 0);
+  assert.equal(workingOnCount(null), 0);
 });

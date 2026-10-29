@@ -19,10 +19,10 @@
   ]);
   const mode = $derived(host ? hostState(host) : 'unknown');
   const label = $derived(
-    { busy: 'Busy', working: 'Working', idle: 'Idle', compacting: 'Compacting', offline: 'Offline' }[mode] ?? 'Unknown',
+    { busy: 'Busy', working: 'Working', waiting: 'Waiting', idle: 'Idle', compacting: 'Compacting', offline: 'Offline' }[mode] ?? 'Unknown',
   );
   const dot = $derived(
-    { busy: 'bg-busy', working: 'bg-busy', idle: 'bg-idle', compacting: 'bg-compact' }[mode] ?? 'bg-mute/60',
+    { busy: 'bg-busy', working: 'bg-busy', waiting: 'bg-mute/60', idle: 'bg-idle', compacting: 'bg-compact' }[mode] ?? 'bg-mute/60',
   );
   const latest = $derived([...active].sort((a, b) => ts(b.last_at) - ts(a.last_at))[0]);
   const working = $derived(mode === 'busy' || mode === 'compacting');

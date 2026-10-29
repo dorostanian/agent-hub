@@ -1,12 +1,20 @@
 <script lang="ts">
-  import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw, SquareTerminal } from '@lucide/svelte';
+  import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts, workCount } from '../lib/effort';
   import { select, store, toggleMute, toggleTheme } from '../lib/store.svelte';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
   const stateDot = (s: string) =>
-    s === 'offline' ? 'bg-line' : s === 'busy' || s === 'working' ? 'bg-busy' : s === 'compacting' ? 'bg-compact' : 'bg-idle';
+    s === 'offline'
+      ? 'bg-line'
+      : s === 'busy' || s === 'working'
+        ? 'bg-busy'
+        : s === 'compacting'
+          ? 'bg-compact'
+          : s === 'waiting'
+            ? 'bg-mute/60'
+            : 'bg-idle';
 </script>
 
 <aside class="flex h-full w-full flex-col bg-panel">
@@ -52,7 +60,13 @@
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
             <span class="flex items-center gap-1.5 text-[11px] text-mute">
-              <span class="truncate">{st}{active ? ` · ${active} running` : ''}</span>
+              {#if st === 'waiting'}
+                <span class="flex shrink-0 items-center gap-0.5" title="Idle, items still listed under Working on">
+                  <Hourglass size={10} />waiting
+                </span>
+              {:else}
+                <span class="truncate">{st}{active ? ` · ${active} running` : ''}</span>
+              {/if}
               {#if procs}
                 <span class="flex shrink-0 items-center gap-0.5 opacity-60" title={`${procs} background ${procs === 1 ? 'process' : 'processes'}`}>
                   <SquareTerminal size={10} />{procs}

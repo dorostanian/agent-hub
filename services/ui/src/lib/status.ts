@@ -105,3 +105,28 @@ export function dueOf(item: WaitingItem, now = Date.now()): { text: string; due:
   const atEnd = /^[\s.!)]*$/.test(item.text.slice(m.index + m[0].length));
   return { text: atEnd && head ? head : item.text, due: m[1], over: false };
 }
+
+const BULLET = /^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*\S/;
+
+/** Items listed under the "Working on" heading of a pinned status (HTML or plain text).
+ * The section runs until the next non-empty line that is not a bullet ("•", "-", "1."
+ * or an <li>), which is taken as the next heading. 0 when the section is missing or empty. */
+export function workingOnCount(html: string | null | undefined): number {
+  if (!html) return 0;
+  const text = html
+    .replace(/<li\b[^>]*>/gi, '\n• ')
+    .replace(/<br\s*\/?>|<\/(?:p|div|li|ul|ol|h\d)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
+  const lines = text.split('\n');
+  const start = lines.findIndex((l) => /working on/i.test(l) && !BULLET.test(l));
+  if (start < 0) return 0;
+  let count = 0;
+  for (const line of lines.slice(start + 1)) {
+    if (!line.trim()) continue;
+    if (!BULLET.test(line)) break;
+    count++;
+  }
+  return count;
+}
