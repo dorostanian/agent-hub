@@ -8,11 +8,21 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .core import get_db, get_host, msg_json, now, publish_host, publish_msg, sse
-from .models import Delivery, Message
+from .core import enqueue, get_db, get_host, msg_json, now, publish_host, publish_msg, sse
+from .models import Delivery, Host, Message
 from .render import push_text, render
 from .routes_ui import save_media
-from .schemas import AckIn, Commands, NotifyIn, ReactIn, RegisterIn, StateIn, StatusIn, TranscriptIn
+from .schemas import (
+    AckIn,
+    Commands,
+    NotifyIn,
+    PeerIn,
+    ReactIn,
+    RegisterIn,
+    StateIn,
+    StatusIn,
+    TranscriptIn,
+)
 
 router = APIRouter(prefix="/api/nodes/{name}")
 NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
@@ -38,6 +48,8 @@ async def register(name: str, body: RegisterIn, request: Request, s: Session = D
     h = node_host(s, name)
     if body.commands is not None:
         h.commands = [c.model_dump() for c in body.commands]
+    if body.description is not None:
+        h.description = body.description.strip()
     s.commit()
     publish_host(request, s, h)
     return {"prefs": h.prefs or {}}
@@ -230,3 +242,84 @@ async def commands(name: str, body: Commands, request: Request, s: Session = Dep
     s.commit()
     publish_host(request, s, h)
     return {"ok": True}
+
+
+CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+
+
+def peer_line(sender: str, pid: int, text: str, reply_to: int | None) -> str:
+    """`[peer <from>] [#p<id>] [reply to #p<orig>] <text>` on one line, control chars dropped."""
+    lines = (CONTROL.sub("", ln.replace("\t", " ")).strip() for ln in text.splitlines())
+    body = " ↵ ".join(ln for ln in lines if ln)
+    reply = f"[reply to #p{reply_to}] " if reply_to else ""
+    return f"[peer {sender}] [#p{pid}] {reply}{body}"
+
+
+@router.post("/peer")
+async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(get_db)):
+    """One assistant messages another. The sender is the node in the URL (the same identity
+    every node call uses), never the user: no Tailscale login is recorded and the message is
+    stored as kind "peer". The target gets it in its chat and its tmux; the sender's chat gets a
+    mirror. No push, no unread count."""
+    sender = node_host(s, name)
+    target = s.scalar(select(Host).where(Host.name == body.to))
+    if not target:
+        raise HTTPException(404, f"unknown host {body.to}")
+    if target.id == sender.id:
+        raise HTTPException(400, "cannot message yourself")
+    orig = quoted = None
+    if body.reply_to:
+        orig = s.get(Message, body.reply_to)
+        # only a peer message that this sender received from that target can be answered
+        ok = (
+            orig
+            and orig.kind == "peer"
+            and orig.host_id == sender.id
+            and orig.direction == "in"
+            and orig.peer == target.name
+        )
+        if not ok:
+            raise HTTPException(400, f"#p{body.reply_to} is not a message from {target.name}")
+        quoted = s.scalar(
+            select(Message).where(Message.host_id == target.id, Message.peer_ref == orig.peer_ref)
+        )
+    text = body.text.strip()
+    m = Message(
+        host_id=target.id,
+        direction="in",
+        kind="peer",
+        text=text,
+        html=render(text),
+        peer=sender.name,
+        reply_to=quoted.id if quoted else None,
+        reactions=[],
+        created_at=now(),
+    )
+    s.add(m)
+    s.flush()
+    m.peer_ref = m.id
+    mirror = Message(
+        host_id=sender.id,
+        direction="out",
+        kind="peer",
+        text=text,
+        html=render(text),
+        peer=target.name,
+        peer_ref=m.id,
+        reply_to=orig.id if orig else None,
+        reactions=[],
+        created_at=now(),
+    )
+    s.add(mirror)
+    s.commit()
+    publish_msg(request, m, target)
+    publish_msg(request, mirror, sender)
+    line = peer_line(sender.name, m.id, text, orig.peer_ref if orig else None)
+    # kind "peer" + the full line as text: old nodes inject "[web] [#w<id>] <line>", new ones <line>
+    enqueue(
+        request,
+        s,
+        target,
+        {"cmd": "deliver", "id": m.id, "kind": "peer", "text": line, "line": line},
+    )
+    return {"id": m.id, "mirror_id": mirror.id}

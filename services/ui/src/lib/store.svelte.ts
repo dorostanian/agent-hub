@@ -72,8 +72,8 @@ function announce(m: Msg) {
   const fresh = m.id > maxSeen && Date.now() - new Date(m.created_at).getTime() < 30_000;
   maxSeen = Math.max(maxSeen, m.id);
   const visible = document.visibilityState === 'visible';
-  if (shouldPlay({ direction: m.direction, live: true, fresh, visible, enabled: soundOn(m.host) })) playBlip();
-  if (shouldToast({ direction: m.direction, host: m.host, current: store.current, fresh, visible })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
+  if (shouldPlay({ direction: m.direction, kind: m.kind, live: true, fresh, visible, enabled: soundOn(m.host) })) playBlip();
+  if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
 }
 
 function upsertMsg(m: Msg) {

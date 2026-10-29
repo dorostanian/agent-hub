@@ -1,4 +1,4 @@
-"""Shared helper for the hub-* scripts: POST JSON to the local node API (stdlib only)."""
+"""Shared helper for the hub-* scripts: call the local node API (stdlib only)."""
 
 import json
 import os
@@ -10,7 +10,8 @@ NODE_URL = os.getenv("AGENT_HUB_NODE_URL", f"http://127.0.0.1:{os.getenv('NODE_P
 
 
 def msg_id(value: str) -> int:
-    return int(value.strip().lstrip("#").lstrip("w"))
+    """`12`, `#12`, `w12`, `#w12`, `p12` and `#p12` all mean message 12."""
+    return int(value.strip().lstrip("#").lstrip("wp"))
 
 
 def text_arg(value: str) -> str:
@@ -18,9 +19,18 @@ def text_arg(value: str) -> str:
 
 
 def post(path: str, body: dict) -> dict:
-    req = urllib.request.Request(
-        NODE_URL + path, json.dumps(body).encode(), {"Content-Type": "application/json"}
+    return call(
+        urllib.request.Request(
+            NODE_URL + path, json.dumps(body).encode(), {"Content-Type": "application/json"}
+        )
     )
+
+
+def get(path: str):
+    return call(urllib.request.Request(NODE_URL + path))
+
+
+def call(req: urllib.request.Request):
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)

@@ -42,6 +42,12 @@ class StatusIn(BaseModel):
     html: str
 
 
+class PeerIn(BaseModel):
+    to: str
+    text: str
+    reply_to: int | None = None
+
+
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:
     proc = await asyncio.create_subprocess_exec(
         *shlex.split(cmd),
@@ -71,19 +77,20 @@ class Node:
     # inbound: hub -> agent
 
     async def register(self) -> None:
-        r = await self.client.post(
-            "/register", json={"commands": commands.load(self.cfg.commands_file)}
-        )
+        body = {"commands": commands.load(self.cfg.commands_file)}
+        if self.cfg.description:
+            body["description"] = self.cfg.description
+        r = await self.client.post("/register", json=body)
         r.raise_for_status()
         self.prefs = r.json()["prefs"]
 
-    async def inject(self, line: str) -> None:
+    async def inject(self, line: str, prefix: str = "[web] ") -> None:
         if self.cfg.inbox_log:
             stamp = datetime.now(UTC).isoformat(timespec="seconds")
             with self.cfg.inbox_log.open("a") as f:
                 f.write(f"{stamp}\t{line}\n")
         else:
-            await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"[web] {line}")
+            await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"{prefix}{line}")
 
     async def transcribe(self, audio_url: str) -> str:
         r = await self.client.get(f"{self.cfg.hub_url}{audio_url}")
@@ -111,7 +118,10 @@ class Node:
 
     async def handle(self, p: dict) -> None:
         cmd, target = p.get("cmd"), self.cfg.tmux_target
-        if cmd == "deliver":
+        if cmd == "deliver" and p.get("kind") == "peer":
+            # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
+            await self.inject(one_line(p["line"]), prefix="")
+        elif cmd == "deliver":
             await self.inject(format_inbound(p))
         elif cmd == "voice":
             text = await self.transcribe(p["audio_url"])
@@ -257,6 +267,17 @@ class Node:
         @api.post("/status")
         async def status(body: StatusIn):
             return await forward("PUT", "/status", body)
+
+        @api.post("/peer")
+        async def peer(body: PeerIn):
+            return await forward("POST", "/peer", body)
+
+        @api.get("/hosts")
+        async def hosts():
+            r = await self.client.get(f"{self.cfg.hub_url}/api/hosts")
+            if r.is_error:
+                raise HTTPException(r.status_code, r.text)
+            return r.json()
 
         return api
 

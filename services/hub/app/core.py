@@ -74,7 +74,10 @@ def get_host(s: Session, name: str, create: bool = False) -> Host:
 def host_json(s: Session, broker: Broker, h: Host) -> dict:
     unread = s.scalar(
         select(func.count(Message.id)).where(
-            Message.host_id == h.id, Message.direction == "out", Message.id > h.last_read_id
+            Message.host_id == h.id,
+            Message.direction == "out",
+            Message.kind != "peer",
+            Message.id > h.last_read_id,
         )
     )
     online = broker.connected.get(h.name, 0) > 0 or bool(
@@ -89,6 +92,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "status_at": iso(h.status_at),
         "activity": h.activity or {},
         "agents": h.agents or {},
+        "description": h.description or "",
         "commands": h.commands or [],
         "prefs": h.prefs or {},
         "unread": unread,
@@ -112,6 +116,8 @@ def msg_json(m: Message, host_name: str) -> dict:
         "reactions": m.reactions or [],
         "audio_url": m.audio_url,
         "images": m.images,
+        "peer": m.peer,
+        "peer_ref": m.peer_ref,
         "user": m.user,
         "created_at": iso(m.created_at),
     }

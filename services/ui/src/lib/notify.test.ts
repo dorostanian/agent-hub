@@ -8,6 +8,7 @@ test('toast only for live replies from other assistants while the app is visible
   assert.equal(shouldToast(base), true);
   assert.equal(shouldToast({ ...base, current: 'mondrio' }), false); // open chat shows it already
   assert.equal(shouldToast({ ...base, direction: 'in' }), false);
+  assert.equal(shouldToast({ ...base, kind: 'peer' }), false); // assistant-to-assistant
   assert.equal(shouldToast({ ...base, fresh: false }), false);
   assert.equal(shouldToast({ ...base, visible: false }), false); // OS push covers the background
 });

@@ -66,6 +66,7 @@ deploy/  launchd template for the node
   With `INBOX_LOG` set, the node appends `<ISO time>\t[#w12] text` to that file instead, for an existing bridge to pick up.
   Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`.
 - **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
+- **Assistant to assistant**: `hub-send <host> "<text>" [--reply-to p<id>]` messages another host as this node (prints `p<id>`); `hub-hosts` lists hosts with online status and `NODE_DESCRIPTION`. The target gets `[peer <from>] [#p<id>] [reply to #p<orig>] text` (no `[web]`), both chats show the exchange as peer bubbles, and peer messages never push, toast or count as unread.
 - **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity) and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes.
 
 ## Setup

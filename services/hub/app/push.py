@@ -163,6 +163,7 @@ class Pusher:
                         select(func.count(Message.id)).where(
                             Message.host_id == h.id,
                             Message.direction == "out",
+                            Message.kind != "peer",
                             Message.id > h.last_read_id,
                         )
                     )

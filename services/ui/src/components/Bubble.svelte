@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { Copy, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bot, Copy, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { answer, store } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, longpress, plain, speak, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
 
   let { m, quoted }: { m: Msg; quoted?: Msg } = $props();
-  const mine = $derived(m.direction === 'in');
+  // assistant-to-assistant messages sit on the left in both chats: never the user's own
+  const peer = $derived(m.kind === 'peer');
+  const mine = $derived(m.direction === 'in' && !peer);
   const chosen = $derived(m.answer?.value);
   let picks = $state<string[]>([]);
   let viewing = $state<string | null>(null);
@@ -62,9 +64,16 @@
   >
     <div
       class="rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
-        {mine ? 'rounded-br-md bg-mine' : 'rounded-bl-md border border-line bg-raised'}
+        {mine ? 'rounded-br-md bg-mine' : peer ? 'rounded-bl-md border border-dashed border-accent/40 bg-accent-soft/40' : 'rounded-bl-md border border-line bg-raised'}
         {m.failed ? 'ring-1 ring-danger/50' : ''}"
     >
+      {#if peer}
+        <div class="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-accent">
+          <Bot size={12} />
+          <span>{m.direction === 'in' ? `from ${m.peer}` : `to ${m.peer}`}</span>
+          <span class="font-normal text-mute">· #p{m.peer_ref ?? m.id}</span>
+        </div>
+      {/if}
       {#if m.reply_to}
         <button class="mb-1.5 block w-full rounded-md border-l-2 border-accent bg-line/30 px-2 py-1 text-left text-[11.5px] text-mute" onclick={jump}>
           <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || (quoted.images?.length ? '(photo)' : '(voice)') : `#w${m.reply_to}`}</span>

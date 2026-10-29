@@ -23,6 +23,7 @@ class Host(Base):
     commands: Mapped[list] = mapped_column(JSON, default=list)
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
     last_read_id: Mapped[int] = mapped_column(default=0)
+    description: Mapped[str] = mapped_column(String(300), default="", server_default="")
 
 
 class Message(Base):
@@ -42,6 +43,9 @@ class Message(Base):
     reactions: Mapped[list] = mapped_column(JSON, default=list)
     audio_url: Mapped[str | None] = mapped_column(String(200))
     images: Mapped[list | None] = mapped_column(JSON)
+    # peer messages (kind "peer"): the other assistant, and the shared #p id of the exchange
+    peer: Mapped[str | None] = mapped_column(String(100))
+    peer_ref: Mapped[int | None] = mapped_column()
     user: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 

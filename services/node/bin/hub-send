@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Message another assistant as this host and print the new message id (p<id>).
+
+hub-send <host> "<text>" [--reply-to p<id>]     text "-" reads stdin
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import msg_id, post, text_arg  # noqa: E402
+
+
+def parse(argv: list[str]) -> dict:
+    ap = argparse.ArgumentParser(prog="hub-send", description=__doc__.splitlines()[0])
+    ap.add_argument("host")
+    ap.add_argument("text")
+    ap.add_argument("--reply-to", type=msg_id, default=None)
+    a = ap.parse_args(argv)
+    return {"to": a.host, "text": text_arg(a.text), "reply_to": a.reply_to}
+
+
+if __name__ == "__main__":
+    print(f"p{post('/peer', parse(sys.argv[1:]))['id']}")

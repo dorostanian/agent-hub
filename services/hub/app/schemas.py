@@ -58,6 +58,13 @@ class AnswerIn(BaseModel):
 
 class RegisterIn(BaseModel):
     commands: list[Command] | None = None
+    description: str | None = Field(None, max_length=300)
+
+
+class PeerIn(BaseModel):
+    to: str = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=8000)
+    reply_to: int | None = None
 
 
 class AckIn(BaseModel):

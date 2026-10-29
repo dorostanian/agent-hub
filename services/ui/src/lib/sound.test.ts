@@ -10,6 +10,7 @@ test('plays for a live, new assistant message with the host toggle on', () => {
 
 test('never plays for own messages, history, updates, hidden app, or a muted host', () => {
   assert.equal(shouldPlay({ ...base, direction: 'in' }), false);
+  assert.equal(shouldPlay({ ...base, kind: 'peer' }), false);
   assert.equal(shouldPlay({ ...base, live: false }), false);
   assert.equal(shouldPlay({ ...base, fresh: false }), false);
   assert.equal(shouldPlay({ ...base, visible: false }), false);

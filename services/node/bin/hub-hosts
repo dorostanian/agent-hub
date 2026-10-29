@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""List the hub's hosts (assistants) with online status and description: hub-hosts"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import get  # noqa: E402
+
+
+def rows(hosts: list[dict]) -> list[str]:
+    width = max((len(h["name"]) for h in hosts), default=0)
+    out = []
+    for h in hosts:
+        status = "online" if h.get("online") else "offline"
+        desc = h.get("description") or ""
+        out.append(f"{h['name']:<{width}}  {status:<7}  {desc}".rstrip())
+    return out
+
+
+if __name__ == "__main__":
+    print("\n".join(rows(get("/hosts"))))

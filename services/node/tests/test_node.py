@@ -431,3 +431,88 @@ def test_local_api_refuses_other_hosts_and_cross_site(tmp_path):
     assert api.get("/health", headers={"Host": "rebind.example:8791"}).status_code == 403
     cross = {"Sec-Fetch-Site": "cross-site"}
     assert api.post("/notify", json={"html": "x"}, headers=cross).status_code == 403
+
+
+PEER_LINE = "[peer mondrio] [#p9] [reply to #p7] two open ↵ see list"
+
+
+def test_peer_deliver_injected_without_web_prefix(tmp_path, monkeypatch):
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    p = {"cmd": "deliver", "id": 9, "kind": "peer", "text": PEER_LINE, "line": PEER_LINE}
+    asyncio.run(node.handle(p))
+    assert (tmp_path / "inbox.log").read_text().rstrip("\n").split("\t")[1] == PEER_LINE
+    sent = []
+    monkeypatch.setattr("node.tmux.send_text", lambda target, text: sent.append((target, text)))
+    node.cfg.inbox_log, node.cfg.tmux_target = None, "fake-session:"
+    asyncio.run(node.handle({**p, "line": PEER_LINE + "\n\x1b[2Kx"}))
+    asyncio.run(node.handle({"cmd": "deliver", "id": 4, "kind": "text", "text": "hi"}))
+    assert sent == [
+        ("fake-session:", PEER_LINE + " ↵ [2Kx"),
+        ("fake-session:", "[web] [#w4] hi"),
+    ]
+
+
+def test_register_sends_description(tmp_path):
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"prefs": {}})
+
+    node = node_with(tmp_path, handler)
+    asyncio.run(node.register())
+    assert "description" not in seen[-1]
+    node.cfg.description = "Work assistant"
+    asyncio.run(node.register())
+    assert seen[-1]["description"] == "Work assistant"
+
+
+def test_local_api_peer_and_hosts(tmp_path):
+    from fastapi.testclient import TestClient
+
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append((req.method, req.url.path, json.loads(req.content or b"null")))
+        if req.url.path == "/api/hosts":
+            return httpx.Response(200, json=[{"name": "mondrio", "online": True}])
+        return httpx.Response(200, json={"id": 12, "mirror_id": 13})
+
+    api = TestClient(node_with(tmp_path, handler).local_api(), base_url="http://127.0.0.1:8791")
+    r = api.post("/peer", json={"to": "mondrio", "text": "hi", "reply_to": 7})
+    assert r.json() == {"id": 12, "mirror_id": 13}
+    assert api.get("/hosts").json() == [{"name": "mondrio", "online": True}]
+    assert seen == [
+        ("POST", "/api/nodes/n1/peer", {"to": "mondrio", "text": "hi", "reply_to": 7}),
+        ("GET", "/api/hosts", None),
+    ]
+
+
+def load_script(name: str):
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    path = str(Path(__file__).resolve().parent.parent / "bin" / name)
+    spec = spec_from_file_location(name, path, loader=SourceFileLoader(name, path))
+    mod = module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_hub_send_args_and_hub_hosts_rows():
+    send = load_script("hub-send")
+    assert send.parse(["mondrio", "hi there"]) == {
+        "to": "mondrio",
+        "text": "hi there",
+        "reply_to": None,
+    }
+    for ref in ("p12", "#p12", "12"):
+        assert send.parse(["personal", "x", "--reply-to", ref])["reply_to"] == 12
+    hosts = load_script("hub-hosts")
+    rows = hosts.rows(
+        [
+            {"name": "personal", "online": True, "description": "Personal assistant"},
+            {"name": "mondrio", "online": False, "description": ""},
+        ]
+    )
+    assert rows == ["personal  online   Personal assistant", "mondrio   offline"]

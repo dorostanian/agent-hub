@@ -18,10 +18,10 @@ export function setSoundOn(host: string, on: boolean) {
   }
 }
 
-/** Play only for live (not history/reconnect), new, assistant-to-user messages,
+/** Play only for live (not history/reconnect), new, assistant-to-user messages (not peer traffic),
  * while the app is visible and the host's toggle is on. */
-export function shouldPlay(o: { direction: 'in' | 'out'; live: boolean; fresh: boolean; visible: boolean; enabled: boolean }) {
-  return o.live && o.fresh && o.direction === 'out' && o.visible && o.enabled;
+export function shouldPlay(o: { direction: 'in' | 'out'; kind?: string; live: boolean; fresh: boolean; visible: boolean; enabled: boolean }) {
+  return o.live && o.fresh && o.direction === 'out' && o.kind !== 'peer' && o.visible && o.enabled;
 }
 
 let ctx: AudioContext | null = null;

@@ -40,6 +40,7 @@ export type Host = {
     last?: { text: string; at: string | null; kind?: 'scheduled' | 'work' };
   };
   agents: { session?: string | null; active?: Agent[]; finished?: Agent[] };
+  description?: string;
   commands: Command[];
   prefs: { voice_replies?: boolean };
   unread: number;
@@ -74,6 +75,9 @@ export type Msg = {
   audio_url: string | null;
   images?: string[] | null;
   user: string | null;
+  /** kind "peer": the other assistant, and the shared #p id */
+  peer?: string | null;
+  peer_ref?: number | null;
   created_at: string;
   pending?: boolean;
   failed?: boolean;
