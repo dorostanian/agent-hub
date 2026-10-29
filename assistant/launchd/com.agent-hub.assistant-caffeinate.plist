@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keeps the Mac awake (no idle, display or system sleep on AC) so the assistant stays reachable. Rendered by assistant/install.sh (__HOME__, __REPO__). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agent-hub.assistant-caffeinate</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/caffeinate</string>
+    <string>-ims</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/agent-hub-assistant/caffeinate.err</string>
+</dict>
+</plist>

@@ -1,0 +1,18 @@
+#!/bin/bash
+# Types a prompt into the assistant session. Usage: assistant-prompt "[scheduled] check-in"
+# shellcheck source=_env.sh
+. "$(dirname "$0")/_env.sh"
+[ -n "$1" ] || { echo "usage: $0 \"text\"" >&2; exit 2; }
+t="$ASSISTANT_SESSION:"
+
+tmux has-session -t "$t" 2>/dev/null || exit 1
+tmux send-keys -t "$t" -l -- "$1"
+sleep 0.3
+tmux send-keys -t "$t" Enter
+# A fast Enter can be swallowed (treated as part of a paste), leaving the text in the input box.
+# Retry Enter until the input line is empty.
+for _ in 1 2 3; do
+  sleep 1.5
+  tmux capture-pane -p -t "$t" | grep -qE '^❯ +[^ ]' || exit 0
+  tmux send-keys -t "$t" Enter
+done

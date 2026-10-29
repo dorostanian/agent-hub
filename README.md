@@ -143,6 +143,10 @@ Open host settings, "Enable on this device", then pick event types (messages, qu
 
 Cmd/Ctrl+K palette, Cmd/Ctrl+1..9 switch assistant, Cmd/Ctrl+Shift+I interrupt, `/` commands, `?` help, Esc closes panels.
 
+## Assistant
+
+[`assistant/`](assistant/README.md) holds the always-on assistant setup: generic rules plus a gitignored personal file, the tmux session launcher, early compaction, and launchd jobs for mail-watch, check-ins and the morning brief. Setup for a new laptop is in [assistant/README.md](assistant/README.md).
+
 ## Assistant instructions
 
 Add this to the assistant's instructions (next to any Telegram rules):

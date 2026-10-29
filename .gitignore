@@ -10,3 +10,5 @@ services/node/data/
 services/hub/static/
 services/node/commands.json
 .DS_Store
+assistant/rules.local.md
+assistant/assistant.env

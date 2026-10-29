@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts the assistant tmux session at login and every 5 min if it is gone. Rendered by assistant/install.sh (__HOME__, __REPO__). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agent-hub.assistant-session</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/assistant/bin/assistant-session</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/agent-hub-assistant/session.err</string>
+</dict>
+</plist>
