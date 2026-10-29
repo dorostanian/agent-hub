@@ -61,6 +61,8 @@ body,
   /* the app never pans sideways: wide content scrolls inside its own block */
   overflow-x: clip;
   overscroll-behavior: none;
+  /* no double-tap zoom */
+  touch-action: manipulation;
 }
 
 body {
