@@ -10,12 +10,15 @@ import {
   cardKind,
   dueOf,
   dueTime,
+  IDLE_STALE_MS,
   itemReplyBox,
+  markWorkingOnStale,
   msgAnswered,
   needsYou,
   openKeys,
   repliedIds,
   workingOnCount,
+  workingOnStale,
   workingOnTitle,
 } from './status.ts';
 
@@ -265,4 +268,31 @@ test('card kind and answered state', () => {
     { id: 4, direction: 'out', kind: 'text', reply_to: 2 },
   ];
   assert.deepEqual([...repliedIds(list)], [1]);
+});
+
+test('workingOnStale: idle with no activity, finished subagent or status update for 5 minutes', () => {
+  const now = Date.parse('2026-10-29T12:00:00Z');
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const old = { status_at: ago(IDLE_STALE_MS), activity: { last: { at: ago(10 * 60_000) } } };
+  assert.equal(workingOnStale(old, 'idle', now), true);
+  assert.equal(workingOnStale(old, 'busy', now), false);
+  assert.equal(workingOnStale(old, 'waiting', now), false); // parked on CI keeps its line
+  assert.equal(workingOnStale({ ...old, status_at: ago(60_000) }, 'idle', now), false);
+  assert.equal(workingOnStale({ ...old, activity: { last: { at: ago(60_000) } } }, 'idle', now), false);
+  assert.equal(workingOnStale({ ...old, agents: { finished: [{ last_at: ago(60_000) }] } }, 'idle', now), false);
+  assert.equal(workingOnStale({ status_at: null }, 'idle', now), false); // no time known
+});
+
+test('markWorkingOnStale: greys the Working on line with a stale tag, rest untouched', () => {
+  const inline = '🛠️ Working on: Teams triage<br>Done: #600 merged';
+  const out = markWorkingOnStale(inline);
+  assert.match(out, /^<span class="opacity-50" data-stale>🛠️ Working on: Teams triage<\/span><span [^>]+>stale<\/span><br>Done: #600 merged$/);
+
+  const html = '<b>🛠 Working on</b>\n• PR #12 on CI\n\n• two\n<b>✅ Done today</b>\n• a';
+  const marked = markWorkingOnStale(html);
+  assert.equal(marked.match(/data-stale/g)?.length, 3); // heading + both bullets
+  assert.ok(marked.endsWith('\n<b>✅ Done today</b>\n• a'));
+  assert.equal(marked.replace(/<span[^>]*>stale<\/span>/, '').replace(/<\/?span[^>]*>/g, ''), html);
+
+  assert.equal(markWorkingOnStale('<b>Done today</b>\n• a'), '<b>Done today</b>\n• a');
 });

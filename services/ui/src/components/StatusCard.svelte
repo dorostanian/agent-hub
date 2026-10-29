@@ -1,12 +1,18 @@
 <script lang="ts">
   import { ChevronDown, Pin } from '@lucide/svelte';
-  import { currentHost } from '../lib/store.svelte';
+  import { hostState } from '../lib/effort';
+  import { markWorkingOnStale, workingOnStale } from '../lib/status';
+  import { currentHost, store } from '../lib/store.svelte';
   import { clock, enhance } from '../lib/util';
 
   // Working on / Done today; "Waiting on you" items live in the Needs you popup
   let { bare = false }: { bare?: boolean } = $props();
   const host = $derived(currentHost());
   let open = $state(true);
+  // idle for a while: grey the "Working on" line instead of trusting it
+  const html = $derived(
+    host && workingOnStale(host, hostState(host), store.now) ? markWorkingOnStale(host.status_html) : host?.status_html,
+  );
 </script>
 
 {#if host?.status_html}
@@ -20,7 +26,7 @@
       </button>
       {#if open}
         <div class="max-h-[38vh] overflow-y-auto px-3.5 pb-3 text-[12.5px]">
-          <div class="rich" use:enhance>{@html host.status_html}</div>
+          <div class="rich" use:enhance>{@html html}</div>
         </div>
       {/if}
     </div>

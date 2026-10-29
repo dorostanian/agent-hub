@@ -282,3 +282,55 @@ export function sidebarLine(
   }
   return fallback;
 }
+
+/** How long a host sits idle before its pinned "Working on" line is shown as stale. */
+export const IDLE_STALE_MS = 5 * 60_000;
+
+/** The host shows as idle and nothing happened for IDLE_STALE_MS: no master activity, no
+ * finished subagent and no status update since. Its "Working on" line is then likely out of
+ * date. False when no time is known. */
+export function workingOnStale(
+  h: {
+    status_at?: string | null;
+    activity?: { last?: { at?: string | null } };
+    agents?: { finished?: { last_at?: string | null }[] };
+  },
+  state: string,
+  now = Date.now(),
+): boolean {
+  if (state !== 'idle') return false;
+  const times = [h.status_at, h.activity?.last?.at, ...(h.agents?.finished ?? []).map((a) => a.last_at)]
+    .map((t) => Date.parse(t ?? ''))
+    .filter((t) => !Number.isNaN(t));
+  return times.length > 0 && now - Math.max(...times) >= IDLE_STALE_MS;
+}
+
+const STALE_TAG =
+  '<span class="ml-1.5 rounded bg-line/60 px-1 py-px align-middle text-[9.5px] font-medium tracking-wide text-mute" title="Idle for 5+ minutes, this may be out of date">stale</span>';
+
+/** The pinned status HTML with its "Working on" section greyed and a "stale" tag after the
+ * heading. Lines split on newlines or <br>; the section is the heading line plus the bullets
+ * under it, as in workingOnItems. Unchanged when there is no such heading. */
+export function markWorkingOnStale(html: string): string {
+  const parts = html.split(/(\n|<br\s*\/?>)/i); // lines at even indexes, separators between
+  const text = (i: number) => parts[i].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
+  let start = -1;
+  for (let i = 0; i < parts.length; i += 2) {
+    if (/working on/i.test(text(i)) && !BULLET.test(text(i))) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) return html;
+  let end = start;
+  for (let i = start + 2; i < parts.length; i += 2) {
+    if (!text(i).trim()) continue;
+    if (!BULLET.test(text(i))) break;
+    end = i;
+  }
+  for (let i = start; i <= end; i += 2) {
+    if (parts[i].trim()) parts[i] = `<span class="opacity-50" data-stale>${parts[i]}</span>`;
+  }
+  parts[start] += STALE_TAG;
+  return parts.join('');
+}
