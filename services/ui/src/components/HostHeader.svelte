@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, OctagonX, Settings } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, OctagonX, RotateCw, Settings } from '@lucide/svelte';
   import { currentHost, interrupt, store } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
@@ -45,6 +45,9 @@
         </button>
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.settings = true)} title="Host settings">
           <Settings size={15} />
+        </button>
+        <button class="rounded-lg p-1.5 text-mute hover:bg-line/50 md:hidden" onclick={() => location.reload()} title="Reload" aria-label="Reload">
+          <RotateCw size={15} />
         </button>
       </div>
     </div>

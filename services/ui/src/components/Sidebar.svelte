@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Moon, Sun, Keyboard, Command } from '@lucide/svelte';
+  import { Moon, Sun, Keyboard, Command, RotateCw } from '@lucide/svelte';
   import { select, store, toggleTheme } from '../lib/store.svelte';
   import Logo from './Logo.svelte';
 
@@ -24,6 +24,9 @@
       </button>
       <button class="rounded-md p-1.5 hover:bg-line/50" title="Theme" onclick={toggleTheme}>
         {#if store.dark}<Sun size={14} />{:else}<Moon size={14} />{/if}
+      </button>
+      <button class="rounded-md p-1.5 hover:bg-line/50 md:hidden" title="Reload" aria-label="Reload" onclick={() => location.reload()}>
+        <RotateCw size={14} />
       </button>
     </div>
   </div>

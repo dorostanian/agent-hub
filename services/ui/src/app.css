@@ -81,6 +81,15 @@ body {
 .safe-top-gap-sm {
   padding-top: calc(env(safe-area-inset-top) + 4px);
 }
+/* mobile: header buttons sit a bit lower, clear of the iOS status bar */
+@media (max-width: 767px) {
+  .safe-top-gap {
+    padding-top: calc(env(safe-area-inset-top) + 20px);
+  }
+  .safe-top-gap-sm {
+    padding-top: calc(env(safe-area-inset-top) + 11px);
+  }
+}
 .safe-bottom {
   padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
 }
