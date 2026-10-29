@@ -9,10 +9,11 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
 - Pinned status card per assistant (Working on / Done today)
 - Needs you: hand icon in the top bar, soft red with a count of open "Waiting on you" items across all assistants (muted at 0, pulses when an item arrives); its popup has a card per item with host, text, deadline, context, tap buttons and a reply box
-- Master state (idle, busy, compacting) with an Interrupt button; an idle master with subagents or background shells still running shows as working, with a count in the sidebar
+- Master state (idle, busy, compacting) with an Interrupt button; an idle master with subagents still running shows as working; the sidebar count is real work only (busy master, work subagents)
 - Reasoning effort, hub-wide: one level for the main assistants (default low, so they answer and route fast) and one for the subagents they spawn (default xhigh), picked in settings and shown as a chip in the chat header
 - Active subagents as live chips (elapsed time, last activity) with Stop, Message and transcript view; recently finished agents collapsible
 - Scheduled background jobs (mail-watch, check-in, ...) kept apart from real work: one muted clock chip instead of cards
+- Processes: the session's background shells (dev servers, tunnels, `caffeinate`, CI watchers) kept apart from work: a muted chip in the header, a Processes section in the status popup, each with age and Stop
 - Slim status line above the composer: state, what the master is doing now, active subagents; tap for the full status
 - Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
 - Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
@@ -66,11 +67,11 @@ deploy/  launchd template for the node
   ```
 
   With `INBOX_LOG` set, the node appends `<ISO time>\t[#w12] text` to that file instead, for an existing bridge to pick up.
-  Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`.
+  Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`, a process Stop as `[web] stop process <id>` (the assistant runs TaskStop; the node never kills anything itself).
   Effort: the node types `/effort <main level>` (the agent CLI's in-session command), then sends `[web] [effort] main <level>` and `[web] [effort] agents <level>`.
 - **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
 - **Assistant to assistant**: `hub-send <host> "<text>" [--reply-to p<id>]` messages another host as this node (prints `p<id>`); `hub-hosts` lists hosts with online status and `NODE_DESCRIPTION`. The target gets `[peer <from>] [#p<id>] [reply to #p<orig>] text` (no `[web]`), both chats show the exchange as peer bubbles, and peer messages never push, toast or count as unread.
-- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity; background shells from the footer, e.g. `· 1 shell`) and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes. It also reads the effort each session and subagent actually used from the transcripts (`"output_config":{"effort":...}` on every API request), shown on the agent chips and in the effort chip tooltip.
+- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity; background shells from the footer, e.g. `· 1 shell`) and the newest session's transcript (background shells: Bash calls with `run_in_background` or moved there, ended by a `<task-notification>` status, a TaskStop, or missing from the still-running list written after a compaction; footer shells it cannot name show as "other shells") and `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes. It also reads the effort each session and subagent actually used from the transcripts (`"output_config":{"effort":...}` on every API request), shown on the agent chips and in the effort chip tooltip.
 
 ## Setup
 
@@ -189,6 +190,7 @@ Add this to the assistant's instructions (next to any Telegram rules):
   (`due` and `context` optional); the app lists them in its "Needs you" popup. A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3]`, a typed reply (the reply box on each card) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3]`. One answer per item; resending an item with the same text keeps it answered.
 - `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
   send it that message (SendMessage).
+- `[web] stop process <id>`: stop that background shell (TaskStop with that task id).
 - `[web] [effort] main <level>`: the node already switched this session (`/effort`); no reply.
   `[web] [effort] agents <level>`: pass `effort: "<level>"` on every subagent spawn (Agent tool)
   until the next such line; no reply.

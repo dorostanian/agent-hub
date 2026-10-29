@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, OctagonX, RotateCw, Settings } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, OctagonX, RotateCw, Settings, SquareTerminal } from '@lucide/svelte';
   import { currentHost, interrupt, store } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
-  import { hostState, levelTone } from '../lib/effort';
+  import { hostState, levelTone, processCounts } from '../lib/effort';
   import EffortIcon from './EffortIcon.svelte';
   import NeedsYouButton from './NeedsYouButton.svelte';
+  import Processes from './Processes.svelte';
   import StatePill from './StatePill.svelte';
 
   const host = $derived(currentHost());
@@ -15,8 +16,10 @@
   const finished = $derived(host?.agents?.finished ?? []);
   const done = $derived(splitFinished(finished, store.now));
   const schedRuns = $derived(groupRuns(finished.filter((a) => a.kind === 'scheduled')));
+  const procs = $derived(host ? processCounts(host).total : 0);
   let showDone = $state(false);
   let showSched = $state(false);
+  let showProcs = $state(false);
 </script>
 
 {#if host}
@@ -72,7 +75,7 @@
       </div>
     </div>
 
-    {#if all.length || finished.length}
+    {#if all.length || finished.length || procs}
       <div class="no-scrollbar flex items-stretch gap-1.5 overflow-x-auto px-3 pb-2 md:px-4">
         {#each active as a (a.id)}
           <button
@@ -113,6 +116,18 @@
             <ChevronDown size={11} class="transition-transform {showSched ? 'rotate-180' : ''}" />
           </button>
         {/if}
+        {#if procs}
+          <button
+            class="flex shrink-0 items-center gap-1 self-center rounded-full border border-line/70 px-2 py-0.5 text-[10.5px] text-mute/80 hover:bg-line/40
+              {showProcs ? 'bg-line/40' : ''}"
+            onclick={() => (showProcs = !showProcs)}
+            title="Background processes (dev servers, tunnels, watchers), not work"
+          >
+            <SquareTerminal size={11} />
+            {procs} {procs === 1 ? 'process' : 'processes'}
+            <ChevronDown size={11} class="transition-transform {showProcs ? 'rotate-180' : ''}" />
+          </button>
+        {/if}
         {#if done.restCount}
           <button
             class="flex shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] text-mute hover:bg-line/40"
@@ -145,6 +160,11 @@
               <span class="shrink-0">{g.count > 1 ? `×${g.count} · ` : ''}last {g.last_at ? clock(g.last_at) : '?'}</span>
             </button>
           {/each}
+        </div>
+      {/if}
+      {#if showProcs && procs}
+        <div class="scroll-thin max-h-[40dvh] overflow-y-auto px-1.5 pb-2 md:px-2.5">
+          <Processes label={false} />
         </div>
       {/if}
       {#if showDone && done.rest.length}

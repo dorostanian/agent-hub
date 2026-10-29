@@ -18,6 +18,19 @@ export type Agent = {
   tail: Activity[];
 };
 
+/** A background shell of the master session (dev server, tunnel, watcher): not work. */
+export type Process = {
+  id: string;
+  kind?: 'process';
+  description: string;
+  command: string;
+  started_at: string | null;
+  running: boolean;
+  /** once ended: completed, failed, killed, stopped, gone */
+  status?: string;
+  ended_at?: string | null;
+};
+
 export type AppLink = { name: string; url: string; icon: string };
 
 export type Command = {
@@ -48,8 +61,10 @@ export type Host = {
     session?: string | null;
     active?: Agent[];
     finished?: Agent[];
-    /** background shells/tasks shown in the CLI footer */
+    /** background shells/tasks counted in the CLI footer (named or not) */
     background?: number;
+    /** background shells named from the transcript: running first, then a few that ended */
+    processes?: Process[];
     /** effort the main session used last */
     effort?: string | null;
   };

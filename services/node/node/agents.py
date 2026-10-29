@@ -3,6 +3,7 @@
 import json
 import re
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .effort import last_used
@@ -12,21 +13,49 @@ _cache: dict[Path, tuple[tuple[float, int], dict]] = {}
 SCHEDULED_PROMPT = re.compile(r"^(?:\[web\] )?(?:\[#w\d+\] )?\[scheduled\]")
 AGENT_CALL = re.compile(rb'"name":\s*"Agent"')
 USER_LINE = re.compile(rb'"type":\s*"user"')
+# background shells: Bash calls, their "running in background" results, stop calls, the
+# end notices, and the list of still-running tasks the CLI writes after each compaction
+SHELL_CALL = re.compile(rb'"name":\s*"(?:Bash|TaskStop|KillShell|KillBash)"')
+SHELL_EVENT = re.compile(rb"<task-notification>|\"task_status\"|\"compact_boundary\"")
+# "Command running in background with ID: x", "... moved to the background (ID: x)" after a
+# timeout, "... manually backgrounded by user with ID: x"
+SHELL_ID = re.compile(r"^Command\b[^\n]*?(?:\bwith |\()ID: ([\w-]+)")
+SHELL_RESULT = re.compile(rb'backgroundTaskId|"Command [^"\n]{0,200}(?:with |\()ID: ')
+NOTICE = re.compile(r"<task-id>([^<]+)</task-id>.*?<status>([^<]+)</status>", re.S)
+STOP_GONE = re.compile(r"(?i)not running|not found|no (?:such )?(?:task|shell)")
+STOP_TOOLS = ("TaskStop", "KillShell", "KillBash")
+RECENT_BASH = 64
+ENDED_KEEP = 20
 DEFAULT_SCHEDULED_PATTERN = r"(?i)mail-?watch|check-?in|morning brief|/update"
 # A subagent whose files have not changed for this long counts as finished. Older agent CLI
 # versions never wrote `finished`, so their agents would otherwise stay active forever.
 STALE_SECONDS = 3600
 
 
+def _text(content) -> str:
+    if isinstance(content, list):
+        return " ".join(c.get("text", "") for c in content if isinstance(c, dict))
+    return content if isinstance(content, str) else ""
+
+
+def _short(text: str, size: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= size else text[: size - 1] + "…"
+
+
 class SessionIndex:
     """Reads the master session transcript incrementally and remembers, for every Agent
-    tool call, the human prompt that preceded it."""
+    tool call, the human prompt that preceded it, plus the session's background shells."""
 
     def __init__(self) -> None:
         self.path: Path | None = None
         self.offset = 0
         self.last_prompt = ""
         self.spawned: dict[str, str] = {}
+        # background shells by task id: running until an end notice or a stop call
+        self.shells: dict[str, dict] = {}
+        self.bash_calls: dict[str, dict] = {}  # recent Bash tool_use id -> call
+        self.stops: dict[str, str] = {}  # stop tool_use id -> task id
 
     def update(self, path: Path) -> None:
         if path != self.path:
@@ -41,24 +70,124 @@ class SessionIndex:
         end = chunk.rfind(b"\n") + 1
         self.offset += end
         for line in chunk[:end].split(b"\n"):
-            if AGENT_CALL.search(line) or (USER_LINE.search(line) and b'"tool_result"' not in line):
+            if self.wanted(line):
                 try:
                     self.feed(json.loads(line))
                 except ValueError:
                     continue
 
+    def wanted(self, line: bytes) -> bool:
+        """Cheap byte checks so only the few relevant lines of a huge transcript are parsed."""
+        if AGENT_CALL.search(line) or SHELL_CALL.search(line):
+            return True
+        if b'"tool_result"' in line:
+            # only results that started a background shell or answer a stop call
+            return bool(SHELL_RESULT.search(line)) or any(k.encode() in line for k in self.stops)
+        return bool(USER_LINE.search(line) or SHELL_EVENT.search(line))
+
     def feed(self, e: dict) -> None:
         content = (e.get("message") or {}).get("content")
-        if e.get("type") == "user" and not e.get("isMeta"):
+        kind = e.get("type")
+        if kind == "user" and not e.get("isMeta"):
             if isinstance(content, list):
+                self.shell_results(e, content)
                 content = " ".join(c.get("text", "") for c in content if c.get("type") == "text")
             text = (content or "").strip() if isinstance(content, str) else ""
             if text and not text.startswith("<"):
                 self.last_prompt = text[:300]
-        elif e.get("type") == "assistant" and isinstance(content, list):
+            elif "<task-notification>" in text:
+                self.shell_notices(text, e.get("timestamp"))
+        elif kind == "assistant" and isinstance(content, list):
             for c in content:
-                if c.get("type") == "tool_use" and c.get("name") == "Agent" and c.get("id"):
+                if c.get("type") != "tool_use" or not c.get("id"):
+                    continue
+                name, inp = c.get("name"), c.get("input") or {}
+                if name == "Agent":
                     self.spawned[c["id"]] = self.last_prompt
+                elif name == "Bash":
+                    self.bash_calls[c["id"]] = {**inp, "at": e.get("timestamp")}
+                    if len(self.bash_calls) > RECENT_BASH:
+                        self.bash_calls.pop(next(iter(self.bash_calls)))
+                elif name in STOP_TOOLS and (tid := inp.get("task_id") or inp.get("shell_id")):
+                    self.stops[c["id"]] = tid
+        elif kind == "queue-operation" and e.get("operation") == "enqueue":
+            self.shell_notices(_text(e.get("content")), e.get("timestamp"))
+        elif kind == "attachment":
+            a = e.get("attachment") or {}
+            if a.get("type") == "queued_command":
+                self.shell_notices(_text(a.get("prompt")), e.get("timestamp"))
+            elif a.get("type") == "task_status":
+                self.shell_status(a)
+        elif kind == "system" and e.get("subtype") == "compact_boundary":
+            # the CLI lists every shell still running right after this (task_status), so
+            # whatever it leaves out ended unseen (e.g. absorbed while the CLI restarted)
+            for s in self.shells.values():
+                if s["running"]:
+                    s.update(running=False, status="gone", ended_at=e.get("timestamp"))
+
+    # background shells
+
+    def shell_results(self, e: dict, content: list) -> None:
+        """Tool results: a Bash call that went to the background, or a stop call's answer."""
+        meta = e.get("toolUseResult") if isinstance(e.get("toolUseResult"), dict) else {}
+        for c in content:
+            if not isinstance(c, dict) or c.get("type") != "tool_result":
+                continue
+            use_id, body = c.get("tool_use_id"), _text(c.get("content"))
+            if use_id in self.bash_calls:
+                m = SHELL_ID.search(body)
+                sid = meta.get("backgroundTaskId") or (m.group(1) if m else None)
+                if sid:
+                    call = self.bash_calls.pop(use_id)
+                    self.shells[sid] = {
+                        "id": sid,
+                        "kind": "process",
+                        "description": _short(call.get("description") or call.get("command"), 120),
+                        "command": _short(call.get("command") or "", 200),
+                        "started_at": call.get("at"),
+                        "running": True,
+                    }
+            elif use_id in self.stops:
+                sid = self.stops.pop(use_id)
+                if not c.get("is_error") or STOP_GONE.search(body):
+                    self.shell_ended(sid, "stopped", e.get("timestamp"))
+
+    def shell_notices(self, text: str, at: str | None) -> None:
+        for block in text.split("<task-notification>")[1:]:
+            if (m := NOTICE.search(block)) and m.group(2).strip() != "running":
+                self.shell_ended(m.group(1).strip(), m.group(2).strip(), at)
+
+    def shell_status(self, a: dict) -> None:
+        sid, shell = a.get("taskId"), a.get("shell") or {}
+        if not sid or a.get("status") != "running" or a.get("taskType") not in (None, "local_bash"):
+            return
+        old = self.shells.get(sid) or {}
+        command = shell.get("command") or old.get("command") or ""
+        self.shells[sid] = {
+            "id": sid,
+            "kind": "process",
+            "description": _short(a.get("description") or command, 120),
+            "command": _short(command, 200),
+            "started_at": old.get("started_at"),
+            "running": True,
+        }
+
+    def shell_ended(self, sid: str, status: str, at: str | None) -> None:
+        s = self.shells.get(sid)
+        if not s or not s["running"]:
+            return
+        s.update(running=False, status=status, ended_at=at or datetime.now(UTC).isoformat())
+        ended = [k for k, v in self.shells.items() if not v["running"]]
+        for k in ended[: max(0, len(ended) - ENDED_KEEP)]:
+            del self.shells[k]
+
+    def processes(self, ended_limit: int = 5) -> list[dict]:
+        """Running background shells, oldest first, then the few that ended last."""
+        running = [s for s in self.shells.values() if s["running"]]
+        running.sort(key=lambda s: s["started_at"] or "")
+        ended = [s for s in self.shells.values() if not s["running"]]
+        ended.sort(key=lambda s: s.get("ended_at") or "", reverse=True)
+        return [dict(s) for s in running + ended[:ended_limit]]
 
 
 INDEX = SessionIndex()
@@ -214,6 +343,8 @@ def scan(
         "active": active,
         "finished": finished,
         "effort": main_effort(session),
+        # background shells of the master session (dev servers, tunnels, watchers): not work
+        "processes": index.processes(),
     }
 
 

@@ -38,8 +38,10 @@ class ReadIn(BaseModel):
 
 
 class ControlIn(BaseModel):
-    action: Literal["interrupt", "compact", "stop_agent", "tell_agent", "raw"]
+    action: Literal["interrupt", "compact", "stop_agent", "tell_agent", "stop_process", "raw"]
     agent_id: str | None = None
+    # a background shell of the assistant session (its task id)
+    process_id: str | None = Field(None, pattern=r"^[\w-]{1,64}$")
     text: str | None = None
 
 

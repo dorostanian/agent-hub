@@ -161,6 +161,8 @@ async def control(name: str, body: ControlIn, request: Request, s: Session = Dep
     h = get_host(s, name)
     if body.action in ("stop_agent", "tell_agent") and not body.agent_id:
         raise HTTPException(400, "agent_id required")
+    if body.action == "stop_process" and not body.process_id:
+        raise HTTPException(400, "process_id required")
     payload = {
         "interrupt": lambda: {"cmd": "interrupt"},
         "compact": lambda: {"cmd": "raw", "text": "/compact"},
@@ -169,6 +171,7 @@ async def control(name: str, body: ControlIn, request: Request, s: Session = Dep
             "cmd": "raw",
             "text": f"[web] tell agent {body.agent_id}: {body.text or ''}",
         },
+        "stop_process": lambda: {"cmd": "raw", "text": f"[web] stop process {body.process_id}"},
         "raw": lambda: {"cmd": "raw", "text": body.text or ""},
     }[body.action]()
     d = enqueue(request, s, h, payload)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_EFFORT, LEVELS, backgroundCount, bars, hostState, isLevel, levelTone } from './effort.ts';
+import { DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, processCounts, workCount } from './effort.ts';
 
 test('defaults: main low, agents xhigh, not saved', () => {
   assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', saved: false });
@@ -17,15 +17,36 @@ test('level bars, tone and validation', () => {
   assert.ok(isLevel('high') && !isLevel('turbo'));
 });
 
-test('idle master with running subagents or shells shows as working', () => {
+test('idle master with running work subagents shows as working, processes do not', () => {
   const base = { online: true, master_state: 'idle' };
   assert.equal(hostState(base), 'idle');
   assert.equal(hostState({ ...base, agents: { active: [{ kind: 'work' }] } }), 'working');
-  assert.equal(hostState({ ...base, agents: { active: [], background: 1 } }), 'working');
+  // background shells (dev servers, tunnels) are processes, not work
+  assert.equal(hostState({ ...base, agents: { active: [], background: 6 } }), 'idle');
   // scheduled jobs alone stay quiet
   assert.equal(hostState({ ...base, agents: { active: [{ kind: 'scheduled' }] } }), 'idle');
-  assert.equal(backgroundCount({ ...base, agents: { active: [{ kind: 'work' }, { kind: 'scheduled' }], background: 2 } }), 3);
   // busy and offline win
   assert.equal(hostState({ ...base, master_state: 'busy', agents: { active: [{}] } }), 'busy');
   assert.equal(hostState({ ...base, online: false, agents: { active: [{}] } }), 'offline');
+});
+
+test('work count: busy master plus work subagents, never processes or scheduled jobs', () => {
+  const agents = { active: [{ kind: 'work' }, { kind: 'scheduled' }], background: 6 };
+  assert.equal(workCount({ online: true, master_state: 'idle', agents }), 1);
+  assert.equal(workCount({ online: true, master_state: 'busy', agents }), 2);
+  assert.equal(workCount({ online: true, master_state: 'busy', activity: { kind: 'scheduled' }, agents }), 1);
+  assert.equal(workCount({ online: true, master_state: 'busy' }), 1);
+});
+
+test('process counts: named running shells, footer count as the floor', () => {
+  const procs = [{ running: true }, { running: true }, { running: false }];
+  const h = (background: number | undefined, processes = procs) => ({
+    online: true,
+    master_state: 'idle',
+    agents: { background, processes },
+  });
+  assert.deepEqual(processCounts(h(6)), { named: 2, other: 4, total: 6 });
+  // footer hidden or lower (e.g. a dialog covers it): the named ones still count
+  assert.deepEqual(processCounts(h(0)), { named: 2, other: 0, total: 2 });
+  assert.deepEqual(processCounts(h(undefined, [])), { named: 0, other: 0, total: 0 });
 });

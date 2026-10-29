@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw } from '@lucide/svelte';
-  import { backgroundCount, hostState } from '../lib/effort';
+  import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw, SquareTerminal } from '@lucide/svelte';
+  import { hostState, processCounts, workCount } from '../lib/effort';
   import { select, store, toggleMute, toggleTheme } from '../lib/store.svelte';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
@@ -36,7 +36,8 @@
   <div class="px-4 pt-2 pb-1 text-[10px] font-medium tracking-wider text-mute uppercase">Assistants</div>
   <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
     {#each store.hosts as h, i (h.name)}
-      {@const active = backgroundCount(h)}
+      {@const active = workCount(h)}
+      {@const procs = processCounts(h).total}
       {@const st = hostState(h)}
       {@const muted = store.muted.includes(h.name)}
       <div
@@ -50,8 +51,13 @@
           </span>
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
-            <span class="block truncate text-[11px] text-mute">
-              {st}{active ? ` · ${active} running` : ''}
+            <span class="flex items-center gap-1.5 text-[11px] text-mute">
+              <span class="truncate">{st}{active ? ` · ${active} running` : ''}</span>
+              {#if procs}
+                <span class="flex shrink-0 items-center gap-0.5 opacity-60" title={`${procs} background ${procs === 1 ? 'process' : 'processes'}`}>
+                  <SquareTerminal size={10} />{procs}
+                </span>
+              {/if}
             </span>
           </span>
           {#if h.unread && h.name !== store.current}

@@ -695,3 +695,198 @@ def test_hub_status_args_and_status_tap_line():
         format_inbound(reply)
         == "[#w22] [status] [reply] paid via bunq ↵ yesterday [re: VAT Q3 due]"
     )
+
+
+def bash_call(use_id: str, command: str, description: str = "", background: bool = True) -> dict:
+    inp = {"command": command, "description": description}
+    if background:
+        inp["run_in_background"] = True
+    call = {"type": "tool_use", "id": use_id, "name": "Bash", "input": inp}
+    return {
+        "type": "assistant",
+        "timestamp": "2026-10-29T08:00:00Z",
+        "message": {"content": [call]},
+    }
+
+
+def tool_result(use_id: str, text: str, meta: dict | None = None, error: bool = False) -> dict:
+    res = {"type": "tool_result", "tool_use_id": use_id, "content": text, "is_error": error}
+    return {
+        "type": "user",
+        "timestamp": "2026-10-29T08:00:01Z",
+        "message": {"content": [res]},
+        "toolUseResult": meta or {},
+    }
+
+
+def bg_started(use_id: str, sid: str) -> dict:
+    text = f"Command running in background with ID: {sid}. Output is being written to: /t/{sid}"
+    return tool_result(use_id, text, {"backgroundTaskId": sid})
+
+
+def notice(sid: str, status: str) -> str:
+    return (
+        f"<task-notification>\n<task-id>{sid}</task-id>\n<status>{status}</status>\n"
+        f'<summary>Background command "x" {status}</summary>\n</task-notification>'
+    )
+
+
+def stop_call(use_id: str, sid: str) -> dict:
+    call = {"type": "tool_use", "id": use_id, "name": "TaskStop", "input": {"task_id": sid}}
+    return {"type": "assistant", "message": {"content": [call]}}
+
+
+def running(index: agents.SessionIndex) -> list[str]:
+    return [p["id"] for p in index.processes() if p["running"]]
+
+
+def test_background_shells_start_and_end_by_notification(tmp_path):
+    session = tmp_path / "s.jsonl"
+    session.write_text(
+        jl(
+            bash_call("t1", "npm run dev -- --port 5173", "Start the dev server"),
+            bg_started("t1", "b1"),
+            bash_call("t2", "caffeinate -dims", "Keep the Mac awake"),
+            bg_started("t2", "b2"),
+            bash_call("t3", "gh run watch 1", "Watch CI"),
+            bg_started("t3", "b3"),
+            {
+                "type": "user",
+                "timestamp": "2026-10-29T08:05:00Z",
+                "message": {"content": notice("b1", "completed")},
+            },
+        )
+    )
+    index = agents.SessionIndex()
+    index.update(session)
+    assert running(index) == ["b2", "b3"]
+    procs = {p["id"]: p for p in index.processes()}
+    assert procs["b2"] == {
+        "id": "b2",
+        "kind": "process",
+        "description": "Keep the Mac awake",
+        "command": "caffeinate -dims",
+        "started_at": "2026-10-29T08:00:00Z",
+        "running": True,
+    }
+    assert procs["b1"]["running"] is False and procs["b1"]["status"] == "completed"
+    assert procs["b1"]["ended_at"] == "2026-10-29T08:05:00Z"
+    # incremental: a notice absorbed mid-turn only shows up as a queue entry
+    with session.open("a") as f:
+        f.write(
+            jl(
+                {
+                    "type": "queue-operation",
+                    "operation": "enqueue",
+                    "content": notice("b3", "failed"),
+                },
+            )
+        )
+    index.update(session)
+    assert running(index) == ["b2"]
+    assert index.offset == session.stat().st_size
+
+
+def test_background_shells_stopped_by_task_stop(tmp_path):
+    session = tmp_path / "s.jsonl"
+    session.write_text(
+        jl(
+            bash_call("t1", "cloudflared tunnel --url http://127.0.0.1:8080", "Tunnel"),
+            bg_started("t1", "b1"),
+            bash_call("t2", "sleep 600", "Timer"),
+            bg_started("t2", "b2"),
+            bash_call("t3", "python -m http.server", "Static server"),
+            bg_started("t3", "b3"),
+            stop_call("s1", "b1"),
+            tool_result("s1", '{"message":"Successfully stopped task: b1","task_id":"b1"}'),
+            stop_call("s2", "b2"),
+            tool_result(
+                "s2", "<tool_use_error>Task b2 is not running</tool_use_error>", error=True
+            ),
+            stop_call("s3", "b3"),
+            tool_result("s3", "<tool_use_error>Permission denied</tool_use_error>", error=True),
+        )
+    )
+    index = agents.SessionIndex()
+    index.update(session)
+    assert running(index) == ["b3"]
+    ended = {p["id"]: p["status"] for p in index.processes() if not p["running"]}
+    assert ended == {"b1": "stopped", "b2": "stopped"}
+    assert index.stops == {}
+
+
+def test_background_shells_moved_after_timeout_and_foreground_ignored(tmp_path):
+    session = tmp_path / "s.jsonl"
+    moved = (
+        "Command did not complete within its 120s timeout and was moved to the background"
+        " (ID: b9). Output is being written to: /t/b9.output"
+    )
+    session.write_text(
+        jl(
+            bash_call("t1", "uv sync", "Install deps", background=False),
+            tool_result("t1", moved),
+            # a foreground command whose output merely mentions an id
+            bash_call("t2", "gh api", "Create a hook", background=False),
+            tool_result("t2", "Created with ID: 42"),
+            # older CLIs: only the result text carries the id
+            bash_call("t3", "tail -f log", "Follow log"),
+            tool_result("t3", "Command running in background with ID: b10. Output in /t/b10"),
+        )
+    )
+    index = agents.SessionIndex()
+    index.update(session)
+    assert running(index) == ["b9", "b10"]
+    assert index.processes()[0]["description"] == "Install deps"
+
+
+def test_background_shells_compaction_lists_survivors(tmp_path):
+    """After a compaction the CLI writes one task_status per shell still running; shells it
+    leaves out ended unseen, and ids never seen before (resumed session) get added."""
+    session = tmp_path / "s.jsonl"
+    status = {
+        "type": "task_status",
+        "taskId": "b2",
+        "taskType": "local_bash",
+        "description": "Keep the Mac awake",
+        "status": "running",
+        "shell": {"command": "exec caffeinate -dims", "kind": "bash"},
+    }
+    other = {**status, "taskId": "x7", "description": "Old server", "shell": {"command": "serve"}}
+    agent = {**status, "taskId": "a1", "taskType": "local_agent", "description": "Research"}
+    session.write_text(
+        jl(
+            bash_call("t1", "npm run dev", "Dev server"),
+            bg_started("t1", "b1"),
+            bash_call("t2", "caffeinate -dims", "Keep awake"),
+            bg_started("t2", "b2"),
+            {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-10-29T09:00:00Z"},
+            {"type": "attachment", "attachment": status},
+            {"type": "attachment", "attachment": other},
+            {"type": "attachment", "attachment": agent},
+        )
+    )
+    index = agents.SessionIndex()
+    index.update(session)
+    assert sorted(running(index)) == ["b2", "x7"]
+    procs = {p["id"]: p for p in index.processes()}
+    assert procs["b1"]["status"] == "gone"
+    assert procs["b2"]["started_at"] == "2026-10-29T08:00:00Z"
+    assert procs["b2"]["description"] == "Keep the Mac awake"
+    assert procs["x7"]["started_at"] is None and procs["x7"]["command"] == "serve"
+
+
+def test_snapshot_keeps_footer_count_for_unknown_shells(tmp_path, monkeypatch):
+    """The footer counts shells the transcript cannot name (e.g. started before a resume):
+    `background` keeps that count so the UI shows them as 'other shells'."""
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    node.cfg.project_dir = tmp_path
+    (tmp_path / "s.jsonl").write_text(
+        jl(bash_call("t1", "make serve", "Serve"), bg_started("t1", "b1"))
+    )
+    monkeypatch.setattr(agents, "INDEX", agents.SessionIndex())
+    pane = "done\n────\n❯ \n────\n  ⏵⏵ bypass permissions on · 3 shells"
+    monkeypatch.setattr("node.tmux.capture", lambda target: pane)
+    snap = node.snapshot()["agents"]
+    assert snap["background"] == 3
+    assert [p["id"] for p in snap["processes"]] == ["b1"]
+    assert snap["active"] == []

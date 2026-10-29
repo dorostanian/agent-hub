@@ -41,7 +41,7 @@ export const api = {
   links: () => req<AppLink[]>('GET', '/api/links'),
   putLinks: (links: AppLink[]) => req<AppLink[]>('PUT', '/api/links', { links }),
   read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),
-  control: (host: string, action: string, extra: { agent_id?: string; text?: string } = {}) =>
+  control: (host: string, action: string, extra: { agent_id?: string; process_id?: string; text?: string } = {}) =>
     req('POST', `${h(host)}/control`, { action, ...extra }),
   run: (host: string, name: string, args?: string) =>
     req('POST', `${h(host)}/commands/${encodeURIComponent(name)}/run`, { args: args || null }),

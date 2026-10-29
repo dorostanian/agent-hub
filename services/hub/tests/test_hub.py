@@ -100,12 +100,18 @@ def test_status_react_and_state(client, app):
         json={
             "master_state": "busy",
             "activity": {"now": "Thinking… · Bash(ls)", "last": {"text": "x", "at": None}},
-            "agents": {"active": [{"id": "a1"}], "finished": []},
+            "agents": {
+                "active": [{"id": "a1"}],
+                "finished": [],
+                "processes": [{"id": "b1", "kind": "process", "running": True}],
+                "background": 2,
+            },
         },
     )
     h = client.get("/api/hosts").json()[0]
     assert h["status_html"] == "<b>Working on</b>\n• x" and h["status_at"]
     assert h["master_state"] == "busy" and h["agents"]["active"][0]["id"] == "a1"
+    assert h["agents"]["processes"][0]["id"] == "b1" and h["agents"]["background"] == 2
     assert h["activity"]["now"] == "Thinking… · Bash(ls)"
     sent = client.post("/api/hosts/test-node/messages", json={"text": "hello"}).json()
     r = client.post(f"{N}/react", json={"id": sent["id"], "emoji": "👍"})
@@ -119,11 +125,16 @@ def test_controls(client):
     client.post(api, json={"action": "interrupt"})
     client.post(api, json={"action": "stop_agent", "agent_id": "abc"})
     client.post(api, json={"action": "tell_agent", "agent_id": "abc", "text": "hurry"})
+    client.post(api, json={"action": "stop_process", "process_id": "b8atc6uuv"})
     assert client.post(api, json={"action": "stop_agent"}).status_code == 400
+    assert client.post(api, json={"action": "stop_process"}).status_code == 400
+    bad = {"action": "stop_process", "process_id": "x; rm -rf /"}
+    assert client.post(api, json=bad).status_code == 422
     assert [(d["cmd"], d.get("text")) for d in pending(client)] == [
         ("interrupt", None),
         ("raw", "[web] stop agent abc"),
         ("raw", "[web] tell agent abc: hurry"),
+        ("raw", "[web] stop process b8atc6uuv"),
     ]
 
 

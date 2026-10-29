@@ -4,6 +4,7 @@
   import { currentHost, store } from '../lib/store.svelte';
   import { groupRuns, runLabel } from '../lib/group';
   import { clock, elapsed, ts } from '../lib/util';
+  import Processes from './Processes.svelte';
   import StatusCard from './StatusCard.svelte';
 
   const host = $derived(currentHost());
@@ -107,6 +108,7 @@
               {/each}
             </div>
           {/if}
+          <Processes />
           {#if host.activity?.last?.text}
             <div class="text-[10.5px] text-mute">
               Last activity{host.activity.last.at ? ` ${clock(host.activity.last.at)}` : ''}: {host.activity.last.text}

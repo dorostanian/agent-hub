@@ -297,7 +297,10 @@ export async function runCommand(cmd: Command, args?: string) {
   }
 }
 
-export async function control(action: string, extra: { agent_id?: string; text?: string } = {}) {
+export async function control(
+  action: string,
+  extra: { agent_id?: string; process_id?: string; text?: string } = {},
+) {
   const host = store.current;
   if (!host) return;
   try {

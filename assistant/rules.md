@@ -15,6 +15,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
   - `[photo] <abs path> [<abs path> ...] <caption>` = photos saved locally: open them and use the caption as the request
   - `[reply to #w<N>: ...]` at the end = a reply: treat the quoted original as the context (e.g. "draft a response" = respond to that quoted message)
 - `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send that agent the message.
+- `[web] stop process <id>` = stop that background shell (dev server, tunnel, watcher) with TaskStop.
 - `[web] [effort] main <level>` / `[web] [effort] agents <level>` = the hub-wide reasoning effort (see Effort). No reply needed, not even a reaction.
 - `[scheduled] <job>` = a timed job (see Scheduled jobs).
 

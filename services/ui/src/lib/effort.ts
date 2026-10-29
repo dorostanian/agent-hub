@@ -29,19 +29,30 @@ export const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);
 type HostLike = {
   online: boolean;
   master_state: string;
-  agents?: { active?: { kind?: string }[]; background?: number };
+  activity?: { kind?: string };
+  agents?: { active?: { kind?: string }[]; background?: number; processes?: { running?: boolean }[] };
 };
 
-/** Running background work: subagents doing real work (scheduled jobs excluded) and shells. */
-export function backgroundCount(h: HostLike): number {
+/** Real work running now: a busy master (not on a scheduled job) plus subagents doing work.
+ * Scheduled jobs and background processes do not count. */
+export function workCount(h: HostLike): number {
   const agents = (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled').length;
-  return agents + (h.agents?.background ?? 0);
+  const master = h.master_state === 'busy' && h.activity?.kind !== 'scheduled' ? 1 : 0;
+  return master + agents;
+}
+
+/** Background processes (shells): the ones named from the transcript, plus `other` when
+ * the CLI footer counts more than that, so the total is never lower than the footer. */
+export function processCounts(h: HostLike): { named: number; other: number; total: number } {
+  const named = (h.agents?.processes ?? []).filter((p) => p.running).length;
+  const other = Math.max(0, (h.agents?.background ?? 0) - named);
+  return { named, other, total: named + other };
 }
 
 /** What the host is doing: the master state, but "working" while it sits idle and
- * subagents or background shells are still running. */
+ * subagents are still doing work (background processes alone keep it idle). */
 export function hostState(h: HostLike): string {
   if (!h.online) return 'offline';
-  if (h.master_state === 'idle' && backgroundCount(h) > 0) return 'working';
+  if (h.master_state === 'idle' && workCount(h) > 0) return 'working';
   return h.master_state;
 }
