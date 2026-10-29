@@ -1284,3 +1284,14 @@ def test_battery_reported_only_when_present(monkeypatch):
 
     monkeypatch.setattr("psutil.sensors_battery", missing)
     assert sysstat.battery() is None
+
+
+def test_long_messages_go_to_a_file(tmp_path):
+    cfg = Config(name="n", hub_url="http://h", photo_dir=tmp_path / "photos")
+    node = Node(cfg, client=httpx.AsyncClient(base_url="http://h"))
+    assert node.shorten("[peer p] [#p7] hi") == "[peer p] [#p7] hi"
+    long = "[peer p] [#p7] " + "x" * 2000
+    short = node.shorten(long)
+    assert short.startswith("[peer p] [#p7] (long message, ")
+    path = tmp_path / "long" / "p7.txt"
+    assert str(path) in short and path.read_text() == long

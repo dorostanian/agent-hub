@@ -34,6 +34,9 @@ CONFIRM_SECONDS = 4.0
 CONFIRM_POLL = 0.25
 DELIVERY_RETRIES = 2
 TAG = re.compile(r"\[#[wp]\d+\]")
+# Longer messages go to a file and the pane gets one short line pointing at it: the agent CLI
+# folds a long typed message into a paste, and the delivery check then never finds it.
+LONG_CHARS = 1000
 # CPU and memory of this machine go to the hub this often
 SYSTEM_SECONDS = 30
 
@@ -186,13 +189,26 @@ class Node:
         r.raise_for_status()
         self.prefs = r.json()["prefs"]
 
+    def shorten(self, text: str) -> str:
+        """The text itself, or for a long one: its tag line plus the file holding the full text."""
+        if len(text) <= LONG_CHARS:
+            return text
+        m = TAG.search(text)
+        head = text[: m.end()] if m else text[:60]
+        name = m.group(0)[2:-1] if m else datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
+        path = self.cfg.photo_dir.parent / "long" / f"{name}.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return f"{head} (long message, {len(text)} chars: read {path})"
+
     async def inject(self, line: str, prefix: str = "[web] ") -> None:
         if self.cfg.inbox_log:
             stamp = datetime.now(UTC).isoformat(timespec="seconds")
             with self.cfg.inbox_log.open("a") as f:
                 f.write(f"{stamp}\t{line}\n")
         else:
-            await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"{prefix}{line}")
+            text = self.shorten(f"{prefix}{line}")
+            await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, text)
 
     def session_file(self) -> Path | None:
         """The transcript of the pane's agent CLI process, else the newest one."""
@@ -236,7 +252,7 @@ class Node:
     async def deliver(self, mid: int, line: str, prefix: str = "[web] ") -> None:
         """Type a tagged message, confirm the agent CLI took it (retype if it was dropped) and
         tell the hub: seen, or an alert to the user when it never arrived."""
-        text = f"{prefix}{line}"
+        text = self.shorten(f"{prefix}{line}")
         m = TAG.search(text)
         point = None if self.cfg.inbox_log or not m else await asyncio.to_thread(self.watch_point)
         if not point:
