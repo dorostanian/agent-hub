@@ -8,6 +8,7 @@ import time
 from datetime import datetime
 from datetime import time as dtime
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from cryptography.hazmat.primitives import serialization
@@ -69,11 +70,18 @@ def should_push(settings: dict, event: str, now: datetime, tz: str = "UTC") -> b
     return not in_quiet(now.astimezone(zone).time(), s["quiet_start"], s["quiet_end"])
 
 
+def vapid_subject(value: str) -> str:
+    """pywebpush rejects an https subject with a port or path, so keep only scheme + host."""
+    if value.startswith("https://"):
+        return "https://" + urlsplit(value).hostname
+    return value or "mailto:agent-hub@example.com"
+
+
 class Pusher:
     def __init__(self, app, data_dir: Path):
         self.app = app
         self.private_key, self.public_key = load_vapid(data_dir)
-        self.claims = {"sub": os.getenv("VAPID_SUBJECT", "mailto:agent-hub@example.com")}
+        self.claims = {"sub": vapid_subject(os.getenv("VAPID_SUBJECT", ""))}
         self.presence: dict[str, tuple[str | None, float]] = {}
         self.tasks: set[asyncio.Task] = set()
 

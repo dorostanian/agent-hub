@@ -215,3 +215,11 @@ def test_photo_upload_rejects_bad_type_and_size(client, app, monkeypatch):
     )
     assert big.status_code == 413
     assert pending(client) == []
+
+
+def test_vapid_subject_drops_port():
+    from app.push import vapid_subject
+
+    assert vapid_subject("https://h.ts.net:8447/x") == "https://h.ts.net"
+    assert vapid_subject("mailto:a@b.nl") == "mailto:a@b.nl"
+    assert vapid_subject("").startswith("mailto:")

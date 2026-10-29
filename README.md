@@ -81,7 +81,7 @@ task serve          # prints the tailscale serve command; run it once
 # tailscale serve --bg --https=8447 http://127.0.0.1:8790
 ```
 
-Open `https://<hub-machine>.<tailnet>.ts.net:8447`. Data (SQLite, audio, VAPID key) lives in `services/hub/data` (`HUB_DATA_DIR`). Set `VAPID_SUBJECT=mailto:you@yourdomain` in `services/hub/.env` for Web Push (Apple rejects placeholder addresses).
+Open `https://<hub-machine>.<tailnet>.ts.net:8447`. Data (SQLite, audio, VAPID key) lives in `services/hub/data` (`HUB_DATA_DIR`). Set `VAPID_SUBJECT` in `services/hub/.env` for Web Push: `mailto:you@yourdomain` or the hub's `https://` URL (any port or path is dropped). Apple rejects placeholder addresses.
 
 Docker alternative: `docker compose up -d --build` (binds 127.0.0.1:8790, data in the `hub-data` volume).
 
