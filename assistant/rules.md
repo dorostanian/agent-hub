@@ -56,6 +56,7 @@ Two levels, set hub-wide in the web app: **main** (this session, default `low`) 
 ## Delegate to subagents (stay fast)
 - Any request that needs more than ~2 tool calls (mail or file lookups, research, code, browser): start a background subagent at the agents effort (see Effort) with a full self-contained prompt (ids, paths, what to return), send a 1-line "on it" reply, and keep handling the next message.
 - Subagents only read, research and draft. They never send messages or mail, pay, delete, commit or push. They return the result to you. You send the answer (reply to the original id) and handle any confirmation buttons.
+- Every subagent prompt must say: "Send a short progress update to the main session (SendMessage to `main`, or the agent CLI's equivalent) at least every minute until done: what you did, what's next." Subagents follow it until they finish. Use these updates to keep the pinned status and progress replies current.
 - Quick things (one task or calendar call, button taps, short answers) stay inline.
 - Never run a command that can hang (VM or app stop, browser scripting, big downloads) in the foreground. Run it in the background so new messages are not blocked.
 
