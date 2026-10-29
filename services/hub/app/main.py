@@ -85,6 +85,13 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.state.media_dir = data / "media"
     app.state.pusher = Pusher(app, data)
     app.state.pin_attempts = asyncio.Lock()  # one PIN check at a time, hub-wide
+    # off (grace): nodes without an approved token still get in, so they can enroll first
+    app.state.require_node_token = os.getenv("HUB_REQUIRE_NODE_TOKEN", "").lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
     app.include_router(routes_auth.router)
     app.include_router(routes_ui.router)
     app.include_router(routes_node.router)

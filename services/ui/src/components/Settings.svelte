@@ -7,6 +7,7 @@
   import AppsSettings from './AppsSettings.svelte';
   import EffortSettings from './EffortSettings.svelte';
   import MessageMenuSettings from './MessageMenuSettings.svelte';
+  import DevicesSettings from './DevicesSettings.svelte';
   import PinSettings from './PinSettings.svelte';
   import AccountTab from './settings/AccountTab.svelte';
   import ChatSettings from './settings/ChatSettings.svelte';
@@ -98,6 +99,7 @@
         <MessageMenuSettings />
         <AppsSettings />
         <PinSettings />
+        <DevicesSettings />
       </div>
       <div class="safe-bottom flex border-t border-line px-4 pt-2">
         <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>

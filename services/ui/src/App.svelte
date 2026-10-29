@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import AgentPanel from './components/AgentPanel.svelte';
+  import Approvals from './components/Approvals.svelte';
   import Composer from './components/Composer.svelte';
   import Help from './components/Help.svelte';
   import Lock from './components/Lock.svelte';
@@ -104,6 +105,7 @@
   <Palette />
   <Help />
   <MessageMenu />
+  <Approvals />
 
   {#if store.toast}
     <div class="toast-top pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4">

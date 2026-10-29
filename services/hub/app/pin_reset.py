@@ -19,6 +19,8 @@ def main() -> None:
         c.execute("DELETE FROM settings WHERE key IN ('pin', 'pin_lockout')")
         tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         ended = c.execute("DELETE FROM sessions").rowcount if "sessions" in tables else 0
+        if "device_requests" in tables:  # trusted devices stay trusted
+            c.execute("DELETE FROM device_requests")
     print(f"{db}: PIN cleared, {ended} device(s) signed out. Open the app to set a new PIN.")
 
 

@@ -73,6 +73,7 @@ def test_open_paths_and_static_shell(tmp_path, monkeypatch):
             "pin_set": False,
             "unlocked": False,
             "retry_after": 0,
+            "approval": None,
         }
         assert c.get("/api/hosts", headers=BROWSER).status_code == 401
 
@@ -115,9 +116,8 @@ def test_media_for_nodes_and_unlocked_browsers(client, anon):
 def test_setup_once_hashes_pin_and_sets_cookie(app, anon):
     r = anon.post("/api/auth/setup", json={"pin": "4821"})
     assert r.status_code == 200
-    assert r.json() == {"pin_set": True, "unlocked": True, "retry_after": 0}
-    cookie = r.headers["set-cookie"]
-    assert cookie.startswith(f"{auth.COOKIE}=")
+    assert r.json() == {"pin_set": True, "unlocked": True, "retry_after": 0, "approval": None}
+    [cookie] = [c for c in r.headers.get_list("set-cookie") if c.startswith(f"{auth.COOKIE}=")]
     for flag in ("HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=86400"):
         assert flag in cookie
     assert "Secure" not in cookie  # plain http
@@ -149,7 +149,7 @@ def test_secure_cookie_over_https(anon):
 
 def test_unlock_lockout_grows_and_resets(app, anon):
     anon.post("/api/auth/setup", json={"pin": "2468"})
-    anon.cookies.clear()
+    anon.cookies.delete(auth.COOKIE)  # locked, still a trusted device
     for left in (4, 3, 2, 1):
         r = anon.post("/api/auth/unlock", json={"pin": "0000"})
         assert r.status_code == 403
@@ -161,7 +161,7 @@ def test_unlock_lockout_grows_and_resets(app, anon):
     assert r.status_code == 429 and 55 <= r.json()["detail"]["retry_after"] <= 60
     assert 55 <= anon.get("/api/auth/status").json()["retry_after"] <= 60
     assert anon.get("/api/hosts", headers=BROWSER).status_code == 401
-    for minutes in (5, 15, 60, 60):
+    for minutes in (5, 15, 60, 240, 1440, 1440):
         expire_lockout(app)
         r = anon.post("/api/auth/unlock", json={"pin": "1111"})
         assert r.json()["detail"]["retry_after"] == minutes * 60
@@ -171,7 +171,7 @@ def test_unlock_lockout_grows_and_resets(app, anon):
     assert anon.get("/api/hosts", headers=BROWSER).status_code == 200
     with app.state.Session() as s:
         assert s.get(Setting, "pin_lockout") is None  # reset on success
-    anon.cookies.clear()
+    anon.cookies.delete(auth.COOKIE)
     assert anon.post("/api/auth/unlock", json={"pin": "0000"}).json()["detail"]["tries_left"] == 4
 
 
@@ -271,5 +271,6 @@ def test_pin_reset_clears_pin_and_sessions(app, anon, tmp_path, monkeypatch, cap
         "pin_set": False,
         "unlocked": False,
         "retry_after": 0,
+        "approval": None,
     }
     assert anon.post("/api/auth/setup", json={"pin": "5678"}).status_code == 200

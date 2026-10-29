@@ -1,20 +1,49 @@
 // PIN lock: is this device unlocked? The hub answers 401 to every data request without a
 // session (expired after 24 h without use, locked, or signed out elsewhere); any 401 brings
-// the lock screen back. The session cookie is HttpOnly, so the app only ever asks the hub.
+// the lock screen back. The session and device cookies are HttpOnly, so the app only ever asks
+// the hub. A new device enters the PIN once and then waits ('approval') until a trusted device
+// approves it; it asks /api/auth/status until then, which also hands it its session.
 
-export type AuthState = 'checking' | 'offline' | 'setup' | 'locked' | 'open';
+export type AuthState = 'checking' | 'offline' | 'setup' | 'locked' | 'approval' | 'open';
+export type Approval = { id: number; state: 'pending' | 'denied' | 'expired'; expires_at: string | null };
+/** A device or node waiting for approval, as shown to trusted devices. */
+export type AccessRequest = {
+  id: number;
+  kind: 'device' | 'node';
+  name: string;
+  origin: string;
+  status: string;
+  created_at: string;
+  expires_at: string;
+};
 
 export const auth = $state({
   state: 'checking' as AuthState,
   /** PIN attempts are blocked hub-wide until this time (ms epoch, 0 = allowed) */
   blockedUntil: 0,
+  /** this device's own approval request, while auth.state is 'approval' */
+  approval: null as Approval | null,
 });
 
-type Status = { pin_set: boolean; unlocked: boolean; retry_after: number };
+type Status = { pin_set: boolean; unlocked: boolean; retry_after: number; approval: Approval | null };
 
 function apply(s: Status) {
-  auth.state = s.unlocked ? 'open' : s.pin_set ? 'locked' : 'setup';
   auth.blockedUntil = s.retry_after ? Date.now() + s.retry_after * 1000 : 0;
+  const waited = auth.state === 'approval' && auth.approval?.state === 'pending';
+  if (s.unlocked || !s.pin_set || (!s.approval && !waited)) {
+    auth.approval = null;
+    auth.state = s.unlocked ? 'open' : s.pin_set ? 'locked' : 'setup';
+  } else {
+    // a request that vanished while we waited ran out of time
+    auth.approval = s.approval ?? { id: auth.approval?.id ?? 0, state: 'expired', expires_at: null };
+    auth.state = 'approval';
+  }
+}
+
+/** Back from the approval screen to the PIN pad. */
+export function leaveApproval() {
+  auth.approval = null;
+  auth.state = 'locked';
 }
 
 let checking: Promise<void> | null = null;
@@ -73,6 +102,7 @@ async function pinCall(path: string, body: unknown, unlocks: boolean): Promise<s
   if (r.status === 403 || r.status === 429) {
     const wait = Number(d.retry_after) || 0;
     auth.blockedUntil = wait ? Date.now() + wait * 1000 : 0;
+    if (d.error === 'too many devices waiting') return 'Too many devices are waiting for approval. Try again later.';
     if (r.status === 429) return 'Too many tries.';
     if (wait) return `Wrong PIN. Attempts paused for ${minutes(wait)}.`;
     const left = Number(d.tries_left) || 0;

@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import auth
 from .core import (
     enqueue,
     get_db,
@@ -23,9 +24,10 @@ from .core import (
     sse,
 )
 from .hostinfo import clean_part, with_knowledge, with_local
-from .models import Delivery, Host, Message
+from .models import Delivery, Host, Message, NodeToken
 from .peers import allowed, blocked_detail, get_policy
 from .render import push_text, render
+from .routes_auth import announce
 from .routes_ui import save_media
 from .schemas import (
     AckIn,
@@ -57,6 +59,34 @@ def own_message(s: Session, h, mid: int) -> Message:
     if not m or m.host_id != h.id:
         raise HTTPException(404, "message not found")
     return m
+
+
+@router.post("/enroll")
+async def enroll(name: str, request: Request, s: Session = Depends(get_db)):
+    """Open without a token: the node sends the random token it keeps (Bearer). A new token
+    becomes a "node" request to approve in the app or with `task device:approve`."""
+    if not NAME.match(name):
+        raise HTTPException(400, "invalid node name")
+    token = auth.bearer(request.headers)
+    if not token or len(token) < 32:
+        raise HTTPException(400, "send a random token (32+ characters) as Authorization: Bearer")
+    th = auth.token_hash(token)
+    node = s.scalar(select(NodeToken).where(NodeToken.token_hash == th))
+    if node:
+        if node.name != name:
+            raise HTTPException(403, "this token belongs to another node")
+        return {"state": "approved"}
+    req = auth.request_for(s, th)
+    if req and req.name != name:
+        raise HTTPException(403, "this token belongs to another node")
+    if not req:
+        where = auth.origin(request.headers, request.client)
+        req = auth.open_request(s, th, name, where, kind="node")
+        if not req:
+            raise HTTPException(429, "too many nodes waiting for approval")
+        auth.log.warning("node %s waits for approval (#%d) from %s", name, req.id, where)
+        announce(request, s, req)
+    return {"state": req.status, "id": req.id}
 
 
 @router.post("/register")

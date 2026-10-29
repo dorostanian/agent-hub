@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shlex
 import shutil
 import tempfile
@@ -98,12 +99,30 @@ def expired(p: dict, now: datetime | None = None) -> bool:
     return (now or datetime.now(UTC)) - sent > timedelta(seconds=ttl)
 
 
+def hub_token(path: Path) -> str:
+    """This node's random hub token: read, or created on first start (owner-only file). The hub
+    keeps only its hash, once approved in the app."""
+    if path.exists():
+        return path.read_text().strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(token + "\n")
+    return token
+
+
 class Node:
     def __init__(self, cfg: config.Config, client: httpx.AsyncClient | None = None):
         self.cfg = cfg
         self.client = client or httpx.AsyncClient(
             base_url=f"{cfg.hub_url}/api/nodes/{quote(cfg.name)}", timeout=30
         )
+        # sent on every hub request (also media downloads); "approved" once the app said yes
+        self.enrolled: str | None = None
+        self.enroll_at = 0.0
+        if cfg.token_file:
+            self.client.headers["Authorization"] = f"Bearer {hub_token(cfg.token_file)}"
         self.prefs: dict = {}
         self.tasks: set[asyncio.Task] = set()
         self.last_activity: dict = {"text": "", "at": None}
@@ -123,6 +142,26 @@ class Node:
         task.add_done_callback(self.tasks.discard)
 
     # inbound: hub -> agent
+
+    async def enroll(self) -> None:
+        """Ask the hub to approve this node's token (once; a no-op when approved). Older hubs
+        (404) and errors are only logged: until the hub requires tokens, the node works without."""
+        if not self.cfg.token_file or self.enrolled == "approved":
+            return
+        self.enroll_at = time.monotonic()
+        try:
+            r = await self.client.post("/enroll")
+        except httpx.HTTPError as e:
+            log.warning("enroll failed: %s", e)
+            return
+        if r.status_code == 404:
+            self.enrolled = "approved"  # hub without node tokens
+            return
+        state = r.json().get("state") if r.is_success else f"error {r.status_code}"
+        if state != self.enrolled:
+            hint = " (approve it in the app or with `task device:approve` on the hub)"
+            log.warning("hub token: %s%s", state, hint if state == "pending" else "")
+        self.enrolled = state
 
     async def register(self) -> None:
         body = {"commands": commands.load(self.cfg.commands_file), "features": ["effort", "info"]}
@@ -227,6 +266,7 @@ class Node:
         backoff = 1.0
         while True:
             try:
+                await self.enroll()
                 await self.register()
                 if time.monotonic() - self.info_pushed > 60 or not self.info_pushed:
                     self.info_pushed = time.monotonic()
@@ -443,6 +483,8 @@ class Node:
                 elif time.monotonic() - last_post > 15:
                     await self.client.post("/heartbeat")
                     last_post = time.monotonic()
+                if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
+                    await self.enroll()
                 await self.watch_knowledge()
             except Exception as e:  # noqa: BLE001
                 log.debug("state push failed: %s", e)

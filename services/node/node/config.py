@@ -43,6 +43,8 @@ class Config:
     # the agent CLI's memory dir (facts + MEMORY.md) and where Settings-tab proposals wait
     memory_dir: Path | None = None
     knowledge_dir: Path | None = None
+    # this node's hub token (created on first start, 0600); None: send none (tests)
+    token_file: Path | None = None
 
 
 def load() -> Config:
@@ -97,5 +99,8 @@ def load() -> Config:
         ),
         knowledge_dir=Path(
             os.path.expanduser(os.getenv("KNOWLEDGE_STATE_DIR", ROOT / "data" / "knowledge"))
+        ),
+        token_file=Path(
+            os.path.expanduser(os.getenv("NODE_TOKEN_FILE", ROOT / "data" / "hub-token"))
         ),
     )

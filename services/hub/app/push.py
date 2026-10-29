@@ -90,10 +90,14 @@ class Pusher:
         """Skip the OS push while this device has the app visible: messages show in-app
         (toast for other hosts, the chat itself for the open one); other events only when
         that host is the one open."""
-        where, visible, at = self.presence.get(device_id, (None, False, 0.0))
-        if not visible or time.monotonic() - at >= PRESENCE_TTL:
+        if not self.visible(device_id):
             return False
+        where = self.presence[device_id][0]
         return event in IN_APP_EVENTS or where == host
+
+    def visible(self, device_id: str) -> bool:
+        _, visible, at = self.presence.get(device_id, (None, False, 0.0))
+        return visible and time.monotonic() - at < PRESENCE_TTL
 
     def send_one(self, sub: PushSub, payload: dict) -> bool:
         """Blocking send. Returns False when the subscription is gone (404/410)."""
@@ -173,6 +177,15 @@ class Pusher:
                 )
             return total
 
+    def notify_all(self, title: str, body: str, tag: str):
+        """Every subscribed device without the app open (device approval alerts)."""
+        with self.app.state.Session() as s:
+            subs = [p for p in s.scalars(select(PushSub)) if not self.visible(p.device_id)]
+        if not subs:
+            return None
+        payload = {"title": title, "body": body, "event": "device", "url": "/", "tag": tag}
+        return self.spawn(subs, payload)
+
     def notify(self, host: str, event: str, title: str, body: str, message_id: int | None = None):
         """Fire and forget: pick targets now, send in a worker thread."""
         subs = self.targets(host, event)
@@ -189,6 +202,9 @@ class Pusher:
             "tag": f"{host}:{event}:{message_id or ''}",
             "badge": self.badge(),
         }
+        return self.spawn(subs, payload)
+
+    def spawn(self, subs: list[PushSub], payload: dict):
         task = asyncio.get_running_loop().create_task(
             asyncio.to_thread(self.deliver, subs, payload)
         )

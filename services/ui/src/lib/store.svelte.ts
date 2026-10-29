@@ -1,5 +1,5 @@
 import { api } from './api';
-import { auth, checkAuth } from './auth.svelte';
+import { auth, checkAuth, type AccessRequest } from './auth.svelte';
 import { DEFAULT_EFFORT, type Effort } from './effort';
 import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
 import { onHostInfo, onPeers, panel } from './settings.svelte';
@@ -46,6 +46,7 @@ export const store = $state({
   now: Date.now(),
   toast: '',
   muted: [] as string[], // hosts silenced on every device: no push, toast or sound
+  requests: [] as AccessRequest[], // new devices and nodes waiting for approval
   dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 });
 
@@ -183,6 +184,7 @@ function connect() {
     api.links().then((l) => (store.links = l)).catch(() => {});
     api.effort().then((e) => (store.effort = e)).catch(() => {});
     api.mutes().then((m) => (store.muted = m)).catch(() => {});
+    api.requests().then((r) => (store.requests = r)).catch(() => {});
     loadMenuPrefs();
     const hosts = await api.hosts();
     store.hosts = hosts;
@@ -202,6 +204,7 @@ function connect() {
   };
   src.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
   src.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
+  src.addEventListener('device_requests', (e) => (store.requests = JSON.parse((e as MessageEvent).data).requests));
   src.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
   src.addEventListener('msgmenu', (e) => setMenuPrefs(JSON.parse((e as MessageEvent).data)));
   src.addEventListener('host_info', (e) => onHostInfo(JSON.parse((e as MessageEvent).data)));

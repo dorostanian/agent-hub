@@ -909,3 +909,40 @@ def test_snapshot_keeps_footer_count_for_unknown_shells(tmp_path, monkeypatch):
     assert snap["background"] == 3
     assert [p["id"] for p in snap["processes"]] == ["b1"]
     assert snap["active"] == []
+
+
+def test_hub_token_created_once_owner_only_and_enrolled(tmp_path):
+    from node.main import hub_token
+
+    path = tmp_path / "data" / "hub-token"
+    token = hub_token(path)
+    assert len(token) >= 43 and hub_token(path) == token
+    assert path.stat().st_mode & 0o777 == 0o600
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.url.path, request.headers.get("authorization")))
+        return httpx.Response(200, json={"state": "pending", "id": 1})
+
+    cfg = Config(name="n1", hub_url="http://hub", token_file=path)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://hub/api/nodes/n1"
+    )
+    node = Node(cfg, client)
+    asyncio.run(node.enroll())
+    assert calls == [("/api/nodes/n1/enroll", f"Bearer {token}")]
+    assert node.enrolled == "pending"
+    node.enrolled = "approved"
+    asyncio.run(node.enroll())  # nothing more to ask
+    assert len(calls) == 1
+
+
+def test_enroll_with_an_older_hub(tmp_path):
+    cfg = Config(name="n1", hub_url="http://hub", token_file=tmp_path / "t")
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(404)),
+        base_url="http://hub/api/nodes/n1",
+    )
+    node = Node(cfg, client)
+    asyncio.run(node.enroll())
+    assert node.enrolled == "approved"

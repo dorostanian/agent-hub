@@ -120,3 +120,47 @@ class BrowserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     # sliding expiry: written at most every few minutes, not on every request
     last_used: Mapped[datetime] = mapped_column(DateTime)
+    # the trusted device it belongs to (revoking the device ends its sessions)
+    device_id: Mapped[int | None] = mapped_column(index=True)
+
+
+class TrustedDevice(Base):
+    """A browser approved once (device approval); it needs only the PIN from then on. Only the
+    SHA-256 of its long-lived device cookie is stored."""
+
+    __tablename__ = "trusted_devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(100))  # "Chrome · Mac", from the user agent
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime)
+
+
+class NodeToken(Base):
+    """An approved node (one per name). Only the SHA-256 of its bearer token is stored."""
+
+    __tablename__ = "node_tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    last_seen: Mapped[datetime] = mapped_column(DateTime)
+
+
+class DeviceRequest(Base):
+    """A new browser that entered the right PIN, or a node with a new token, waiting for
+    approval (short-lived)."""
+
+    __tablename__ = "device_requests"
+    # ids are never reused: a stale Approve button must not hit a newer request
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10), default="device")  # device | node
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # device cookie or token
+    name: Mapped[str] = mapped_column(String(100))  # device name, or the node name
+    origin: Mapped[str] = mapped_column(String(200))  # tailscale login and IP
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # approved | denied
+    created_at: Mapped[datetime] = mapped_column(DateTime)

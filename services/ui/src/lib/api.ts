@@ -1,3 +1,4 @@
+import type { AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
 import type { AppLink, Command, Host, Msg, PushSettings } from './types';
@@ -15,7 +16,17 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 const h = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
 
+export type TrustedDevice = { id: number; name: string; created_at: string; last_seen: string; current: boolean };
+export type NodeAccess = { name: string; id: number | null; enrolled_at: string | null; last_seen: string | null };
+
 export const api = {
+  // device approval (PIN lock); revoking a device ends its sessions
+  requests: () => req<AccessRequest[]>('GET', '/api/auth/requests'),
+  answerRequest: (id: number, verdict: 'approve' | 'deny') => req<AccessRequest>('POST', `/api/auth/requests/${id}/${verdict}`),
+  devices: () => req<TrustedDevice[]>('GET', '/api/auth/devices'),
+  revokeDevice: (id: number) => req<{ signed_out: number }>('DELETE', `/api/auth/devices/${id}`),
+  nodes: () => req<{ required: boolean; nodes: NodeAccess[] }>('GET', '/api/auth/nodes'),
+  revokeNode: (id: number) => req('DELETE', `/api/auth/nodes/${id}`),
   me: () => req<{ login: string | null; name: string | null }>('GET', '/api/me'),
   hosts: () => req<Host[]>('GET', '/api/hosts'),
   messages: (host: string, before?: number) =>

@@ -27,7 +27,7 @@
   }
 
   async function signOut() {
-    if (!confirm('Sign out every device, this one too? Each one needs the PIN again.')) return;
+    if (!confirm('Sign out every device, this one too? Each one needs the PIN again (they stay trusted).')) return;
     try {
       await signOutAll();
     } catch (e) {

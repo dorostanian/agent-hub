@@ -135,6 +135,7 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `ASSISTANT_DIR` | `assistant/` in this repo | Rules, `assistant.env` (`ASSISTANT_CWD`, `COMPACT_AT`) for the settings snapshot |
 | `MEMORY_DIR` | `CLAUDE_PROJECT_DIR/memory` if set, else the agent CLI's memory directory for `ASSISTANT_CWD` | Facts for the Knowledge tab and `hub-knowledge` (one `.md` per fact plus `MEMORY.md`) |
 | `KNOWLEDGE_STATE_DIR` | `services/node/data/knowledge` | Knowledge changes from the app waiting for the user's yes |
+| `NODE_TOKEN_FILE` | `services/node/data/hub-token` | This node's hub token, created on first start (mode 0600); approve it once in the app |
 | `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
 
 ### Voice
@@ -179,12 +180,29 @@ Open host settings, "Enable on this device", then pick event types (messages, qu
 
 The web app and every browser API (REST, SSE, uploads, push settings, media) need an unlocked device; without one the hub answers 401 and the app shows the lock screen. The first open asks to set a 4-digit PIN (enter and repeat). After that each device asks again after 24 h without use: the timer restarts with every use, background traffic (event stream, presence, read markers) does not count. Settings, Agent-hub, PIN lock: change the PIN (needs the current one, signs out the other devices), Lock now (this device), Sign out all devices.
 
-- The PIN is stored as a salted scrypt hash. The device cookie (HttpOnly, SameSite=Strict, Secure over https) holds a random token; the hub keeps only its SHA-256 (`sessions` table).
-- After 5 wrong PINs, attempts are blocked hub-wide for 1 min, then 5, 15 and 60 min for each further miss; a correct PIN resets the count. Attempts are logged without the PIN.
-- Nodes and scripts need no PIN: nodes call `/api/nodes/<name>/...` and download voice notes and photos from `/media/...`, and the `hub-*` scripts only talk to their local node. A browser (it always sends `Sec-Fetch-Mode`) needs a session for those paths too.
-- Forgot the PIN: on the hub machine run `task pin:reset` (Docker: `docker compose exec hub uv run --no-dev python -m app.pin_reset`). It clears the PIN, the lockout and every session straight in the database; the next open asks for a new PIN.
+- The PIN is stored as a salted scrypt hash. The session cookie (HttpOnly, SameSite=Strict, Secure over https) holds a random token; the hub keeps only its SHA-256 (`sessions` table).
+- After 5 wrong PINs, attempts are blocked hub-wide for 1 min, then 5 min, 15 min, 1 h, 4 h and 24 h for each further miss; a correct PIN resets the count. Wrong PINs from new devices count too. Attempts are logged without the PIN.
+- Forgot the PIN: on the hub machine run `task pin:reset` (Docker: `docker compose exec hub uv run --no-dev python -m app.pin_reset`). It clears the PIN, the lockout, every session and open approval requests straight in the database (trusted devices stay trusted); the next open asks for a new PIN.
 
-API: `GET /api/auth/status`, `POST /api/auth/setup`, `/unlock`, `/lock`, `/change`, `/signout-all`.
+#### New device approval
+
+A device needs one approval, the first time. After that the PIN alone unlocks it, as above.
+
+- Each browser gets a device cookie (HttpOnly, SameSite=Strict, Secure over https, 1 year); the hub keeps only its SHA-256 (`trusted_devices`). The device that sets the PIN is trusted. Devices signed in when this shipped became trusted automatically (shown as "Earlier device" until their next request names them).
+- On a new device the right PIN opens a request instead of a session: the device shows "Waiting for approval" and asks `/api/auth/status` every 2 s. It gets no data until approved. Every signed-in device shows a card (device name from the user agent, IP, time) with Approve and Deny, live over the event stream, and devices with notifications on get a push.
+- Approve: the waiting device signs in within 2 s. Deny: it shows "Access denied" and cannot ask again until the request expires. Requests expire after 10 min; at most 3 wait at once.
+- No trusted device at hand: on the hub machine run `task device:approve` (lists the waiting requests and approves the only one after a y/N) or `task device:approve -- <id>`. Docker: `docker compose exec hub uv run --no-dev python -m app.device_approve <id>`.
+- Settings, Agent-hub, Devices: the trusted devices with when they were added and last seen. Remove one to sign it out and untrust it (it needs the PIN and a new approval). Sign out all devices keeps them trusted.
+
+#### Node tokens
+
+Nodes do not use the PIN; each one has its own token instead.
+
+- On first start the node creates a random token in `services/node/data/hub-token` (mode 0600) and sends it as `Authorization: Bearer` on every hub call. It asks `POST /api/nodes/<name>/enroll` for approval: the request shows in the app like a new device ("New assistant node", 24 h to answer, at most 3 waiting) and in `task device:approve`. The hub keeps only the token's SHA-256, tied to that node name (`node_tokens`).
+- A token only works for its own `/api/nodes/<name>/...` routes (another name gets 403) and for `/media/...`. A browser always needs a session there (it sends `Sec-Fetch-Mode`). The `hub-*` scripts only talk to their local node.
+- Grace mode (default): nodes without an approved token still get in, so existing nodes keep working until they have enrolled. Settings, Agent-hub, Assistant nodes lists every node with its token state. Once all have one, set `HUB_REQUIRE_NODE_TOKEN=1` in `services/hub/.env` and restart the hub: then `/api/nodes/*` and `/media/*` need an approved token or a session. Revoking a node's token there makes it ask again; a new approved token for the same name replaces the old one.
+
+API: `GET /api/auth/status`, `POST /api/auth/setup`, `/unlock`, `/lock`, `/change`, `/signout-all`; `GET /api/auth/requests`, `POST /api/auth/requests/<id>/approve`, `/deny`; `GET /api/auth/devices`, `DELETE /api/auth/devices/<id>`; `GET /api/auth/nodes`, `DELETE /api/auth/nodes/<id>`; `POST /api/nodes/<name>/enroll`.
 
 ### Keyboard shortcuts
 

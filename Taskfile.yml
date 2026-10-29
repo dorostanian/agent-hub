@@ -32,6 +32,11 @@ tasks:
     prompt: Clear the PIN and sign out every device?
     cmd: uv run python -m app.pin_reset
 
+  device:approve:
+    desc: List devices waiting for approval and approve one (database only, run on the hub machine)
+    dir: services/hub
+    cmd: uv run python -m app.device_approve {{.CLI_ARGS}}
+
   node:
     desc: Run the node daemon on this laptop (reads services/node/.env)
     dir: services/node

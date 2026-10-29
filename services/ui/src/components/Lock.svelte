@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { LockKeyhole, ShieldCheck, WifiOff } from '@lucide/svelte';
+  import { Hourglass, LockKeyhole, ShieldCheck, ShieldX, Smartphone, WifiOff } from '@lucide/svelte';
   import { onMount } from 'svelte';
-  import { auth, checkAuth, setupPin, unlock } from '../lib/auth.svelte';
+  import { auth, checkAuth, leaveApproval, setupPin, unlock } from '../lib/auth.svelte';
   import { store } from '../lib/store.svelte';
+  import { uaShort } from '../lib/ua';
+  import { ts } from '../lib/util';
   import Logo from './Logo.svelte';
 
   // Lock screen and first-open setup. One hidden input over the four boxes: tapping them opens
@@ -33,6 +35,26 @@
     const t = setInterval(() => auth.state === 'offline' && checkAuth(), 3000);
     return () => clearInterval(t);
   });
+
+  // new device: ask the hub every 2 s whether a trusted device approved it (status only)
+  const waiting = $derived(auth.state === 'approval' && auth.approval?.state === 'pending');
+  $effect(() => {
+    if (!waiting) return;
+    const t = setInterval(checkAuth, 2000);
+    return () => clearInterval(t);
+  });
+  const left = $derived(Math.max(0, Math.round((ts(auth.approval?.expires_at ?? null) - store.now) / 1000)));
+  const leftClock = $derived(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
+  const approvalTitle = $derived(
+    auth.approval?.state === 'denied' ? 'Access denied' : auth.approval?.state === 'expired' ? 'Request expired' : 'Waiting for approval',
+  );
+
+  function back() {
+    leaveApproval();
+    pin = '';
+    error = '';
+    setTimeout(() => input?.focus());
+  }
 
   // a block that just ended: ready for the next try
   $effect(() => {
@@ -78,6 +100,52 @@
     <div class="flex max-w-xs flex-col items-center gap-2 text-center">
       <WifiOff size={20} class="text-mute" />
       <p class="text-[12.5px] text-mute">Cannot reach the hub. Trying again…</p>
+    </div>
+  {:else if auth.state === 'approval' && auth.approval}
+    {@const state = auth.approval.state}
+    <div class="flex w-full max-w-[300px] flex-col items-center text-center">
+      <div class="relative mb-4">
+        <Logo class="size-12" />
+        <span
+          class="absolute -right-1.5 -bottom-1.5 flex size-6 items-center justify-center rounded-full border border-line bg-raised shadow-sm
+            {state === 'pending' ? 'text-busy' : 'text-danger'}"
+        >
+          {#if state === 'pending'}<Hourglass size={12} />{:else}<ShieldX size={13} />{/if}
+        </span>
+      </div>
+      <h1 class="text-[15px] font-semibold">{approvalTitle}</h1>
+      <p class="mt-1 text-[12px] leading-relaxed text-mute">
+        {#if state === 'pending'}
+          The PIN is right, but this device is new. Tap <span class="font-medium text-ink">Approve</span> on a device that is already signed in.
+        {:else if state === 'denied'}
+          A signed-in device denied this one. You can ask again in a few minutes.
+        {:else}
+          Nobody approved this device in time. Enter the PIN to ask again.
+        {/if}
+      </p>
+
+      <div class="mt-5 flex w-full items-center gap-2.5 rounded-xl border border-line bg-raised px-3 py-2.5 text-left">
+        <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent"><Smartphone size={15} /></span>
+        <div class="min-w-0 flex-1">
+          <div class="truncate text-[12.5px] font-medium">{uaShort(navigator.userAgent)}</div>
+          <div class="text-[11px] text-mute">Request <span class="font-mono">#{auth.approval.id}</span></div>
+        </div>
+        {#if state === 'pending'}
+          <div class="flex flex-col items-end gap-0.5">
+            <span class="flex items-center gap-1 text-[10.5px] text-busy"><span class="size-1.5 animate-pulse rounded-full bg-busy"></span>waiting</span>
+            {#if left}<span class="font-mono text-[10.5px] text-mute tabular-nums">{leftClock}</span>{/if}
+          </div>
+        {/if}
+      </div>
+
+      {#if state === 'pending'}
+        <p class="mt-4 text-[10.5px] leading-relaxed text-mute/80">
+          No other device at hand? Run <code class="font-mono">task device:approve</code> on the hub machine.
+        </p>
+        <button class="mt-2 text-[11.5px] text-mute hover:text-ink" onclick={back}>Back</button>
+      {:else}
+        <button class="mt-4 rounded-lg border border-line bg-raised px-3 py-1.5 text-[12px] hover:bg-line/40" onclick={back}>Enter PIN</button>
+      {/if}
     </div>
   {:else}
     <div class="flex w-full max-w-[280px] flex-col items-center text-center">
