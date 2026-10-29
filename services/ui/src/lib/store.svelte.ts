@@ -1,5 +1,6 @@
 import { api } from './api';
 import { deviceId } from './push';
+import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { plain } from './util';
 import type { Command, Host, Msg } from './types';
 
@@ -68,7 +69,9 @@ let maxSeen = 0;
 function announce(m: Msg) {
   const fresh = m.id > maxSeen && Date.now() - new Date(m.created_at).getTime() < 30_000;
   maxSeen = Math.max(maxSeen, m.id);
-  const here = m.host === store.current && document.visibilityState === 'visible';
+  const visible = document.visibilityState === 'visible';
+  if (shouldPlay({ direction: m.direction, live: true, fresh, visible, enabled: soundOn(m.host) })) playBlip();
+  const here = m.host === store.current && visible;
   if (fresh && m.direction === 'out' && !here) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
 }
 
@@ -163,6 +166,7 @@ function connect() {
 
 export async function init() {
   api.me().then((me) => (store.me = me)).catch(() => {});
+  unlockAudio();
   const link = new URLSearchParams(location.search).get('host');
   if (link) store.current = link;
   document.addEventListener('visibilitychange', () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowDown, ArrowUp, Pin, Plus, ShieldAlert, Trash2, X } from '@lucide/svelte';
   import { api } from '../lib/api';
+  import { playBlip, setSoundOn, soundOn } from '../lib/sound';
   import { currentHost, store, toast } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
   import Icon, { ICON_NAMES } from './Icon.svelte';
@@ -38,6 +39,16 @@
     }
     saving = false;
   }
+  let sound = $state(true);
+  $effect(() => {
+    if (host) sound = soundOn(host.name);
+  });
+  function toggleSound(on: boolean) {
+    if (!host) return;
+    setSoundOn(host.name, on);
+    sound = on;
+    if (on) playBlip();
+  }
   async function voiceReplies(on: boolean) {
     if (host) await api.putPrefs(host.name, { voice_replies: on }).catch((e) => toast(String(e)));
   }
@@ -58,6 +69,14 @@
           <span class="block text-[11px] text-mute">The node speaks every message from this assistant (TTS_CMD).</span>
         </span>
         <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={!!host.prefs.voice_replies} onchange={(e) => voiceReplies(e.currentTarget.checked)} />
+      </label>
+
+      <label class="flex items-center gap-3">
+        <span class="flex-1">
+          <span class="block text-[12.5px] font-medium">Sound on new message</span>
+          <span class="block text-[11px] text-mute">A soft blip when this assistant replies, on this device.</span>
+        </span>
+        <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={sound} onchange={(e) => toggleSound(e.currentTarget.checked)} />
       </label>
 
       <NotifySettings host={host.name} />
