@@ -85,6 +85,17 @@ def test_scan_detects_active_and_finished(tmp_path):
     assert [t["kind"] for t in a1["tail"]] == ["text", "tool", "result"]
 
 
+def test_scan_treats_quiet_unfinished_agents_as_finished(tmp_path):
+    proj = make_project(tmp_path)
+    sub = proj / "11111111-2222" / "subagents"
+    old = time.time() - 2 * agents.STALE_SECONDS
+    os.utime(sub / "agent-a3.meta.json", (old, old))
+    res = agents.scan(proj, index=agents.SessionIndex())
+    assert [a["id"] for a in res["active"]] == ["a1"]
+    assert "a3" in [a["id"] for a in res["finished"]]
+    assert [a["id"] for a in agents.scan(proj, stale_after=1e12)["active"]] == ["a1", "a3"]
+
+
 def test_read_tail_skips_partial_first_line(tmp_path):
     f = tmp_path / "big.jsonl"
     f.write_text(jl(*({"n": i, "pad": "x" * 100} for i in range(2000))))

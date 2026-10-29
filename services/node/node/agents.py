@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from pathlib import Path
 
 TAIL_BYTES = 64 * 1024
@@ -10,6 +11,9 @@ SCHEDULED_PROMPT = re.compile(r"^(?:\[web\] )?(?:\[#w\d+\] )?\[scheduled\]")
 AGENT_CALL = re.compile(rb'"name":\s*"Agent"')
 USER_LINE = re.compile(rb'"type":\s*"user"')
 DEFAULT_SCHEDULED_PATTERN = r"(?i)mail-?watch|check-?in|morning brief|/update"
+# A subagent whose files have not changed for this long counts as finished. Older agent CLI
+# versions never wrote `finished`, so their agents would otherwise stay active forever.
+STALE_SECONDS = 3600
 
 
 class SessionIndex:
@@ -134,9 +138,11 @@ def activity(entries: list[dict]) -> list[dict]:
 def agent_info(meta_path: Path) -> dict | None:
     jsonl = meta_path.with_name(meta_path.name.replace(".meta.json", ".jsonl"))
     try:
-        stamp = (meta_path.stat().st_mtime, jsonl.stat().st_size if jsonl.exists() else 0)
+        meta_mtime = meta_path.stat().st_mtime
+        jsonl_stat = jsonl.stat() if jsonl.exists() else None
     except OSError:
         return None
+    stamp = (meta_mtime, jsonl_stat.st_size if jsonl_stat else 0)
     cached = _cache.get(meta_path)
     if cached and cached[0] == stamp:
         return cached[1]
@@ -155,6 +161,7 @@ def agent_info(meta_path: Path) -> dict | None:
         "depth": meta.get("spawnDepth"),
         "shape": meta.get("requestShape"),
         "finished": bool(meta.get("finished")),
+        "touched": max(meta_mtime, jsonl_stat.st_mtime if jsonl_stat else 0),
         "started_at": first_timestamp(jsonl) if jsonl.exists() else None,
         "last_at": next((e["timestamp"] for e in reversed(tail) if e.get("timestamp")), None),
         "last_activity": last["text"][:200] if last else "",
@@ -170,6 +177,7 @@ def scan(
     scheduled_limit: int = 16,
     pattern: re.Pattern | None = None,
     index: SessionIndex | None = None,
+    stale_after: float = STALE_SECONDS,
 ) -> dict:
     session = newest_session(project_dir)
     if not session:
@@ -178,11 +186,19 @@ def scan(
     index.update(session)
     sub = project_dir / session.stem / "subagents"
     infos = []
+    now = time.time()
     for p in sub.glob("agent-*.meta.json"):
         if info := agent_info(p):
             prompt = index.spawned.get(info["tool_use_id"] or "", "")
             scheduled = is_scheduled(prompt, info["description"], pattern)
-            infos.append({**info, "kind": "scheduled" if scheduled else "work"})
+            stale = not info["finished"] and now - info["touched"] > stale_after
+            infos.append(
+                {
+                    **info,
+                    "kind": "scheduled" if scheduled else "work",
+                    "finished": info["finished"] or stale,
+                }
+            )
     active = sorted((i for i in infos if not i["finished"]), key=lambda i: i["started_at"] or "9")
     done = sorted((i for i in infos if i["finished"]), key=lambda i: i["last_at"] or "")
     done = done[::-1]
