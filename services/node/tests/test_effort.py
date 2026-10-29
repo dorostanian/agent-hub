@@ -25,6 +25,7 @@ def sent(monkeypatch):
     out: list[tuple[str, str]] = []
     monkeypatch.setattr(tmux, "send_text", lambda target, text: out.append((target, text)))
     monkeypatch.setattr(tmux, "send_key", lambda target, key: out.append((target, f"<{key}>")))
+    monkeypatch.setattr(tmux, "capture", lambda target: "out\n────\n❯ \n────")
     monkeypatch.setattr(tmux, "tmux", lambda *a: pytest.fail(f"real tmux call {a}"))
     return out
 
@@ -50,6 +51,16 @@ def test_effort_sets_main_and_tells_assistant(tmp_path, sent):
     asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh"}))
     assert sent == [
         ("effort-test:", "/effort low"),
+        ("effort-test:", "[web] [effort] main low"),
+        ("effort-test:", "[web] [effort] agents xhigh"),
+    ]
+
+
+def test_effort_skips_slash_command_for_opencode(tmp_path, sent, monkeypatch):
+    monkeypatch.setattr(tmux, "capture", lambda target: "  ┃\n  ┃  Build\n  ╹▀▀▀▀▀▀▀▀\n")
+    node = make_node(tmp_path)
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh"}))
+    assert sent == [
         ("effort-test:", "[web] [effort] main low"),
         ("effort-test:", "[web] [effort] agents xhigh"),
     ]
@@ -85,6 +96,7 @@ def test_effort_keeps_saved_default(tmp_path, monkeypatch):
             threading.Thread(target=write).start()
 
     monkeypatch.setattr(tmux, "send_text", fake_cli)
+    monkeypatch.setattr(tmux, "capture", lambda target: "")
     node = make_node(tmp_path, settings=path)
     asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh"}))
     assert json.loads(path.read_text()) == SETTINGS

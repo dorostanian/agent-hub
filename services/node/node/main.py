@@ -132,7 +132,7 @@ class Node:
             paths = await self.save_photos(p["id"], p.get("images") or [])
             await self.inject(format_photo(p, paths))
         elif cmd == "interrupt":
-            await asyncio.to_thread(tmux.send_key, target, "Escape")
+            await asyncio.to_thread(tmux.interrupt, target)
         elif cmd == "raw":
             await asyncio.to_thread(tmux.send_text, target, one_line(p["text"]))
         elif cmd == "set_commands":
@@ -151,13 +151,17 @@ class Node:
         """Main level: `/effort <level>` in the session. Both levels also go to the assistant
         as `[web] [effort] main|agents <level>`; it spawns subagents at the agents level."""
         if main in effort.LEVELS and not self.cfg.inbox_log:
-            path = self.cfg.claude_settings
-            before = None
-            if path and path.exists():
-                before = effort.saved_levels(effort.read_settings(path))
-            await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"/effort {main}")
-            if before is not None:
-                await asyncio.to_thread(effort.keep_default, path, before)
+            pane = await asyncio.to_thread(tmux.capture, self.cfg.tmux_target)
+            if tmux.is_opencode(pane):
+                log.info("opencode has no /effort, main effort %s not applied", main)
+            else:
+                path = self.cfg.claude_settings
+                before = None
+                if path and path.exists():
+                    before = effort.saved_levels(effort.read_settings(path))
+                await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"/effort {main}")
+                if before is not None:
+                    await asyncio.to_thread(effort.keep_default, path, before)
         for scope, level in (("main", main), ("agents", agents_level)):
             if level in effort.LEVELS:
                 await self.inject(f"[effort] {scope} {level}")

@@ -14,6 +14,12 @@ TOOL_SUMMARY = re.compile(
 ACTIVITY_MAX = 140
 # footer of the agent CLI while background work runs, e.g. "⏵⏵ bypass permissions on · 1 shell"
 BACKGROUND = re.compile(r"·\s*(\d+)\s+(?:shells?|background tasks?)\b")
+# opencode: input box of ┃ lines above a ╹▀▀▀ border, status line below it
+OC_BORDER = "╹▀▀▀"
+OC_BUSY = re.compile(r"esc (?:again to )?interrupt")
+OC_TOOL = re.compile(r"^\s+[→←✱%◇◈⚙] (.+)$")
+OC_BASH = re.compile(r"^\s*┃  (\$ .+)$")
+OC_BASH_RUNNING = re.compile(r"^\s*┃  [\u2800-\u28ff] (.+)$")
 
 
 def tmux(*args: str) -> str:
@@ -24,7 +30,32 @@ def capture(target: str) -> str:
     return tmux("capture-pane", "-p", "-t", target)
 
 
+def is_opencode(pane: str) -> bool:
+    """The last prompt box marker is opencode's border, not Claude's ❯."""
+    marks = [m for line in pane.splitlines() if (m := line.lstrip()).startswith(("❯", OC_BORDER))]
+    return bool(marks) and marks[-1].startswith(OC_BORDER)
+
+
+def _oc_box(lines: list[str]) -> tuple[int, int]:
+    """(first line, border line) of the opencode input box; the line above the border is
+    the agent/model line. Above the box: a QUEUED message, the slash popup or the chat."""
+    end = max(i for i, line in enumerate(lines) if line.lstrip().startswith(OC_BORDER))
+    start = end
+    while start > 0:
+        line = lines[start - 1].strip()
+        if not line.startswith("┃") or (line.endswith(("QUEUED", "┃")) and len(line) > 1):
+            break
+        start -= 1
+    return start, end
+
+
 def master_state(pane: str) -> str:
+    if is_opencode(pane):
+        lines = pane.rstrip().splitlines()
+        if not OC_BUSY.search("\n".join(lines[_oc_box(lines)[1] :])):
+            return "idle"
+        footers = [line.strip() for line in lines if line.strip().startswith("▣")]
+        return "compacting" if footers and "Compaction ·" in footers[-1] else "busy"
     bottom = "\n".join(pane.rstrip().splitlines()[-30:])
     if "Compacting" in bottom:
         return "compacting"
@@ -44,6 +75,8 @@ def background_tasks(pane: str) -> int:
 def _chat_lines(pane: str) -> list[str]:
     """Pane lines above the prompt box (drops the input and footer)."""
     lines = pane.rstrip().splitlines()
+    if is_opencode(pane):
+        return lines[: _oc_box(lines)[0]]
     idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
     if idx:
         lines = lines[: idx[-1]]
@@ -55,11 +88,17 @@ def _chat_lines(pane: str) -> list[str]:
 def pane_activity(pane: str) -> str:
     """Short 'what is happening now' text: spinner verb plus the latest tool call."""
     lines = _chat_lines(pane)
+    oc = is_opencode(pane)
     spinner, tool = "", ""
     for line in lines[-30:]:
-        if m := SPINNER_TEXT.match(line):
+        if m := (OC_BASH_RUNNING if oc else SPINNER_TEXT).match(line):
             spinner = m.group(1).strip()
     for line in reversed(lines):
+        if oc:
+            if m := OC_TOOL.match(line) or OC_BASH.match(line):
+                tool = m.group(1).strip()
+                break
+            continue
         if m := TOOL_CALL.match(line):
             args = " ".join(m.group(2).split())
             tool = f"{m.group(1).strip()}({args})" if args else m.group(1).strip()
@@ -74,6 +113,9 @@ def pane_activity(pane: str) -> str:
 def input_line(pane: str) -> str:
     """Text in the prompt box: from the last line starting with ❯ to the box border."""
     lines = pane.splitlines()
+    if is_opencode(pane):
+        start, end = _oc_box(lines)
+        return " ".join(t for line in lines[start : end - 1] if (t := line.strip(" ┃")))
     idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
     if not idx:
         return ""
@@ -100,3 +142,11 @@ def send_text(target: str, text: str, retries: int = 3) -> None:
 
 def send_key(target: str, key: str) -> None:
     tmux("send-keys", "-t", target, key)
+
+
+def interrupt(target: str) -> None:
+    """Escape; opencode only interrupts on a second one ("esc again to interrupt")."""
+    send_key(target, "Escape")
+    time.sleep(0.3)
+    if "esc again to interrupt" in "\n".join(capture(target).rstrip().splitlines()[-3:]):
+        send_key(target, "Escape")

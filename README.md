@@ -193,6 +193,18 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - When both Telegram and the web app are in use, send updates to both (notify.sh and hub-notify).
 ```
 
+## Optional: opencode instead of Claude Code
+
+Claude Code is the default. The node also drives [opencode](https://opencode.ai) in the same tmux session: it detects the TUI from the pane (opencode's `┃` input box above a `╹▀▀▀` border vs Claude's `❯`), so there is nothing to configure on the node. Interrupt sends Escape twice for opencode ("esc again to interrupt"), `/compact` works as is, and the main effort change skips `/effort` (opencode has no such command; set the variant in opencode instead). Subagent chips read Claude transcripts, so they stay empty with opencode.
+
+For the launcher:
+
+- `OPENCODE_PERMISSION='{"*":"allow","external_directory":"allow","doom_loop":"allow","question":"deny","read":{"*":"allow","*.env":"deny"}}'`: no permission prompts (nobody answers them, also outside the workspace and after repeated tool failures), no question dialogs, and no reading `.env` files.
+- `OPENCODE_DISABLE_AUTOUPDATE=1`: the update dialog blocks the TUI.
+- `opencode --prompt "..."` only fills the input box; send Enter after about 8 s.
+- The reasoning variant per model is stored in `~/.local/state/opencode/model.json` (`variant` map).
+- Instructions come from `AGENTS.md` (or `CLAUDE.md`) plus the `instructions` key in the opencode config.
+
 ## Development
 
 ```sh

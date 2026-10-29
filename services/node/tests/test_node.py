@@ -10,11 +10,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from node import agents, commands
+from node import agents, commands, tmux
 from node.config import Config
 from node.formatting import format_inbound, format_photo, one_line, speakable
 from node.main import Node
-from node.tmux import input_line, master_state, pane_activity
+from node.tmux import input_line, is_opencode, master_state, pane_activity
 
 
 def jl(*rows) -> str:
@@ -183,6 +183,161 @@ def test_pane_activity():
     assert pane_activity("out\n────\n❯ \n────") == ""
     long = pane_activity("⏺ Bash(" + "x" * 300 + ")\n❯ ")
     assert len(long) == 140 and long.endswith("…")
+
+
+OC_BOX = """\
+  ┃
+  ┃
+  ┃
+  ┃  Build · Some Model Provider · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+"""
+OC_BUSY_FOOT = "   ⬝⬝⬝■⬝⬝⬝⬝  esc interrupt                       37.0K (4%) · $0.10\n"
+OC_IDLE_FOOT = "                                   37.3K (4%) · $0.12  ctrl+p commands\n"
+
+OC_IDLE = """\
+  ┃
+  ┃  [web] [#w0] run hub-notify and say done
+  ┃
+
+  ┃
+  ┃  # Sends test notification
+  ┃
+  ┃  $ hub-notify "test"
+  ┃
+
+     done
+
+     ▣  Build · Some Model · 5.5s
+
+
+""" + OC_BOX + OC_IDLE_FOOT
+
+OC_BUSY_TOOLS = """\
+  ┃
+  ┃  [web] [#w1] read, grep and glob please
+  ┃
+
+     → Read /home/me/notes.md [limit=5]
+
+     ✱ Grep "hub-status" in /home/me (4 matches)
+
+     ▣  Build · Some Model
+
+
+""" + OC_BOX + OC_BUSY_FOOT
+
+OC_BASH_BUSY = """\
+  ┃  [web] [#w2] run "sleep 30; echo slept"
+  ┃
+  ┃
+  ┃  ⠋ Waits thirty seconds then prints slept
+  ┃
+  ┃  $ sleep 30; echo slept
+  ┃
+     ▣  Build · Some Model
+""" + OC_BOX + OC_BUSY_FOOT
+
+OC_QUEUED = OC_BASH_BUSY.replace(
+    "     ▣  Build · Some Model\n",
+    "     ▣  Build · Some Model\n  ┃\n  ┃  [web] [#w3] sent while busy\n  ┃   QUEUED\n",
+)
+
+OC_ESC1 = "  ┃   QUEUED\n" + OC_BOX + "   ⬝⬝⬝⬝⬝⬝⬝⬝  esc again to interrupt    37.0K (4%) · $0.10\n"
+
+OC_INPUT = """\
+     nl-ok
+     ▣  Build · Some Model · 2.3s
+  ┃
+  ┃  [web] [#w7] unsent text sitting in the box
+  ┃  second line
+  ┃
+  ┃  Build · Some Model Provider · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+""" + OC_IDLE_FOOT
+
+OC_SLASH = """\
+     ▣  Build · Some Model · 2.3s
+  ┃ /compact     Compact session                                     ┃
+  ┃ /review      review changes [commit|branch|pr]                   ┃
+  ┃
+  ┃  /compact
+  ┃
+  ┃  Build · Some Model Provider · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+""" + OC_IDLE_FOOT
+
+OC_COMPACTING = """\
+     ▣  Build · Some Model · 4.5s
+
+  ─────────────────────── Compaction ───────────────────────
+
+     Goal
+
+     Test the agent-hub web interface.
+
+     ▣  Compaction · Some Model
+
+
+""" + OC_BOX + OC_BUSY_FOOT
+
+
+def test_opencode_detection():
+    assert all(map(is_opencode, (OC_IDLE, OC_BUSY_TOOLS, OC_ESC1, OC_INPUT, OC_COMPACTING)))
+    assert not any(map(is_opencode, (BUSY_PANE, SUMMARY_PANE, "out\n────\n❯ \n────", "")))
+    # Claude showing an opencode capture in its chat is still Claude
+    assert not is_opencode(OC_IDLE + "\n────\n❯ \n────")
+
+
+def test_opencode_master_state():
+    assert master_state(OC_IDLE) == "idle"
+    assert master_state(OC_INPUT) == "idle"
+    assert master_state(OC_BUSY_TOOLS) == "busy"
+    assert master_state(OC_BASH_BUSY) == "busy"
+    assert master_state(OC_QUEUED) == "busy"
+    assert master_state(OC_ESC1) == "busy"
+    assert master_state(OC_COMPACTING) == "compacting"
+    # chat text mentioning the status line does not count
+    assert master_state("     esc interrupt\n" + OC_IDLE) == "idle"
+
+
+def test_opencode_input_line():
+    assert input_line(OC_IDLE) == ""
+    assert input_line(OC_BUSY_TOOLS) == ""
+    assert input_line(OC_QUEUED) == ""
+    assert input_line(OC_ESC1) == ""
+    assert input_line(OC_INPUT) == "[web] [#w7] unsent text sitting in the box second line"
+    assert input_line(OC_SLASH) == "/compact"
+
+
+def test_opencode_pane_activity():
+    assert pane_activity(OC_BUSY_TOOLS) == 'Grep "hub-status" in /home/me (4 matches)'
+    assert pane_activity(OC_BASH_BUSY) == (
+        "Waits thirty seconds then prints slept · $ sleep 30; echo slept"
+    )
+    assert pane_activity(OC_QUEUED) == pane_activity(OC_BASH_BUSY)
+    assert pane_activity(OC_IDLE) == '$ hub-notify "test"'
+    assert pane_activity(OC_INPUT) == ""
+
+
+def test_interrupt_presses_escape_again_for_opencode(monkeypatch):
+    keys = []
+    monkeypatch.setattr("node.tmux.time.sleep", lambda s: None)
+    monkeypatch.setattr("node.tmux.send_key", lambda target, key: keys.append(key))
+    for pane, count in ((OC_ESC1, 2), (BUSY_PANE, 1), (OC_IDLE, 1)):
+        keys.clear()
+        monkeypatch.setattr("node.tmux.capture", lambda target, pane=pane: pane)
+        tmux.interrupt("t:")
+        assert keys == ["Escape"] * count
+
+
+def test_snapshot_opencode_without_transcripts(tmp_path, monkeypatch):
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    node.cfg.project_dir = tmp_path / "missing"
+    monkeypatch.setattr("node.tmux.capture", lambda target: OC_BASH_BUSY)
+    snap = node.snapshot()
+    assert snap["master_state"] == "busy" and snap["agents"]["active"] == []
+    assert snap["activity"]["now"].endswith("$ sleep 30; echo slept")
 
 
 def test_snapshot_reports_activity(tmp_path, monkeypatch):
