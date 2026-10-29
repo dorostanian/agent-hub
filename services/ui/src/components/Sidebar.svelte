@@ -46,7 +46,7 @@
       {@const active = workCount(h)}
       {@const procs = processCounts(h).total}
       {@const st = hostState(h)}
-      {@const line = sidebarLine(h, st)}
+      {@const line = sidebarLine(h, st, store.now)}
       {@const muted = store.muted.includes(h.name)}
       <div
         class="group flex w-full items-center rounded-lg transition-colors

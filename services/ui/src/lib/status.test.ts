@@ -167,3 +167,26 @@ test('sidebar line without a Working on item: live activity, else the subagent t
   const mondrio = '<b>🛠 Working on</b>\n• Waiting on CI for #9683\n<b>✅ Done today</b>\n• Merged';
   assert.equal(sidebarLine({ status_html: mondrio }, 'working').text, 'Waiting on CI for #9683');
 });
+
+test('sidebarLine: a stale pinned step gives way to the live activity while busy', async () => {
+  const { sidebarLine, PIN_FRESH_MS } = await import('./status.ts');
+  const html = '<b>🛠 Working on</b>\n• Sidebar status lag\n• CI';
+  const now = Date.parse('2026-10-29T14:30:00Z');
+  const fresh = new Date(now - 60_000).toISOString();
+  const stale = new Date(now - PIN_FRESH_MS - 1000).toISOString();
+  const activity = { now: 'Running… · Bash(npm test)' };
+  const agents = { active: [{ kind: 'work', description: 'Fix sidebar' }, { description: 'Research VAT' }] };
+  // fresh pin wins, also over the live activity
+  assert.deepEqual(sidebarLine({ status_html: html, status_at: fresh, activity }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
+  // stale pin: the live activity, or the working subagent's task
+  assert.deepEqual(sidebarLine({ status_html: html, status_at: stale, activity }, 'busy', now), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
+  assert.deepEqual(sidebarLine({ status_html: html, status_at: stale, agents }, 'working', now), { kind: 'step', text: 'Fix sidebar', more: 1 });
+  // stale pin and nothing live: the pin still beats the bare state label
+  assert.deepEqual(sidebarLine({ status_html: html, status_at: stale }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
+  // the line turns over by itself once the pin ages, without a new status
+  const h = { status_html: html, status_at: fresh, activity };
+  assert.equal(sidebarLine(h, 'busy', now).text, 'Sidebar status lag');
+  assert.equal(sidebarLine(h, 'busy', now + PIN_FRESH_MS).text, 'Running… · Bash(npm test)');
+  // waiting (idle, nothing running) keeps the pin whatever its age
+  assert.equal(sidebarLine({ status_html: html, status_at: stale }, 'waiting', now).text, 'Sidebar status lag');
+});

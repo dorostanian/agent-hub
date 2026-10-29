@@ -165,32 +165,41 @@ const clip = (s: string) => (s.length > SIDEBAR_MAX ? `${s.slice(0, SIDEBAR_MAX 
 
 export type SidebarLine = { kind: 'step' | 'waiting' | 'done' | 'state'; text: string; more: number };
 
+/** How long a pinned "Working on" item outranks the live activity while the host is busy. The
+ * assistant rewrites its status only now and then, so an older pin would freeze the line. */
+export const PIN_FRESH_MS = 5 * 60_000;
+
 /** The concrete line under an assistant's name in the sidebar: busy = the current step (first
- * "Working on" item; without one, what the master does now or the running subagent's task),
- * waiting on the user = the first open "Needs you" item, else (idle) the last "Done" item.
+ * "Working on" item while the pin is fresh; else what the master does now or the running
+ * subagent's task, falling back to the older pin), waiting on the user = the first open
+ * "Needs you" item, else (idle) the last "Done" item.
  * The state label only when there is nothing more specific. */
 export function sidebarLine(
   h: {
     status_html?: string | null;
+    status_at?: string | null;
     status_waiting?: WaitingItem[] | null;
     activity?: { now?: string; kind?: string };
     agents?: { active?: { kind?: string; description?: string }[] };
   },
   state: string,
+  now = Date.now(),
 ): SidebarLine {
   const fallback: SidebarLine = { kind: 'state', text: state, more: 0 };
   if (state === 'offline' || state === 'compacting' || state === 'unknown') return fallback;
   const open = (h.status_waiting ?? []).filter(isOpen);
   const working = workingOnTitle(h.status_html);
   const ask = open.length ? noEmoji(open[0].text) : '';
-  if ((state === 'busy' || state === 'working') && working)
-    return { kind: 'step', text: clip(working.title), more: working.more };
   if (state === 'busy' || state === 'working') {
-    // no "Working on" item: the live activity, else the task of the first working subagent
+    // NaN (no status_at) is never fresh; a pin slightly ahead of this clock still is
+    const fresh = now - Date.parse(h.status_at ?? '') < PIN_FRESH_MS;
+    if (working && fresh) return { kind: 'step', text: clip(working.title), more: working.more };
+    // no fresh "Working on" item: the live activity, else the task of the first working subagent
     const agents = (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled' && a.description);
-    const now = state === 'busy' ? noEmoji(h.activity?.now ?? '') : '';
-    const live = now || noEmoji(agents[0]?.description ?? '');
-    if (live) return { kind: 'step', text: clip(live), more: now ? 0 : agents.length - 1 };
+    const act = state === 'busy' ? noEmoji(h.activity?.now ?? '') : '';
+    const live = act || noEmoji(agents[0]?.description ?? '');
+    if (live) return { kind: 'step', text: clip(live), more: act ? 0 : agents.length - 1 };
+    if (working) return { kind: 'step', text: clip(working.title), more: working.more };
   }
   if (ask && state !== 'busy' && state !== 'working') return { kind: 'waiting', text: clip(ask), more: open.length - 1 };
   if (state === 'waiting' && working) return { kind: 'waiting', text: clip(working.title), more: working.more };
