@@ -15,7 +15,7 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 - Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
 - Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
 - Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
-- Web Push notifications per device and per host: event types, mute, quiet hours, app badge
+- Web Push notifications per device and per host: event types, mute, quiet hours, app badge; bell icon per assistant in the sidebar to silence it on this device
 - PWA: add to Home Screen on iOS and Android
 
 ## Architecture
@@ -145,7 +145,7 @@ Each node owns its list in `COMMANDS_FILE`:
 
 ### Notifications
 
-Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. On iPhone, add the app to the Home Screen first (iOS 16.4+).
+Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. The bell on each assistant in the sidebar (shows on hover on desktop, always on mobile) mutes that assistant on this browser only: no push, toast or sound there, while the unread count still updates. Mutes are stored on the hub per device id (`/api/push/mutes`), so muting on the phone leaves the Mac alone. On iPhone, add the app to the Home Screen first (iOS 16.4+).
 
 ### Keyboard shortcuts
 

@@ -54,6 +54,9 @@ export const api = {
     ),
   putPushSettings: (device_id: string, host: string, settings: PushSettings) =>
     req<PushSettings>('PUT', '/api/push/settings', { device_id, host, settings }),
+  mutes: (device_id: string) => req<string[]>('GET', `/api/push/mutes?device_id=${encodeURIComponent(device_id)}`),
+  putMute: (device_id: string, host: string, muted: boolean) =>
+    req<string[]>('PUT', '/api/push/mutes', { device_id, host, muted }),
   pushTest: (device_id: string) =>
     req<{ ok: boolean; status: number | null }>('POST', '/api/push/test', { device_id }),
   pushDevices: () =>

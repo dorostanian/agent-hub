@@ -203,3 +203,26 @@ def test_visible_app_suppresses_message_pushes_for_all_hosts(client, app, sent, 
     now = time.monotonic()
     monkeypatch.setattr(push.time, "monotonic", lambda: now + push.PRESENCE_TTL + 1)
     assert not pusher.suppressed("device-0001", "test-node", "message")
+
+
+def test_muted_host_skips_push_only_on_that_device(client, sent):
+    client.post(f"{N}/register", json={})
+    client.post("/api/nodes/other-node/register", json={})
+    subscribe(client, "device-phone", "https://push.example/phone")
+    subscribe(client, "device-mac", "https://push.example/mac")
+    mute = {"device_id": "device-phone", "host": "test-node", "muted": True}
+    assert client.put("/api/push/mutes", json=mute).json() == ["test-node"]
+    assert client.put("/api/push/mutes", json=mute).json() == ["test-node"]  # idempotent
+    assert client.get("/api/push/mutes", params={"device_id": "device-mac"}).json() == []
+    client.post(f"{N}/messages", json={"html": "build done"})
+    client.post(f"{N}/messages", json={"html": "Deploy?", "buttons": [["Yes"]]})
+    client.post("/api/nodes/other-node/messages", json={"html": "from other"})
+    assert wait_for(lambda: len(sent) == 4)
+    time.sleep(0.1)
+    by_device = sorted((e.rsplit("/", 1)[1], '"host": "test-node"' in d) for e, d in sent)
+    assert by_device == [("mac", False), ("mac", True), ("mac", True), ("phone", False)]
+    # unmute: the phone gets test-node again
+    sent.clear()
+    assert client.put("/api/push/mutes", json={**mute, "muted": False}).json() == []
+    client.post(f"{N}/messages", json={"html": "again"})
+    assert wait_for(lambda: len(sent) == 2)

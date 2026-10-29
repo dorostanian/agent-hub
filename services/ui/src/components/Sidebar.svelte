@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Moon, Sun, Keyboard, Command, RotateCw } from '@lucide/svelte';
-  import { select, store, toggleTheme } from '../lib/store.svelte';
+  import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw } from '@lucide/svelte';
+  import { select, store, toggleMute, toggleTheme } from '../lib/store.svelte';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
@@ -36,27 +36,39 @@
   <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
     {#each store.hosts as h, i (h.name)}
       {@const active = (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled').length}
-      <button
-        class="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors
+      {@const muted = store.muted.includes(h.name)}
+      <div
+        class="group flex w-full items-center rounded-lg transition-colors
           {h.name === store.current ? 'bg-accent-soft text-ink' : 'hover:bg-line/40'}"
-        onclick={() => select(h.name)}
       >
-        <span class="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-[11px] font-semibold text-accent uppercase ring-1 ring-line">
-          {h.name.slice(0, 2)}
-          <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(h.master_state, h.online)}"></span>
-        </span>
-        <span class="min-w-0 flex-1">
-          <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
-          <span class="block truncate text-[11px] text-mute">
-            {h.online ? h.master_state : 'offline'}{active ? ` · ${active} agent${active > 1 ? 's' : ''}` : ''}
+        <button class="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 pl-2.5 text-left" onclick={() => select(h.name)}>
+          <span class="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-[11px] font-semibold text-accent uppercase ring-1 ring-line">
+            {h.name.slice(0, 2)}
+            <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(h.master_state, h.online)}"></span>
           </span>
-        </span>
-        {#if h.unread && h.name !== store.current}
-          <span class="rounded-full bg-accent px-1.5 py-px text-[10px] font-semibold text-panel">{h.unread}</span>
-        {:else if i < 9}
-          <span class="hidden text-[10px] text-mute/70 group-hover:inline md:inline-block md:opacity-0 md:group-hover:opacity-100">⌘{i + 1}</span>
-        {/if}
-      </button>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
+            <span class="block truncate text-[11px] text-mute">
+              {h.online ? h.master_state : 'offline'}{active ? ` · ${active} agent${active > 1 ? 's' : ''}` : ''}
+            </span>
+          </span>
+          {#if h.unread && h.name !== store.current}
+            <span class="rounded-full px-1.5 py-px text-[10px] font-semibold text-panel {muted ? 'bg-mute/60' : 'bg-accent'}">{h.unread}</span>
+          {:else if i < 9}
+            <span class="hidden text-[10px] text-mute/70 group-hover:inline md:inline-block md:opacity-0 md:group-hover:opacity-100">⌘{i + 1}</span>
+          {/if}
+        </button>
+        <button
+          class="mr-1 shrink-0 rounded-md p-1.5 transition-opacity hover:bg-line/50 hover:text-ink
+            {muted ? 'text-mute/70' : 'text-mute/40 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'}"
+          title={muted ? `Unmute ${h.name} on this device` : `Mute ${h.name} on this device`}
+          aria-label={muted ? `Unmute ${h.name}` : `Mute ${h.name}`}
+          aria-pressed={muted}
+          onclick={() => toggleMute(h.name)}
+        >
+          {#if muted}<BellOff size={13} strokeWidth={1.75} />{:else}<Bell size={13} strokeWidth={1.75} />{/if}
+        </button>
+      </div>
     {:else}
       <p class="px-3 py-6 text-[12px] leading-relaxed text-mute">
         No assistants yet. Start a node on a laptop and it shows up here.

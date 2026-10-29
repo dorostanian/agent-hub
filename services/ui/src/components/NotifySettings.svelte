@@ -2,7 +2,7 @@
   import { Bell, BellOff, LoaderCircle, MonitorSmartphone, Send } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { deviceId, disablePush, enablePush, pushSupported } from '../lib/push';
-  import { toast } from '../lib/store.svelte';
+  import { store, toast, toggleMute } from '../lib/store.svelte';
   import type { PushEvent, PushSettings } from '../lib/types';
   import { uaShort } from '../lib/ua';
 
@@ -79,6 +79,12 @@
     <div class="text-[12.5px] font-medium">Notifications</div>
     <div class="text-[11px] text-mute">Per device. Nothing is pushed while this host is open and focused here.</div>
   </div>
+  {#if store.muted.includes(host)}
+    <p class="flex items-center gap-1.5 text-[11.5px] text-mute">
+      <BellOff size={13} class="shrink-0" /> Muted on this device: no push, toast or sound.
+      <button class="text-accent underline" onclick={() => toggleMute(host)}>unmute</button>
+    </p>
+  {/if}
   {#if !pushSupported()}
     <p class="rounded-lg bg-line/40 px-3 py-2 text-[11.5px] text-mute">
       Push is not available in this browser. On iPhone or iPad, add Agent Hub to the Home Screen first and open it from there.

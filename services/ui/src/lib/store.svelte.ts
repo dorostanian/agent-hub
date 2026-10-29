@@ -1,6 +1,6 @@
 import { api } from './api';
 import { deviceId } from './push';
-import { shouldToast } from './notify';
+import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { plain } from './util';
 import type { AppLink, Command, Host, Msg } from './types';
@@ -38,6 +38,7 @@ export const store = $state({
   agent: null as string | null,
   now: Date.now(),
   toast: '',
+  muted: [] as string[], // hosts silenced on this device: no push, toast or sound
   dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 });
 
@@ -72,8 +73,9 @@ function announce(m: Msg) {
   const fresh = m.id > maxSeen && Date.now() - new Date(m.created_at).getTime() < 30_000;
   maxSeen = Math.max(maxSeen, m.id);
   const visible = document.visibilityState === 'visible';
-  if (shouldPlay({ direction: m.direction, kind: m.kind, live: true, fresh, visible, enabled: soundOn(m.host) })) playBlip();
-  if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
+  const muted = store.muted.includes(m.host);
+  if (shouldPlay({ direction: m.direction, kind: m.kind, live: true, fresh, visible, enabled: soundOn(m.host) && !muted })) playBlip();
+  if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible, muted })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
 }
 
 function upsertMsg(m: Msg) {
@@ -120,6 +122,19 @@ export function select(name: string) {
   reportPresence();
 }
 
+/** Silence a host on this device (push, toast and sound); the unread count still updates. */
+export async function toggleMute(host: string) {
+  const muted = !store.muted.includes(host);
+  store.muted = withMute(store.muted, host, muted);
+  try {
+    store.muted = await api.putMute(deviceId, host, muted);
+    toast(muted ? `${host} muted on this device` : `${host} unmuted`);
+  } catch (e) {
+    store.muted = withMute(store.muted, host, !muted);
+    toast(String(e));
+  }
+}
+
 /** Tell the hub which host this device is looking at, so it skips pushes for it. */
 /** Tell the hub whether this device has the app visible (and which host is open),
  * so it skips OS pushes for messages that show in-app. */
@@ -151,6 +166,7 @@ function connect() {
   es.onopen = async () => {
     store.connected = true;
     api.links().then((l) => (store.links = l)).catch(() => {});
+    api.mutes(deviceId).then((m) => (store.muted = m)).catch(() => {});
     const hosts = await api.hosts();
     store.hosts = hosts;
     store.messages = {};
