@@ -59,11 +59,11 @@
     ><Reply size={14} /></span>
   {/if}
   <div
-    class="flex max-w-[88%] flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'} {dragging ? '' : 'transition-transform duration-200'}"
+    class="flex max-w-[88%] min-w-0 flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'} {dragging ? '' : 'transition-transform duration-200'}"
     style={dx ? `transform: translateX(${dx}px)` : undefined}
   >
     <div
-      class="rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
+      class="max-w-full min-w-0 rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
         {mine ? 'rounded-br-md bg-mine' : peer ? 'rounded-bl-md border border-dashed border-accent/40 bg-accent-soft/40' : 'rounded-bl-md border border-line bg-raised'}
         {m.failed ? 'ring-1 ring-danger/50' : ''}"
     >

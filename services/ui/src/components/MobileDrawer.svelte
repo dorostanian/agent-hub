@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { lockDirection, settleOpen, startsAtEdge, visibleWidth } from '../lib/drawer';
+  import { blocksScroll, lockDirection, settleOpen, startsAtEdge, visibleWidth } from '../lib/drawer';
   import { store } from '../lib/store.svelte';
   import Sidebar from './Sidebar.svelte';
 
@@ -36,6 +36,7 @@
         lock = lockDirection(dx, t.clientY - y0);
         if (lock !== 'h') return;
       }
+      if (blocksScroll(mode, lock) && e.cancelable) e.preventDefault(); // drawer moves, chat stays
       const dt = e.timeStamp - lastT;
       if (dt > 0) velocity = (t.clientX - lastX) / dt;
       lastX = t.clientX;
@@ -50,7 +51,7 @@
     };
     const opts = { passive: true };
     addEventListener('touchstart', start, opts);
-    addEventListener('touchmove', move, opts);
+    addEventListener('touchmove', move, { passive: false });
     addEventListener('touchend', end, opts);
     addEventListener('touchcancel', end, opts);
     return () => {

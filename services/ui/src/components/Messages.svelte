@@ -32,7 +32,7 @@
   }
 </script>
 
-<div bind:this={el} onscroll={onScroll} class="scroll-thin flex-1 overflow-y-auto">
+<div bind:this={el} onscroll={onScroll} class="scroll-thin flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none">
   <StatusCard />
   <div class="mx-auto w-full max-w-3xl space-y-2.5 px-3 py-4 md:px-6">
     {#if store.current && store.hasMore[store.current]}

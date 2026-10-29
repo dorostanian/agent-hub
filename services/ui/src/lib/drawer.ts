@@ -13,6 +13,11 @@ export function lockDirection(dx: number, dy: number): Lock {
   return Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
 }
 
+/** While the drawer follows a horizontal drag, the page must not scroll or pan with it. */
+export function blocksScroll(mode: 'open' | 'close' | null, lock: Lock): boolean {
+  return mode !== null && lock === 'h';
+}
+
 export function startsAtEdge(x: number, viewport: number, edge = EDGE): boolean {
   return viewport < 768 && x <= edge;
 }

@@ -58,6 +58,9 @@ html,
 body,
 #app {
   height: 100%;
+  /* the app never pans sideways: wide content scrolls inside its own block */
+  overflow-x: clip;
+  overscroll-behavior: none;
 }
 
 body {
@@ -141,7 +144,9 @@ body {
   border-radius: 8px;
   padding: 0.6em 0.75em;
   margin: 0.35em 0;
+  max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   white-space: pre;
 }
 .rich pre code {

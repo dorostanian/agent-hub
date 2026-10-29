@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lockDirection, settleOpen, startsAtEdge, visibleWidth } from './drawer.ts';
+import { blocksScroll, lockDirection, settleOpen, startsAtEdge, visibleWidth } from './drawer.ts';
 
 test('direction lock waits for movement and prefers vertical when unclear', () => {
   assert.equal(lockDirection(4, 3), null);
@@ -32,4 +32,12 @@ test('settle: distance threshold 35%, fast flings override', () => {
   assert.equal(settleOpen('close', 220, 300, -0.1), true); // dragged 27%: stays open
   assert.equal(settleOpen('close', 180, 300, -0.1), false); // dragged 40%: closes
   assert.equal(settleOpen('close', 280, 300, -0.8), false); // quick flick left
+});
+
+test('page scroll is blocked only while the drawer follows a horizontal drag', () => {
+  assert.equal(blocksScroll('open', 'h'), true);
+  assert.equal(blocksScroll('close', 'h'), true);
+  assert.equal(blocksScroll('open', 'v'), false); // vertical: let the chat scroll
+  assert.equal(blocksScroll('open', null), false); // not decided yet
+  assert.equal(blocksScroll(null, 'h'), false); // not a drawer gesture
 });
