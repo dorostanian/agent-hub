@@ -18,7 +18,9 @@ from .core import (
     get_effort,
     get_host,
     host_json,
+    iso,
     msg_json,
+    now,
     publish_host,
     publish_msg,
     queue_effort,
@@ -161,6 +163,9 @@ async def read(name: str, body: ReadIn, request: Request, s: Session = Depends(g
     return {"ok": True}
 
 
+RESTART_TTL = 120
+
+
 @router.post("/hosts/{name}/control")
 async def control(name: str, body: ControlIn, request: Request, s: Session = Depends(get_db)):
     h = get_host(s, name)
@@ -170,6 +175,8 @@ async def control(name: str, body: ControlIn, request: Request, s: Session = Dep
         raise HTTPException(400, "process_id required")
     payload = {
         "interrupt": lambda: {"cmd": "interrupt"},
+        # a node offline for longer must not restart the session when it comes back
+        "restart": lambda: {"cmd": "restart", "ttl": RESTART_TTL, "at": iso(now())},
         "compact": lambda: {"cmd": "raw", "text": "/compact"},
         "stop_agent": lambda: {"cmd": "raw", "text": f"[web] stop agent {body.agent_id}"},
         "tell_agent": lambda: {

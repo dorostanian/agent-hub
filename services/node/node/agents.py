@@ -205,6 +205,44 @@ def newest_session(project_dir: Path) -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
 
+def took(e: dict, needle: str) -> bool:
+    """The agent CLI took a typed message: a user prompt, or one it queued while busy (tool
+    results that merely mention the text do not count)."""
+    kind = e.get("type")
+    if kind == "user" and not e.get("isMeta"):
+        content = (e.get("message") or {}).get("content")
+        if isinstance(content, list):
+            content = " ".join(c.get("text", "") for c in content if c.get("type") == "text")
+        return isinstance(content, str) and needle in content
+    if kind == "queue-operation" and e.get("operation") == "enqueue":
+        return needle in _text(e.get("content"))
+    if kind == "attachment":
+        a = e.get("attachment") or {}
+        return a.get("type") == "queued_command" and needle in _text(a.get("prompt"))
+    return False
+
+
+def find_message(path: Path, offset: int, needle: str) -> tuple[bool, int]:
+    """Whether the transcript lines written after `offset` show the message starting with
+    `needle` as taken; and the offset after the last complete line read."""
+    try:
+        with path.open("rb") as f:
+            f.seek(offset)
+            chunk = f.read()
+    except OSError:
+        return False, offset
+    end = chunk.rfind(b"\n") + 1
+    raw = needle.encode()
+    for line in chunk[:end].split(b"\n"):
+        if raw in line:
+            try:
+                if took(json.loads(line), needle):
+                    return True, offset + end
+            except ValueError:
+                continue
+    return False, offset + end
+
+
 def first_timestamp(path: Path) -> str | None:
     try:
         with path.open("rb") as f:

@@ -134,3 +134,21 @@ test('message items: reply box only when asked for, gone once answered', () => {
   assert.equal(buttonState({ ...row, answer: 'Snooze' }, 'Snooze', null), 'chosen');
   assert.equal(buttonState({ ...row, reply: 'paid' }, 'Snooze', null), 'dim');
 });
+
+test('sidebar line: current step, what it waits on, last done, else the state', async () => {
+  const { sidebarLine } = await import('./status.ts');
+  const html = '<b>🛠 Working on</b>\n• Running hub tests for agent-hub#12\n• CI\n<b>✅ Done today</b>\n• Mail check\n• Deployed bunqer 🚀';
+  const ask = { text: '⏳ Approve ASR payment', buttons: ['Paid'], answer: null };
+  assert.deepEqual(sidebarLine({ status_html: html }, 'busy'), { kind: 'step', text: 'Running hub tests for agent-hub#12', more: 1 });
+  assert.deepEqual(sidebarLine({ status_html: html, status_waiting: [ask] }, 'waiting'), { kind: 'waiting', text: 'Approve ASR payment', more: 0 });
+  assert.equal(sidebarLine({ status_html: html }, 'waiting').text, 'Running hub tests for agent-hub#12');
+  const idle = '<b>Done today</b>\n• Mail check\n• Deployed bunqer 🚀';
+  assert.deepEqual(sidebarLine({ status_html: idle }, 'idle'), { kind: 'done', text: 'Deployed bunqer', more: 0 });
+  assert.equal(sidebarLine({ status_html: idle, status_waiting: [{ ...ask, answer: 'Paid' }] }, 'idle').kind, 'done');
+  assert.equal(sidebarLine({ status_html: '', status_waiting: [ask] }, 'idle').kind, 'waiting');
+  assert.deepEqual(sidebarLine({ status_html: '' }, 'idle'), { kind: 'state', text: 'idle', more: 0 });
+  assert.equal(sidebarLine({ status_html: html }, 'offline').kind, 'state');
+  const long = sidebarLine({ status_html: `<b>Working on</b>\n• ${'x'.repeat(90)}` }, 'busy').text;
+  assert.equal(long.length, 60);
+  assert.ok(long.endsWith('…'));
+});

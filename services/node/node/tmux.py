@@ -140,6 +140,36 @@ def send_text(target: str, text: str, retries: int = 3) -> None:
             break
 
 
+def queued_visible(pane: str, tag: str) -> bool:
+    """While compacting, the CLI logs a queued message with empty content; it shows above the
+    prompt box instead."""
+    return master_state(pane) == "compacting" and tag in "\n".join(_chat_lines(pane))
+
+
+def pane_process(target: str) -> tuple[int, str, str]:
+    """(pid, current dir, start command) of the pane; the start command is empty when the pane
+    was started with the default shell."""
+    fmt = "#{pane_pid}\t#{pane_current_path}\t#{pane_start_command}"
+    out = tmux("display", "-p", "-t", target, fmt).rstrip("\n")
+    pid, cwd, cmd = (out.split("\t", 2) + ["", ""])[:3]
+    return int(pid), cwd, cmd
+
+
+def children(pid: int) -> list[int]:
+    out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout
+    return [int(x) for x in out.split()]
+
+
+def process_args(pid: int) -> str:
+    ps = ["ps", "-o", "args=", "-p", str(pid)]
+    return subprocess.run(ps, capture_output=True, text=True).stdout.strip()
+
+
+def respawn(target: str, cwd: str, command: str) -> None:
+    """Kill the pane's process and run `command` in the same pane (the session's env stays)."""
+    tmux("respawn-pane", "-k", "-t", target, "-c", cwd, command)
+
+
 def send_key(target: str, key: str) -> None:
     tmux("send-keys", "-t", target, key)
 

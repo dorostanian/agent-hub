@@ -45,6 +45,9 @@ class Config:
     knowledge_dir: Path | None = None
     # this node's hub token (created on first start, 0600); None: send none (tests)
     token_file: Path | None = None
+    # the agent CLI's `<pid>.json` files naming each running process's session; None: newest
+    # transcript only (tests)
+    claude_sessions: Path | None = None
 
 
 def load() -> Config:
@@ -103,4 +106,5 @@ def load() -> Config:
         token_file=Path(
             os.path.expanduser(os.getenv("NODE_TOKEN_FILE", ROOT / "data" / "hub-token"))
         ),
+        claude_sessions=Path.home() / ".claude" / "sessions",
     )

@@ -61,6 +61,10 @@ class Message(Base):
     peer_ref: Mapped[int | None] = mapped_column()
     user: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    # read receipts on messages to the agent: its node acked the delivery; the agent CLI took
+    # it (the message showed up in its transcript)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Delivery(Base):

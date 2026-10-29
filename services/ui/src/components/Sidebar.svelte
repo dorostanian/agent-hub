@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Bell, BellOff, Keyboard, Command, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
+  import { Bell, BellOff, Check, Cpu, Keyboard, Command, MemoryStick, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts, workCount } from '../lib/effort';
-  import { workingOnTitle } from '../lib/status';
+  import { sidebarLine } from '../lib/status';
   import { select, store, toggleMute } from '../lib/store.svelte';
+  import { isStale, systemTitle, tone } from '../lib/system';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
@@ -45,7 +46,7 @@
       {@const active = workCount(h)}
       {@const procs = processCounts(h).total}
       {@const st = hostState(h)}
-      {@const wo = st === 'busy' || st === 'waiting' ? workingOnTitle(h.status_html) : null}
+      {@const line = sidebarLine(h, st)}
       {@const muted = store.muted.includes(h.name)}
       <div
         class="group flex w-full items-center rounded-lg transition-colors
@@ -57,17 +58,23 @@
             <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(st)}"></span>
           </span>
           <span class="min-w-0 flex-1">
-            <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
-            <span class="flex items-center gap-1.5 text-[11px] text-mute">
-              {#if st === 'waiting'}
-                <span class="flex min-w-0 items-center gap-0.5" title={wo ? `Waiting: ${wo.title}` : 'Idle, items still listed under Working on'}>
-                  <Hourglass size={10} class="shrink-0" /><span class="truncate">{wo?.title ?? 'waiting'}</span>
-                  {#if wo?.more}<span class="shrink-0 opacity-70">+{wo.more}</span>{/if}
+            <span class="flex items-center gap-1.5">
+              <span class="min-w-0 truncate text-[12.5px] font-medium">{h.name}</span>
+              {#if h.system}
+                {@const stale = isStale(h.system, store.now)}
+                <span class="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[9.5px] tabular-nums" title={systemTitle(h.system, store.now)} data-system>
+                  <span class="flex items-center gap-0.5 {tone(h.system.cpu, stale)}"><Cpu size={10} strokeWidth={1.75} />{Math.round(h.system.cpu)}%</span>
+                  <span class="flex items-center gap-0.5 {tone(h.system.mem, stale)}"><MemoryStick size={10} strokeWidth={1.75} />{Math.round(h.system.mem)}%</span>
                 </span>
-              {:else if wo}
-                <span class="flex min-w-0 items-center gap-0.5" title={`Busy: ${wo.title}`}>
-                  <span class="truncate">{wo.title}</span>
-                  {#if wo.more}<span class="shrink-0 opacity-70">+{wo.more}</span>{/if}
+              {/if}
+            </span>
+            <span class="flex items-center gap-1.5 text-[11px] text-mute">
+              {#if line.kind !== 'state'}
+                <span class="flex min-w-0 items-center gap-0.5" title={`${line.kind === 'waiting' ? 'Waiting' : line.kind === 'done' ? 'Done' : 'Now'}: ${line.text}`} data-sidebar-line={line.kind}>
+                  {#if line.kind === 'waiting'}<Hourglass size={10} class="shrink-0" />{:else if line.kind === 'done'}<Check size={10} class="shrink-0" />{/if}
+                  <span class="truncate">{line.text}</span>
+                  {#if line.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
+                  {#if line.kind === 'step' && active}<span class="shrink-0 opacity-70">· {active} running</span>{/if}
                 </span>
               {:else}
                 <span class="truncate">{st}{active ? ` · ${active} running` : ''}</span>

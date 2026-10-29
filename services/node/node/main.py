@@ -1,6 +1,7 @@
 """Node daemon: hub connection, pane/subagent watcher, and the localhost API for hub-* scripts."""
 
 import asyncio
+import html
 import json
 import logging
 import os
@@ -20,13 +21,21 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import agents, commands, config, effort, info, knowledge, tmux
+from . import agents, commands, config, effort, info, knowledge, restart, sysstat, tmux
 from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 # seconds the hub keeps a knowledge listing (and this node keeps it current)
 KNOWLEDGE_WATCH = 600
+# a typed message counts as taken once its tag shows in the transcript within this time; the
+# TUI sometimes drops one, so it is typed again up to DELIVERY_RETRIES times
+CONFIRM_SECONDS = 4.0
+CONFIRM_POLL = 0.25
+DELIVERY_RETRIES = 2
+TAG = re.compile(r"\[#[wp]\d+\]")
+# CPU and memory of this machine go to the hub this often
+SYSTEM_SECONDS = 30
 
 
 class NotifyIn(BaseModel):
@@ -182,6 +191,107 @@ class Node:
         else:
             await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"{prefix}{line}")
 
+    def session_file(self) -> Path | None:
+        """The transcript of the pane's agent CLI process, else the newest one."""
+        sid = None
+        if self.cfg.claude_sessions:
+            try:
+                pid = tmux.pane_process(self.cfg.tmux_target)[0]
+                sid = restart.session_id(self.cfg.claude_sessions, [pid, *tmux.children(pid)])
+            except Exception:  # noqa: BLE001
+                sid = None
+        if sid and (path := self.cfg.project_dir / f"{sid}.jsonl").exists():
+            return path
+        return agents.newest_session(self.cfg.project_dir)
+
+    def watch_point(self) -> tuple[Path, int] | None:
+        """Where new transcript lines will start, or None when a message cannot be confirmed
+        (no Claude transcript, opencode)."""
+        path = self.session_file()
+        if not path:
+            return None
+        try:
+            if tmux.is_opencode(tmux.capture(self.cfg.tmux_target)):
+                return None
+            return path, path.stat().st_size
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def confirmed(self, path: Path, offset: int, needle: str, tag: str) -> tuple[bool, bool]:
+        """Poll the transcript (and, while compacting, the pane) for the message. Returns
+        (taken, still in the input box)."""
+        deadline = time.monotonic() + CONFIRM_SECONDS
+        while True:
+            await asyncio.sleep(CONFIRM_POLL)
+            found, offset = await asyncio.to_thread(agents.find_message, path, offset, needle)
+            pane = await asyncio.to_thread(self.pane)
+            if found or tmux.queued_visible(pane, tag):
+                return True, False
+            if time.monotonic() >= deadline:
+                return False, tag in tmux.input_line(pane)
+
+    async def deliver(self, mid: int, line: str, prefix: str = "[web] ") -> None:
+        """Type a tagged message, confirm the agent CLI took it (retype if it was dropped) and
+        tell the hub: seen, or an alert to the user when it never arrived."""
+        text = f"{prefix}{line}"
+        m = TAG.search(text)
+        point = None if self.cfg.inbox_log or not m else await asyncio.to_thread(self.watch_point)
+        if not point:
+            await self.inject(line, prefix)
+            return
+        tag = m.group(0)
+        needle = text[: m.end()]
+        target, waiting = self.cfg.tmux_target, False
+        for attempt in range(DELIVERY_RETRIES + 1):
+            if waiting:
+                # still in the input box: only Enter, typing again would double it
+                await asyncio.to_thread(tmux.send_key, target, "Enter")
+            else:
+                await asyncio.to_thread(tmux.send_text, target, text)
+            ok, waiting = await self.confirmed(*point, needle, tag)
+            if ok:
+                await self.report("post", f"/messages/{mid}/seen")
+                return
+            log.info("%s not in the transcript yet (attempt %d)", tag, attempt + 1)
+            point = await asyncio.to_thread(self.watch_point) or point
+        log.warning("%s may not have reached the assistant", tag)
+        alert = f"⚠️ {html.escape(tag[1:-1])} may not have reached the assistant"
+        await self.report("post", "/messages", json={"html": alert, "reply_to": mid})
+
+    async def report(self, method: str, path: str, **kw) -> None:
+        try:
+            r = await self.client.request(method, path, **kw)
+            if r.is_error and r.status_code != 404:  # 404: an older hub
+                log.warning("%s %s: %s", method.upper(), path, r.status_code)
+        except httpx.HTTPError as e:
+            log.warning("%s %s failed: %s", method.upper(), path, e)
+
+    async def restart(self) -> None:
+        """Kill the agent CLI in its pane and start it again on the same chat: the pane's own
+        command line (flags, env prefix), its directory and the tmux session env stay."""
+        if self.cfg.inbox_log:
+            return
+        target = self.cfg.tmux_target
+        try:
+            pid, cwd, start = await asyncio.to_thread(tmux.pane_process, target)
+            pids = [pid, *await asyncio.to_thread(tmux.children, pid)]
+            if start:
+                argv = restart.start_argv(start)
+            else:
+                # started from a shell: the agent's args from ps (values with spaces split)
+                args = [a.split() for p in pids if (a := tmux.process_args(p))]
+                argv = next((a for a in args if Path(a[0]).name in restart.AGENTS), [])
+            sid = restart.session_id(self.cfg.claude_sessions, pids)
+            if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
+                sid = newest.stem
+            cmd = shlex.join(restart.resume_argv(argv, sid))
+            await asyncio.to_thread(tmux.respawn, target, cwd, cmd)
+            log.info("restarted %s (session %s)", target, sid or "latest")
+        except Exception as e:  # noqa: BLE001
+            log.warning("restart failed: %s", e)
+            msg = f"⚠️ Restart failed: {html.escape(str(e)[:200])}"
+            await self.report("post", "/messages", json={"html": msg})
+
     async def transcribe(self, audio_url: str) -> str:
         r = await self.client.get(f"{self.cfg.hub_url}{audio_url}")
         r.raise_for_status()
@@ -212,18 +322,20 @@ class Node:
             log.info("ignoring expired %s (req %s)", cmd, p.get("req"))
         elif cmd == "deliver" and p.get("kind") == "peer":
             # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
-            await self.inject(one_line(p["line"]), prefix="")
+            await self.deliver(p["id"], one_line(p["line"]), prefix="")
         elif cmd == "deliver":
-            await self.inject(format_inbound(p))
+            await self.deliver(p["id"], format_inbound(p))
         elif cmd == "voice":
             text = await self.transcribe(p["audio_url"])
             await self.client.post(f"/messages/{p['id']}/transcript", json={"text": text})
-            await self.inject(format_inbound({**p, "kind": "voice", "text": text}))
+            await self.deliver(p["id"], format_inbound({**p, "kind": "voice", "text": text}))
         elif cmd == "photo":
             paths = await self.save_photos(p["id"], p.get("images") or [])
-            await self.inject(format_photo(p, paths))
+            await self.deliver(p["id"], format_photo(p, paths))
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
+        elif cmd == "restart":
+            await self.restart()
         elif cmd == "raw":
             await asyncio.to_thread(tmux.send_text, target, one_line(p["text"]))
         elif cmd == "set_commands":
@@ -473,10 +585,21 @@ class Node:
             "agents": scan,
         }
 
+    async def push_system(self) -> None:
+        """CPU and memory for the sidebar; an older hub (404) is ignored."""
+        data = await asyncio.to_thread(sysstat.collect)
+        r = await self.client.put("/system", json=data)
+        if r.is_error and r.status_code != 404:
+            log.debug("system push: %s", r.status_code)
+
     async def watch_loop(self) -> None:
-        last, last_post = None, 0.0
+        last, last_post, system_at = None, 0.0, 0.0
+        await asyncio.to_thread(sysstat.collect)  # prime the CPU counter
         while True:
             try:
+                if time.monotonic() - system_at >= SYSTEM_SECONDS:
+                    system_at = time.monotonic()
+                    await self.push_system()
                 snap = await asyncio.to_thread(self.snapshot)
                 if snap != last:
                     (await self.client.post("/state", json=snap)).raise_for_status()

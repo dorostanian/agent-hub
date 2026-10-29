@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, Pin, Plus, ShieldAlert, Trash2 } from '@lucide/svelte';
+  import { ArrowDown, ArrowUp, OctagonX, Pin, Plus, RotateCcw, ShieldAlert, Trash2 } from '@lucide/svelte';
   import { tick, untrack } from 'svelte';
   import { api } from '../../lib/api';
   import { NAME_RE, cleanCommands, draftKey, isBlank, newCommand, validCommands } from '../../lib/commands';
   import { playBlip, setSoundOn, soundOn } from '../../lib/sound';
-  import { store, toast } from '../../lib/store.svelte';
+  import { interrupt, restartSession, store, toast } from '../../lib/store.svelte';
   import type { Command, Host } from '../../lib/types';
   import Icon, { ICON_NAMES } from '../Icon.svelte';
   import NotifySettings from '../NotifySettings.svelte';
@@ -73,6 +73,24 @@
 </script>
 
 <div class="scroll-thin flex-1 space-y-5 overflow-y-auto px-4 py-4">
+  <div>
+    <div class="text-[12.5px] font-medium">Session</div>
+    <div class="text-[11px] text-mute">Interrupt stops the current turn (Ctrl/Cmd+Shift+I). Restart relaunches the agent in its tmux pane on the same chat.</div>
+    <div class="mt-2 flex gap-1.5">
+      <button
+        class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors disabled:opacity-40
+          {host.master_state === 'busy' ? 'border-danger/30 bg-danger/12 text-danger hover:bg-danger/20' : 'border-line text-mute hover:bg-line/50 hover:text-ink'}"
+        onclick={() => interrupt(host.name)}
+      ><OctagonX size={14} /> Interrupt</button>
+      <button
+        class="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] font-medium text-mute transition-colors hover:bg-line/50 hover:text-ink disabled:opacity-40"
+        disabled={!host.online}
+        title={host.online ? 'Restart the session' : 'Offline'}
+        onclick={() => restartSession(host.name)}
+      ><RotateCcw size={14} /> Restart session</button>
+    </div>
+  </div>
+
   <label class="flex items-center gap-3">
     <span class="flex-1">
       <span class="block text-[12.5px] font-medium">Voice replies</span>

@@ -42,6 +42,7 @@ from .schemas import (
     RegisterIn,
     StateIn,
     StatusIn,
+    SystemIn,
     TranscriptIn,
 )
 from .tts import TTSError, get_voice
@@ -166,19 +167,52 @@ async def stream(name: str, request: Request):
     )
 
 
+MESSAGE_CMDS = ("deliver", "voice", "photo")
+
+
 @router.post("/ack")
-async def ack(name: str, body: AckIn, s: Session = Depends(get_db)):
+async def ack(name: str, body: AckIn, request: Request, s: Session = Depends(get_db)):
     h = node_host(s, name)
+    delivered = []
     for d in s.scalars(select(Delivery).where(Delivery.host_id == h.id, Delivery.id.in_(body.ids))):
         d.acked_at = now()
+        if d.payload.get("cmd") in MESSAGE_CMDS and (m := s.get(Message, d.payload.get("id"))):
+            if m.host_id == h.id and not m.delivered_at:
+                m.delivered_at = d.acked_at
+                delivered.append(m)
     s.commit()
+    for m in delivered:
+        publish_msg(request, m, h)
     return {"ok": True}
+
+
+@router.post("/messages/{mid}/seen")
+async def seen(name: str, mid: int, request: Request, s: Session = Depends(get_db)):
+    """The node found the message in the agent CLI's transcript (read receipt 👀)."""
+    h = node_host(s, name)
+    m = own_message(s, h, mid)
+    if not m.seen_at:
+        m.seen_at = now()
+        m.delivered_at = m.delivered_at or m.seen_at
+    s.commit()
+    publish_msg(request, m, h)
+    return msg_json(m, h.name)
 
 
 @router.post("/heartbeat")
 async def heartbeat(name: str, request: Request, s: Session = Depends(get_db)):
     h = node_host(s, name)
     s.commit()
+    publish_host(request, s, h)
+    return {"ok": True}
+
+
+@router.put("/system")
+async def system(name: str, body: SystemIn, request: Request, s: Session = Depends(get_db)):
+    """Latest CPU and memory of the node's machine, kept in memory and sent with the host."""
+    h = node_host(s, name)
+    s.commit()
+    request.app.state.broker.system[h.name] = {**body.model_dump(), "at": iso(now())}
     publish_host(request, s, h)
     return {"ok": True}
 

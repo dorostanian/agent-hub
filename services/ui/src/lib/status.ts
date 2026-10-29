@@ -118,7 +118,7 @@ const BULLET = /^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*\S/;
 /** Items listed under the "Working on" heading of a pinned status (HTML or plain text), as
  * plain text with the bullet removed. The section runs until the next non-empty line that is
  * not a bullet ("•", "-", "1." or an <li>), which is taken as the next heading. */
-export function workingOnItems(html: string | null | undefined): string[] {
+export function workingOnItems(html: string | null | undefined, heading = /working on/i): string[] {
   if (!html) return [];
   const text = html
     .replace(/<li\b[^>]*>/gi, '\n• ')
@@ -131,7 +131,7 @@ export function workingOnItems(html: string | null | undefined): string[] {
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&');
   const lines = text.split('\n');
-  const start = lines.findIndex((l) => /working on/i.test(l) && !BULLET.test(l));
+  const start = lines.findIndex((l) => heading.test(l) && !BULLET.test(l));
   if (start < 0) return [];
   const items: string[] = [];
   for (const line of lines.slice(start + 1)) {
@@ -150,9 +150,40 @@ export const workingOnCount = (html: string | null | undefined) => workingOnItem
 export function workingOnTitle(html: string | null | undefined): { title: string; more: number } | null {
   const items = workingOnItems(html);
   if (!items.length) return null;
-  const title = items[0]
+  const title = noEmoji(items[0]);
+  return title ? { title, more: items.length - 1 } : null;
+}
+
+const noEmoji = (s: string) =>
+  s
     .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{200D}\u{20E3}\u{1F3FB}-\u{1F3FF}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-  return title ? { title, more: items.length - 1 } : null;
+
+const SIDEBAR_MAX = 60;
+const clip = (s: string) => (s.length > SIDEBAR_MAX ? `${s.slice(0, SIDEBAR_MAX - 1)}…` : s);
+
+export type SidebarLine = { kind: 'step' | 'waiting' | 'done' | 'state'; text: string; more: number };
+
+/** The concrete line under an assistant's name in the sidebar: busy = the current step (first
+ * "Working on" item), waiting on the user = the first open "Needs you" item, else (idle) the last
+ * "Done" item. The state label only when the pinned status has nothing to say. */
+export function sidebarLine(
+  h: { status_html?: string | null; status_waiting?: WaitingItem[] | null },
+  state: string,
+): SidebarLine {
+  const fallback: SidebarLine = { kind: 'state', text: state, more: 0 };
+  if (state === 'offline' || state === 'compacting' || state === 'unknown') return fallback;
+  const open = (h.status_waiting ?? []).filter(isOpen);
+  const working = workingOnTitle(h.status_html);
+  const ask = open.length ? noEmoji(open[0].text) : '';
+  if ((state === 'busy' || state === 'working') && working)
+    return { kind: 'step', text: clip(working.title), more: working.more };
+  if (ask && state !== 'busy' && state !== 'working') return { kind: 'waiting', text: clip(ask), more: open.length - 1 };
+  if (state === 'waiting' && working) return { kind: 'waiting', text: clip(working.title), more: working.more };
+  if (state === 'idle') {
+    const done = workingOnItems(h.status_html, /done/i).map(noEmoji).filter(Boolean);
+    return done.length ? { kind: 'done', text: clip(done[done.length - 1]), more: 0 } : fallback;
+  }
+  return fallback;
 }

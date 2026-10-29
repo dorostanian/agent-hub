@@ -1,19 +1,21 @@
 <script lang="ts">
-  import { Bot, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bot, Check, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
+  import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
   import { answer, isTouch, store } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, longpress, plain, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
   import MsgItems from './MsgItems.svelte';
 
-  let { m, quoted }: { m: Msg; quoted?: Msg } = $props();
+  let { m, quoted, answered = false }: { m: Msg; quoted?: Msg; answered?: boolean } = $props();
   // assistant-to-assistant messages sit on the left in both chats: never the user's own
   const peer = $derived(m.kind === 'peer');
   const mine = $derived(m.direction === 'in' && !peer);
   const chosen = $derived(m.answer?.value);
   const readingThis = $derived(reading.id === m.id && reading.phase !== 'idle');
+  const rc = $derived(receipt(m, answered));
   let picks = $state<string[]>([]);
   let viewing = $state<string | null>(null);
   let root: HTMLDivElement | undefined = $state();
@@ -148,7 +150,12 @@
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>
       {/if}
 
-      {#if m.buttons?.length}
+      {#if m.answer && m.answer.type !== 'form' && (m.buttons?.length || m.select)}
+        <div class="mt-1.5 flex items-start gap-1 text-[12px] text-accent" data-answer>
+          <Check size={13} strokeWidth={2.25} class="mt-px shrink-0" />
+          <span class="min-w-0 break-words">{answerText(m.answer)}</span>
+        </div>
+      {:else if m.buttons?.length}
         <div class="mt-2 space-y-1">
           {#each m.buttons as row, r (r)}
             <div class="flex gap-1">
@@ -166,7 +173,7 @@
         </div>
       {/if}
 
-      {#if m.select}
+      {#if m.select && !m.answer}
         {@const sel = (chosen as string[] | undefined) ?? picks}
         <div class="mt-2 flex flex-wrap gap-1">
           {#each m.select.options as o (o)}
@@ -193,10 +200,15 @@
     </div>
 
     <div class="mt-0.5 flex items-center gap-1.5 px-1 text-[10.5px] text-mute">
-      {#if m.reactions.length}<span class="text-[13px]">{m.reactions.join(' ')}</span>{/if}
+      {#if shownReactions(m).length}<span class="text-[13px]">{shownReactions(m).join(' ')}</span>{/if}
       {#if m.pending && !m.failed}<LoaderCircle size={10} class="animate-spin" />{/if}
       {#if m.failed}<TriangleAlert size={11} class="text-danger" /> failed{/if}
       <span>{clock(m.created_at)}</span>
+      {#if rc}
+        <span class="flex items-center text-[11px] leading-none {rc === 'delivered' ? 'text-mute' : ''}" title={RECEIPTS[rc].label} aria-label={RECEIPTS[rc].label} data-receipt={rc}>
+          {#if rc === 'delivered'}<Check size={12} strokeWidth={2.25} />{:else}{RECEIPTS[rc].icon}{/if}
+        </span>
+      {/if}
       {#if m.id > 0}
         <button class="rounded p-0.5 opacity-70 hover:text-ink hover:opacity-100" title="Reply" aria-label="Reply" onclick={reply}><Reply size={12} /></button>
         <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-60 {readingThis ? '!opacity-100' : ''}">

@@ -263,3 +263,52 @@ def test_push_text_drops_quotes():
 
     html = "<blockquote>what is the weather</blockquote>\n☀️ <b>Sunny</b>, 18°C"
     assert push_text(html) == "☀️ Sunny, 18°C"
+
+
+def test_read_receipts_delivered_on_ack_then_seen(client, app):
+    client.post(f"{N}/register", json={})
+    sent = client.post("/api/hosts/test-node/messages", json={"text": "hi"}).json()
+    assert sent["delivered_at"] is None and sent["seen_at"] is None
+    [d] = pending(client)
+    q = app.state.broker.subscribe()
+    client.post(f"{N}/ack", json={"ids": [d["delivery"]]})
+    [m] = [x for e, x in drain(q) if e == "message"]
+    assert m["id"] == sent["id"] and m["delivered_at"] and m["seen_at"] is None
+    r = client.post(f"{N}/messages/{sent['id']}/seen")
+    assert r.status_code == 200 and r.json()["seen_at"]
+    [m] = client.get("/api/hosts/test-node/messages").json()
+    assert m["delivered_at"] and m["seen_at"]
+    # only this node's own messages
+    client.post("/api/nodes/other/register", json={})
+    assert client.post(f"/api/nodes/other/messages/{sent['id']}/seen").status_code == 404
+
+
+def test_ack_of_a_control_command_marks_no_message(client):
+    client.post(f"{N}/register", json={})
+    out = client.post(f"{N}/messages", json={"html": "x"}).json()
+    client.post("/api/hosts/test-node/control", json={"action": "interrupt"})
+    [d] = pending(client)
+    client.post(f"{N}/ack", json={"ids": [d["delivery"]]})
+    [m] = client.get("/api/hosts/test-node/messages").json()
+    assert m["id"] == out["id"] and m["delivered_at"] is None
+
+
+def test_restart_control_queues_a_short_lived_command(client):
+    client.post(f"{N}/register", json={})
+    r = client.post("/api/hosts/test-node/control", json={"action": "restart"})
+    assert r.status_code == 200
+    [d] = pending(client)
+    assert d["cmd"] == "restart" and d["ttl"] == 120 and d["at"].endswith("Z")
+
+
+def test_node_system_stats_sent_with_the_host(client, app):
+    client.post(f"{N}/register", json={})
+    assert client.get("/api/hosts").json()[0]["system"] is None
+    q = app.state.broker.subscribe()
+    body = {"cpu": 12.5, "mem": 71.0, "load": [1.2, 1.1, 0.9], "cores": 10}
+    body |= {"mem_used_gb": 11.4, "mem_total_gb": 16.0}
+    assert client.put(f"{N}/system", json=body).status_code == 200
+    host = [d for e, d in drain(q) if e == "host"][-1]
+    assert host["system"]["cpu"] == 12.5 and host["system"]["at"].endswith("Z")
+    assert client.get("/api/hosts").json()[0]["system"]["mem_total_gb"] == 16.0
+    assert client.put(f"{N}/system", json={**body, "cpu": 140}).status_code == 422

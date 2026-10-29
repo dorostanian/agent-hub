@@ -38,11 +38,24 @@ class ReadIn(BaseModel):
 
 
 class ControlIn(BaseModel):
-    action: Literal["interrupt", "compact", "stop_agent", "tell_agent", "stop_process", "raw"]
+    action: Literal[
+        "interrupt", "restart", "compact", "stop_agent", "tell_agent", "stop_process", "raw"
+    ]
     agent_id: str | None = None
     # a background shell of the assistant session (its task id)
     process_id: str | None = Field(None, pattern=r"^[\w-]{1,64}$")
     text: str | None = None
+
+
+class SystemIn(BaseModel):
+    """CPU and memory of a node's machine."""
+
+    cpu: float = Field(ge=0, le=100)
+    mem: float = Field(ge=0, le=100)
+    load: list[float] = Field(default_factory=list, max_length=3)
+    cores: int = Field(0, ge=0, le=4096)
+    mem_used_gb: float = Field(0, ge=0)
+    mem_total_gb: float = Field(0, ge=0)
 
 
 class RunIn(BaseModel):

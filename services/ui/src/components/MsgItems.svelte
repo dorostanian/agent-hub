@@ -47,7 +47,10 @@
     <div class="px-2.5 py-1.5" data-item={i}>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span class="min-w-0 flex-1 basis-36 text-[12px] leading-snug break-words {isOpen(w) ? '' : 'text-mute'}">{#if w.html}<span class="rich">{@html w.html}</span>{:else}{w.text}{/if}</span>
-        {#if w.buttons.length}
+        {#if w.answer}
+          <!-- answered: the choice instead of the buttons -->
+          <span class="flex shrink-0 items-center gap-0.5 text-[11.5px] text-accent" data-answer><Check size={11} strokeWidth={2.25} />{w.answer}</span>
+        {:else if w.buttons.length}
           <span class="flex flex-wrap gap-1">
             {#each w.buttons as b (b)}
               {@const st = buttonState(w, b, sending, !!replying[i])}

@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -10,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from node import agents, commands, tmux
+from node import agents, commands, restart, tmux
 from node.config import Config
 from node.formatting import format_inbound, format_photo, one_line, speakable
 from node.main import Node
@@ -1030,3 +1031,225 @@ def test_voice_reply_hub_unreachable_and_no_tts_cmd(tmp_path):
     node = node_with(tmp_path, handler)
     node.cfg.tts_cmd = ""
     asyncio.run(node.speak(7, "hello"))  # no exception
+
+
+# delivery confirmation: the TUI sometimes drops a typed message
+
+
+def stream_once(node: Node, payload: dict, posts: list) -> None:
+    """Run the hub stream loop for one command until the node acks it."""
+    acked = asyncio.Event()
+
+    def handler(req: httpx.Request):
+        path = req.url.path.removeprefix("/api/nodes/n1")
+        if path == "/stream":
+            return httpx.Response(200, text=f"data: {json.dumps(payload)}\n\n")
+        body = json.loads(req.content) if req.content else None
+        posts.append((req.method, path, body))
+        if path == "/ack":
+            acked.set()
+        return httpx.Response(200, json={"prefs": {}, "id": 99})
+
+    node.client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://hub/api/nodes/n1"
+    )
+
+    async def run():
+        task = asyncio.create_task(node.stream_loop())
+        await asyncio.wait_for(acked.wait(), 10)
+        task.cancel()
+
+    asyncio.run(run())
+
+
+@pytest.fixture
+def typed(tmp_path, monkeypatch):
+    """A node typing into a fake pane; `drop` = how many typings the TUI swallows."""
+    session = tmp_path / "proj" / "s1.jsonl"
+    session.parent.mkdir()
+    session.write_text(jl({"type": "user", "message": {"content": "earlier"}}))
+    state = {"drop": 0, "typed": [], "keys": []}
+
+    def send_text(target, text):
+        state["typed"].append(text)
+        if len(state["typed"]) > state["drop"]:
+            with session.open("a") as f:
+                f.write(jl({"type": "user", "message": {"content": text}}))
+
+    monkeypatch.setattr("node.tmux.send_text", send_text)
+    monkeypatch.setattr("node.tmux.send_key", lambda t, k: state["keys"].append(k))
+    monkeypatch.setattr("node.tmux.capture", lambda target: "done\n────\n❯ \n────")
+    monkeypatch.setattr("node.main.CONFIRM_SECONDS", 0.05)
+    monkeypatch.setattr("node.main.CONFIRM_POLL", 0)
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    node.cfg.inbox_log, node.cfg.tmux_target = None, "fake:"
+    node.cfg.project_dir = session.parent
+    state["node"] = node
+    return state
+
+
+DELIVER = {"cmd": "deliver", "id": 12, "kind": "text", "text": "hi", "delivery": 5}
+
+
+def test_delivery_confirmed_first_time(typed):
+    posts = []
+    stream_once(typed["node"], DELIVER, posts)
+    assert typed["typed"] == ["[web] [#w12] hi"]
+    assert ("POST", "/messages/12/seen", None) in posts
+    assert [p for p in posts if p[1] == "/ack"] == [("POST", "/ack", {"ids": [5]})]
+
+
+def test_delivery_dropped_once_then_retyped(typed, caplog):
+    typed["drop"] = 1
+    posts = []
+    stream_once(typed["node"], DELIVER, posts)
+    assert typed["typed"] == ["[web] [#w12] hi"] * 2 and typed["keys"] == []
+    assert ("POST", "/messages/12/seen", None) in posts
+    assert [p[1] for p in posts].count("/ack") == 1
+    assert not [p for p in posts if p[1] == "/messages"]
+
+
+def test_delivery_never_taken_alerts_the_user(typed, caplog):
+    typed["drop"] = 99
+    posts = []
+    with caplog.at_level("WARNING"):
+        stream_once(typed["node"], DELIVER, posts)
+    assert len(typed["typed"]) == 3
+    assert "[#w12] may not have reached the assistant" in caplog.text
+    alert = {"html": "⚠️ #w12 may not have reached the assistant", "reply_to": 12}
+    assert ("POST", "/messages", alert) in posts
+    assert not [p for p in posts if p[1].endswith("/seen")]
+    assert [p[1] for p in posts].count("/ack") == 1
+
+
+def test_delivery_stuck_in_input_box_gets_enter_not_retyped(typed, monkeypatch):
+    typed["drop"] = 99
+    pane = "done\n────\n❯ [web] [#w12] hi\n────"
+    monkeypatch.setattr("node.tmux.capture", lambda target: pane)
+    asyncio.run(typed["node"].handle(DELIVER))
+    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == ["Enter", "Enter"]
+
+
+def test_delivery_queued_while_busy_or_compacting(tmp_path):
+    s = tmp_path / "s.jsonl"
+    s.write_text("")
+    start = 0
+    rows = [
+        # a tool result that only mentions the tag does not count
+        {
+            "type": "user",
+            "message": {"content": [{"type": "tool_result", "content": "[web] [#w7]"}]},
+        },
+        {"type": "queue-operation", "operation": "enqueue", "content": "[web] [#w7] hi"},
+    ]
+    s.write_text(jl(rows[0]))
+    found, start = agents.find_message(s, 0, "[web] [#w7]")
+    assert not found and start == s.stat().st_size
+    with s.open("a") as f:
+        f.write(jl(rows[1]))
+    assert agents.find_message(s, start, "[web] [#w7]")[0]
+    queued = {
+        "type": "attachment",
+        "attachment": {"type": "queued_command", "prompt": "[web] [#w8] x"},
+    }
+    s.write_text(jl(queued))
+    assert agents.find_message(s, 0, "[web] [#w8]")[0]
+    assert not agents.find_message(s, 0, "[web] [#w80]")[0]
+    # while compacting the enqueue is logged empty: the queued line shows above the prompt box
+    pane = "✻ Compacting conversation…\n[web] [#w9] hi\n────\n❯ \n────"
+    assert tmux.queued_visible(pane, "[#w9]") and not tmux.queued_visible(pane, "[#w1]")
+    assert not tmux.queued_visible("[web] [#w9] hi\n────\n❯ \n────", "[#w9]")
+
+
+def test_delivery_unconfirmable_types_once(tmp_path, monkeypatch):
+    """No transcript (or opencode): the old behaviour, no retries and no seen report."""
+    sent = []
+    monkeypatch.setattr("node.tmux.send_text", lambda t, text: sent.append(text))
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    node.cfg.inbox_log, node.cfg.project_dir = None, tmp_path / "none"
+    asyncio.run(node.handle(DELIVER))
+    assert sent == ["[web] [#w12] hi"]
+
+
+# restart: same chat, the pane's own command line
+
+
+BOOT = (
+    "\"claude --dangerously-skip-permissions --model opus --append-system-prompt 'be brief' "
+    '\'Read rules.md and follow it. Then send a short \\"online\\" message.\'"'
+)
+
+
+def test_resume_argv_keeps_flags_and_drops_the_boot_prompt():
+    argv = restart.start_argv(BOOT)
+    assert argv[-1].startswith("Read rules.md")
+    out = restart.resume_argv(argv, "abc-1")
+    assert out == [
+        "claude",
+        "--dangerously-skip-permissions",
+        "--model",
+        "opus",
+        "--append-system-prompt",
+        "be brief",
+        "--resume",
+        "abc-1",
+        restart.PROMPT,
+    ]
+    again = restart.resume_argv(["env", "X=1", *out], "abc-2")
+    assert again[:2] == ["env", "X=1"] and again[-3:] == ["--resume", "abc-2", restart.PROMPT]
+    assert again.count("--resume") == 1
+    assert restart.resume_argv(["claude", "-c"], None)[-2] == "--continue"
+    assert restart.resume_argv(["opencode", "~/w", "-s", "x"], "abc") == [
+        "opencode",
+        "~/w",
+        "--continue",
+    ]
+    with pytest.raises(restart.RestartError):
+        restart.resume_argv(["bash"], "abc")
+
+
+def test_restart_respawns_the_pane_on_the_same_session(tmp_path, monkeypatch):
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    (sessions / "42.json").write_text(json.dumps({"pid": 42, "sessionId": "sid-42"}))
+    calls = []
+    monkeypatch.setattr("node.tmux.pane_process", lambda t: (42, "/work dir", BOOT))
+    monkeypatch.setattr("node.tmux.children", lambda pid: [43])
+    monkeypatch.setattr("node.tmux.respawn", lambda *a: calls.append(a))
+    posts = []
+
+    def handler(req):
+        posts.append(req.url.path)
+        return httpx.Response(200, json={})
+
+    node = node_with(tmp_path, handler)
+    node.cfg.inbox_log, node.cfg.tmux_target, node.cfg.claude_sessions = None, "fake:", sessions
+    asyncio.run(node.handle({"cmd": "restart"}))
+    [(target, cwd, cmd)] = calls
+    assert target == "fake:" and cwd == "/work dir"
+    argv = shlex.split(cmd)
+    assert argv[:2] == ["claude", "--dangerously-skip-permissions"]
+    assert argv[-3:] == ["--resume", "sid-42", restart.PROMPT] and posts == []
+    # no command found: the user gets an alert instead
+    monkeypatch.setattr("node.tmux.pane_process", lambda t: (42, "/w", "zsh"))
+    asyncio.run(node.handle({"cmd": "restart"}))
+    assert posts == ["/api/nodes/n1/messages"] and len(calls) == 1
+
+
+def test_system_stats_collected_and_pushed(tmp_path):
+    from node import sysstat
+
+    sysstat.collect()
+    d = sysstat.collect()
+    assert set(d) == {"cpu", "mem", "load", "cores", "mem_used_gb", "mem_total_gb"}
+    assert 0 <= d["cpu"] <= 100 and 0 < d["mem"] <= 100 and len(d["load"]) == 3
+    assert 0 < d["mem_used_gb"] <= d["mem_total_gb"] and d["cores"] >= 1
+    seen = []
+
+    def handler(req):
+        seen.append((req.method, req.url.path, json.loads(req.content)))
+        return httpx.Response(404)  # an older hub: ignored
+
+    asyncio.run(node_with(tmp_path, handler).push_system())
+    [(method, path, body)] = seen
+    assert (method, path) == ("PUT", "/api/nodes/n1/system") and set(body) == set(d)

@@ -29,6 +29,8 @@ class Broker:
         self.subscribers: set[asyncio.Queue] = set()
         self.node_events: dict[str, asyncio.Event] = {}
         self.connected: dict[str, int] = {}
+        # latest CPU and memory per node (memory only; the node sends it every ~30 s)
+        self.system: dict[str, dict] = {}
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=1000)
@@ -100,6 +102,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "prefs": h.prefs or {},
         "muted": bool(h.muted),
         "capabilities": h.capabilities,
+        "system": broker.system.get(h.name),
         "unread": unread,
         "last_read_id": h.last_read_id,
     }
@@ -126,6 +129,8 @@ def msg_json(m: Message, host_name: str) -> dict:
         "peer_ref": m.peer_ref,
         "user": m.user,
         "created_at": iso(m.created_at),
+        "delivered_at": iso(m.delivered_at),
+        "seen_at": iso(m.seen_at),
     }
 
 

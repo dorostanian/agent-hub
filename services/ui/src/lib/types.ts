@@ -1,3 +1,4 @@
+import type { SystemStats } from './system';
 import type { Capabilities } from './hostinfo';
 import type { MsgItem, WaitingItem } from './status';
 
@@ -76,6 +77,8 @@ export type Host = {
   muted?: boolean;
   /** what the node reports for settings; null = older node */
   capabilities?: Capabilities | null;
+  /** CPU and memory of the node's machine (null until the node sends it) */
+  system?: SystemStats | null;
   unread: number;
   last_read_id: number;
 };
@@ -114,6 +117,9 @@ export type Msg = {
   peer?: string | null;
   peer_ref?: number | null;
   created_at: string;
+  /** read receipts on the user's messages: the node got it, the agent CLI took it */
+  delivered_at?: string | null;
+  seen_at?: string | null;
   pending?: boolean;
   failed?: boolean;
 };

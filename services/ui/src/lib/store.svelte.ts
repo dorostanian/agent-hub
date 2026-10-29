@@ -358,19 +358,25 @@ export async function runCommand(cmd: Command, args?: string) {
 export async function control(
   action: string,
   extra: { agent_id?: string; process_id?: string; text?: string } = {},
+  host = store.current,
 ) {
-  const host = store.current;
   if (!host) return;
   try {
     await api.control(host, action, extra);
-    toast(action === 'interrupt' ? 'Interrupt sent' : 'Sent');
+    toast(action === 'interrupt' ? 'Interrupt sent' : action === 'restart' ? 'Restart sent' : 'Sent');
   } catch (e) {
     toast(String(e));
   }
 }
 
-export function interrupt() {
-  if (store.current && confirm(`Interrupt the master on ${store.current}?`)) control('interrupt');
+export function interrupt(host = store.current) {
+  if (host && confirm(`Interrupt the master on ${host}?`)) control('interrupt', {}, host);
+}
+
+/** Kill and relaunch the agent CLI in its tmux pane, resuming the same chat. */
+export function restartSession(host: string) {
+  if (confirm(`Restart the session on ${host}? It stops what it is doing and resumes the same chat.`))
+    control('restart', {}, host);
 }
 
 export async function answer(m: Msg, type: string, value: unknown) {

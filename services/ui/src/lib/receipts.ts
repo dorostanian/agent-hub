@@ -1,0 +1,70 @@
+// Read receipts on the user's own messages, and the compact "✓ chosen" line that replaces
+// buttons, lists and forms once they are answered.
+
+type ReceiptMsg = {
+  id: number;
+  direction: 'in' | 'out';
+  kind: string;
+  reactions: string[];
+  delivered_at?: string | null;
+  seen_at?: string | null;
+  pending?: boolean;
+  failed?: boolean;
+};
+
+export type Receipt = 'delivered' | 'seen' | 'working' | 'answered';
+
+export const RECEIPTS: Record<Receipt, { icon: string; label: string }> = {
+  delivered: { icon: '✓', label: 'Delivered to the assistant' },
+  seen: { icon: '👀', label: 'Seen: the assistant took it' },
+  working: { icon: '👨‍💻', label: 'Working on it' },
+  answered: { icon: '👌', label: 'Answered' },
+};
+
+// the assistant's own acks ("hub-react <id> 👀 / 👨‍💻") are shown as the receipt instead
+const RECEIPT_REACTIONS = ['👀', '👨‍💻'];
+
+const mine = (m: ReceiptMsg) => m.direction === 'in' && m.kind !== 'peer';
+
+/** Furthest step a user's message reached; null for others' messages and while sending. */
+export function receipt(m: ReceiptMsg, answered: boolean): Receipt | null {
+  if (!mine(m) || m.id <= 0 || m.pending || m.failed) return null;
+  if (answered) return 'answered';
+  if (m.reactions.includes('👨‍💻')) return 'working';
+  if (m.seen_at || m.reactions.includes('👀')) return 'seen';
+  if (m.delivered_at) return 'delivered';
+  return null;
+}
+
+/** Reactions to show next to the receipt (the receipt already covers 👀 and 👨‍💻). */
+export const shownReactions = (m: ReceiptMsg) =>
+  mine(m) ? m.reactions.filter((r) => !RECEIPT_REACTIONS.includes(r)) : m.reactions;
+
+// the node's own alert when it could not confirm a message (node/main.py deliver) is no answer
+const UNCONFIRMED = /^⚠️ #[wp]\d+ may not have reached the assistant$/;
+
+/** Ids of user messages the assistant replied to. */
+export function answeredIds(list: { direction: string; kind: string; reply_to: number | null; text?: string }[]) {
+  const replies = list.filter((m) => m.direction === 'out' && m.kind !== 'peer' && m.reply_to && !UNCONFIRMED.test(m.text ?? ''));
+  return new Set(replies.map((m) => m.reply_to!));
+}
+
+const show = (v: unknown) => (Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v ?? ''));
+
+/** What the user chose, for the line that replaces the buttons, list or form. */
+export function answerText(
+  answer: { type: string; value: unknown } | null | undefined,
+  fields: { name: string; label?: string }[] = [],
+): string {
+  if (!answer) return '';
+  const v = answer.value;
+  if (answer.type === 'form' && v && typeof v === 'object' && !Array.isArray(v)) {
+    const vals = v as Record<string, unknown>;
+    const names = fields.length ? fields.map((f) => f.name) : Object.keys(vals);
+    return names
+      .filter((n) => show(vals[n]) !== '')
+      .map((n) => `${fields.find((f) => f.name === n)?.label ?? n}: ${show(vals[n])}`)
+      .join(' · ');
+  }
+  return show(v);
+}

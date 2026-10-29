@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, Moon, OctagonX, RotateCw, Settings, SquareTerminal, Sun } from '@lucide/svelte';
-  import { currentHost, interrupt, store, toggleTheme } from '../lib/store.svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun } from '@lucide/svelte';
+  import { currentHost, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, processCounts } from '../lib/effort';
@@ -58,14 +58,6 @@
             <Bot size={11} class="shrink-0 {levelTone(store.effort.agents)}" />
             <span>{store.effort.agents}</span>
           </span>
-        </button>
-        <button
-          class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors
-            {host.master_state === 'busy' ? 'bg-danger/12 text-danger hover:bg-danger/20' : 'text-mute hover:bg-line/50'}"
-          onclick={interrupt}
-          title="Interrupt master (Ctrl/Cmd+Shift+I)"
-        >
-          <OctagonX size={14} /> <span class="hidden sm:inline">Interrupt</span>
         </button>
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={toggleTheme} title="Theme" aria-label="Theme">
           {#if store.dark}<Sun size={15} />{:else}<Moon size={15} />{/if}

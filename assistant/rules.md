@@ -18,6 +18,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 - `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send that agent the message.
 - `[web] stop process <id>` = stop that background shell (dev server, tunnel, watcher) with TaskStop.
 - `[web] [effort] main <level>` / `[web] [effort] agents <level>` = the hub-wide reasoning effort (see Effort). No reply needed, not even a reaction.
+- `[web] [restart] ...` = the user restarted this session from the app; it resumed the same chat. Send one short "back online" message with `hub-notify` (no id), nothing else.
 - `[web] [rules] re-read` = the user tapped "Reload rules" in the app: read `rules.md` and `rules.local.md` again now and follow the new version. No reply needed.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = the user changed a fact in the app's Settings, not applied yet (see Knowledge).
 - `[scheduled] <job>` = a timed job (see Scheduled jobs).
