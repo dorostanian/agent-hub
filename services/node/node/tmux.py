@@ -12,6 +12,8 @@ TOOL_SUMMARY = re.compile(
     r"|Updated|Updating|Listed|Listing|Fetched|Fetching) \d+ \w[^\n]*?)\s*(?:\(.*)?$"
 )
 ACTIVITY_MAX = 140
+# footer of the agent CLI while background work runs, e.g. "⏵⏵ bypass permissions on · 1 shell"
+BACKGROUND = re.compile(r"·\s*(\d+)\s+(?:shells?|background tasks?)\b")
 
 
 def tmux(*args: str) -> str:
@@ -29,6 +31,14 @@ def master_state(pane: str) -> str:
     if "esc to interrupt" in bottom.lower() or SPINNER.search(bottom):
         return "busy"
     return "idle"
+
+
+def background_tasks(pane: str) -> int:
+    """Background shells/tasks the CLI footer shows below the prompt box (0 if none)."""
+    lines = pane.rstrip().splitlines()
+    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
+    footer = lines[idx[-1] + 1 :] if idx else lines[-8:]
+    return sum(int(m.group(1)) for line in footer for m in BACKGROUND.finditer(line))
 
 
 def _chat_lines(pane: str) -> list[str]:

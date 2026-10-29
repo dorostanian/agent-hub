@@ -1,4 +1,5 @@
 import { api } from './api';
+import { DEFAULT_EFFORT, type Effort } from './effort';
 import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
@@ -25,6 +26,7 @@ const ls = {
 export const store = $state({
   hosts: [] as Host[],
   links: [] as AppLink[],
+  effort: { ...DEFAULT_EFFORT } as Effort,
   current: ls.get('host') as string | null,
   messages: {} as Record<string, Msg[]>,
   hasMore: {} as Record<string, boolean>,
@@ -38,7 +40,7 @@ export const store = $state({
   agent: null as string | null,
   now: Date.now(),
   toast: '',
-  muted: [] as string[], // hosts silenced on this device: no push, toast or sound
+  muted: [] as string[], // hosts silenced on every device: no push, toast or sound
   dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 });
 
@@ -122,13 +124,13 @@ export function select(name: string) {
   reportPresence();
 }
 
-/** Silence a host on this device (push, toast and sound); the unread count still updates. */
+/** Silence a host on every device (push, toast and sound); the unread count still updates. */
 export async function toggleMute(host: string) {
   const muted = !store.muted.includes(host);
   store.muted = withMute(store.muted, host, muted);
   try {
-    store.muted = await api.putMute(deviceId, host, muted);
-    toast(muted ? `${host} muted on this device` : `${host} unmuted`);
+    store.muted = await api.putMute(host, muted);
+    toast(muted ? `${host} muted on all devices` : `${host} unmuted`);
   } catch (e) {
     store.muted = withMute(store.muted, host, !muted);
     toast(String(e));
@@ -166,7 +168,8 @@ function connect() {
   es.onopen = async () => {
     store.connected = true;
     api.links().then((l) => (store.links = l)).catch(() => {});
-    api.mutes(deviceId).then((m) => (store.muted = m)).catch(() => {});
+    api.effort().then((e) => (store.effort = e)).catch(() => {});
+    api.mutes().then((m) => (store.muted = m)).catch(() => {});
     const hosts = await api.hosts();
     store.hosts = hosts;
     store.messages = {};
@@ -177,6 +180,8 @@ function connect() {
     reportPresence();
   };
   es.onerror = () => (store.connected = false);
+  es.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
+  es.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
   es.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
   es.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
   es.addEventListener('message', (e) => {
@@ -308,6 +313,17 @@ export function interrupt() {
 export async function answer(m: Msg, type: string, value: unknown) {
   try {
     await api.answer(m.id, type, value);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+export async function setEffort(levels: Partial<Pick<Effort, 'main' | 'agents'>>) {
+  try {
+    const r = await api.putEffort(levels);
+    store.effort = { main: r.main, agents: r.agents, saved: r.saved };
+    const n = r.queued.length;
+    toast(n ? `Effort sent to ${n} assistant${n > 1 ? 's' : ''}` : 'Effort saved');
   } catch (e) {
     toast(String(e));
   }

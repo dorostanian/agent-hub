@@ -1,4 +1,4 @@
-"""Web Push subscription, per-host settings, per-device mutes, test sends, and presence reports."""
+"""Web Push subscription, per-host settings, host mutes, test sends, and presence reports."""
 
 import asyncio
 import time
@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .core import get_db, iso, now
-from .models import Mute, PushSub
+from .core import get_db, iso, now, publish_host
+from .models import Host, PushSub
 from .push import DEFAULTS, host_settings
 
 router = APIRouter(prefix="/api/push")
@@ -53,7 +53,7 @@ class SettingsIn(BaseModel):
 
 
 class MuteIn(BaseModel):
-    device_id: str = Field(min_length=8, max_length=64)
+    device_id: str | None = Field(None, max_length=64)  # ignored: mutes apply to every device
     host: str = Field(min_length=1, max_length=100)
     muted: bool
 
@@ -113,21 +113,27 @@ async def put_settings(body: SettingsIn, s: Session = Depends(get_db)):
     return host_settings(sub, body.host)
 
 
+def muted_hosts(s: Session) -> list[str]:
+    return sorted(s.scalars(select(Host.name).where(Host.muted.is_(True))))
+
+
 @router.get("/mutes")
-async def get_mutes(device_id: str, s: Session = Depends(get_db)):
-    """Hosts silenced on this device (works with or without a push subscription)."""
-    return sorted(s.scalars(select(Mute.host).where(Mute.device_id == device_id)))
+async def get_mutes(s: Session = Depends(get_db)):
+    """Muted hosts. A mute applies to every device: no push, toast or sound anywhere."""
+    return muted_hosts(s)
 
 
 @router.put("/mutes")
-async def put_mute(body: MuteIn, s: Session = Depends(get_db)):
-    row = s.scalar(select(Mute).where(Mute.device_id == body.device_id, Mute.host == body.host))
-    if body.muted and not row:
-        s.add(Mute(device_id=body.device_id, host=body.host, created_at=now()))
-    elif not body.muted and row:
-        s.delete(row)
+async def put_mute(body: MuteIn, request: Request, s: Session = Depends(get_db)):
+    h = s.scalar(select(Host).where(Host.name == body.host))
+    if not h:
+        raise HTTPException(404, f"unknown host {body.host}")
+    h.muted = body.muted
     s.commit()
-    return sorted(s.scalars(select(Mute.host).where(Mute.device_id == body.device_id)))
+    hosts = muted_hosts(s)
+    request.app.state.broker.publish("mutes", {"hosts": hosts})
+    publish_host(request, s, h)
+    return hosts
 
 
 @router.post("/test")

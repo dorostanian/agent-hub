@@ -4,7 +4,7 @@
   const tone = $derived(
     !online
       ? 'text-mute bg-line/60'
-      : state === 'busy'
+      : state === 'busy' || state === 'working'
         ? 'text-busy bg-busy/15'
         : state === 'compacting'
           ? 'text-compact bg-compact/15'

@@ -81,7 +81,7 @@
   </div>
   {#if store.muted.includes(host)}
     <p class="flex items-center gap-1.5 text-[11.5px] text-mute">
-      <BellOff size={13} class="shrink-0" /> Muted on this device: no push, toast or sound.
+      <BellOff size={13} class="shrink-0" /> Muted: no push, toast or sound on any device.
       <button class="text-accent underline" onclick={() => toggleMute(host)}>unmute</button>
     </p>
   {/if}

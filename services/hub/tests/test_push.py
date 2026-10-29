@@ -8,6 +8,7 @@ from pywebpush import WebPushException
 from app import push
 from app.models import PushSub
 from app.push import should_push
+from tests.conftest import drain
 
 N = "/api/nodes/test-node"
 SUB = {"endpoint": "https://push.example/abc", "keys": {"p256dh": "k", "auth": "a"}}
@@ -205,24 +206,30 @@ def test_visible_app_suppresses_message_pushes_for_all_hosts(client, app, sent, 
     assert not pusher.suppressed("device-0001", "test-node", "message")
 
 
-def test_muted_host_skips_push_only_on_that_device(client, sent):
+def test_muted_host_skips_push_on_every_device(client, app, sent):
     client.post(f"{N}/register", json={})
     client.post("/api/nodes/other-node/register", json={})
     subscribe(client, "device-phone", "https://push.example/phone")
     subscribe(client, "device-mac", "https://push.example/mac")
+    q = app.state.broker.subscribe()
+    # muted from the phone: silences the Mac too
     mute = {"device_id": "device-phone", "host": "test-node", "muted": True}
     assert client.put("/api/push/mutes", json=mute).json() == ["test-node"]
     assert client.put("/api/push/mutes", json=mute).json() == ["test-node"]  # idempotent
-    assert client.get("/api/push/mutes", params={"device_id": "device-mac"}).json() == []
+    assert client.get("/api/push/mutes", params={"device_id": "device-mac"}).json() == ["test-node"]
+    events = drain(q)
+    assert ("mutes", {"hosts": ["test-node"]}) in events
+    assert any(e == "host" and d["name"] == "test-node" and d["muted"] for e, d in events)
     client.post(f"{N}/messages", json={"html": "build done"})
     client.post(f"{N}/messages", json={"html": "Deploy?", "buttons": [["Yes"]]})
     client.post("/api/nodes/other-node/messages", json={"html": "from other"})
-    assert wait_for(lambda: len(sent) == 4)
+    assert wait_for(lambda: len(sent) == 2)
     time.sleep(0.1)
     by_device = sorted((e.rsplit("/", 1)[1], '"host": "test-node"' in d) for e, d in sent)
-    assert by_device == [("mac", False), ("mac", True), ("mac", True), ("phone", False)]
-    # unmute: the phone gets test-node again
+    assert by_device == [("mac", False), ("phone", False)]
+    # unmute (no device id needed): every device gets test-node again
     sent.clear()
-    assert client.put("/api/push/mutes", json={**mute, "muted": False}).json() == []
+    assert client.put("/api/push/mutes", json={"host": "test-node", "muted": False}).json() == []
     client.post(f"{N}/messages", json={"html": "again"})
     assert wait_for(lambda: len(sent) == 2)
+    assert client.put("/api/push/mutes", json={"host": "nope", "muted": True}).status_code == 404

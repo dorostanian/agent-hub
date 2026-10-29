@@ -3,6 +3,8 @@
   import { currentHost, interrupt, store } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
+  import { hostState, levelTone } from '../lib/effort';
+  import EffortIcon from './EffortIcon.svelte';
   import StatePill from './StatePill.svelte';
 
   const host = $derived(currentHost());
@@ -28,13 +30,29 @@
       <div class="min-w-0">
         <div class="flex items-center gap-2">
           <h1 class="truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
-          <StatePill state={host.master_state} online={host.online} />
+          <StatePill state={hostState(host)} online={host.online} />
         </div>
         {#if !host.online && host.last_seen}
           <div class="text-[10.5px] text-mute">last seen {clock(host.last_seen)}</div>
         {/if}
       </div>
       <div class="ml-auto flex items-center gap-1">
+        <button
+          class="flex items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] text-mute hover:bg-line/40"
+          onclick={() => (store.settings = true)}
+          title={`Reasoning effort (all assistants): main ${store.effort.main}, subagents ${store.effort.agents}` +
+            (store.effort.saved ? '' : ' (defaults, not sent yet)') +
+            (host.agents?.effort ? `. This session last ran at ${host.agents.effort}.` : '')}
+          aria-label="Reasoning effort"
+        >
+          <EffortIcon level={store.effort.main} size={11} class={levelTone(store.effort.main)} />
+          <span>{store.effort.main}</span>
+          <span class="hidden items-center gap-1 min-[420px]:flex">
+            <span class="opacity-50">·</span>
+            <Bot size={11} class="shrink-0 {levelTone(store.effort.agents)}" />
+            <span>{store.effort.agents}</span>
+          </span>
+        </button>
         <button
           class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-colors
             {host.master_state === 'busy' ? 'bg-danger/12 text-danger hover:bg-danger/20' : 'text-mute hover:bg-line/50'}"
@@ -65,6 +83,7 @@
               <span class="ml-auto shrink-0 font-mono text-[10px] text-mute tabular-nums">{elapsed(a.started_at, store.now)}</span>
             </span>
             <span class="mt-0.5 truncate text-[10.5px] text-mute">
+              {#if a.effort}<span class="mr-0.5 inline-flex items-center gap-0.5 align-[-1px] {levelTone(a.effort)}" title="Effort of its latest request"><EffortIcon level={a.effort} size={9} />{a.effort}</span>{/if}
               <span class="text-accent/80">{a.type}</span>{a.last_activity ? ` · ${a.last_activity}` : ''}
             </span>
           </button>

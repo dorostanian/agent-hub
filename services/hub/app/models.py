@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -26,6 +26,10 @@ class Host(Base):
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
     last_read_id: Mapped[int] = mapped_column(default=0)
     description: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # effort levels last queued to this host's node ({"main", "agents"}), to skip repeats
+    effort_applied: Mapped[dict | None] = mapped_column(JSON)
+    # silenced on every device: no push, toast or sound (unread still counts)
+    muted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class Message(Base):
@@ -92,13 +96,10 @@ class Link(Base):
     position: Mapped[int] = mapped_column(default=0)
 
 
-class Mute(Base):
-    """A host silenced on one device (browser): no push, no toast, no sound there."""
+class Setting(Base):
+    """Hub-wide setting, e.g. "effort" = {"main": "low", "agents": "xhigh"}."""
 
-    __tablename__ = "mutes"
-    __table_args__ = (UniqueConstraint("device_id", "host"),)
+    __tablename__ = "settings"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    device_id: Mapped[str] = mapped_column(String(64), index=True)
-    host: Mapped[str] = mapped_column(String(100))
-    created_at: Mapped[datetime] = mapped_column(DateTime)
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)

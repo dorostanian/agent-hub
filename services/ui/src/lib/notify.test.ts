@@ -11,7 +11,7 @@ test('toast only for live replies from other assistants while the app is visible
   assert.equal(shouldToast({ ...base, kind: 'peer' }), false); // assistant-to-assistant
   assert.equal(shouldToast({ ...base, fresh: false }), false);
   assert.equal(shouldToast({ ...base, visible: false }), false); // OS push covers the background
-  assert.equal(shouldToast({ ...base, muted: true }), false); // silenced on this device
+  assert.equal(shouldToast({ ...base, muted: true }), false); // muted host
 });
 
 test('withMute adds and removes a host, sorted and without duplicates', () => {

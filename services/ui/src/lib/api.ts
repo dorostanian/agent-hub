@@ -1,3 +1,4 @@
+import type { Effort } from './effort';
 import type { AppLink, Command, Host, Msg, PushSettings } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -34,6 +35,9 @@ export const api = {
     if (reply_to) fd.append('reply_to', String(reply_to));
     return req<Msg>('POST', `${h(host)}/photos`, fd);
   },
+  effort: () => req<Effort>('GET', '/api/settings/effort'),
+  putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents'>>) =>
+    req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),
   links: () => req<AppLink[]>('GET', '/api/links'),
   putLinks: (links: AppLink[]) => req<AppLink[]>('PUT', '/api/links', { links }),
   read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),
@@ -54,9 +58,8 @@ export const api = {
     ),
   putPushSettings: (device_id: string, host: string, settings: PushSettings) =>
     req<PushSettings>('PUT', '/api/push/settings', { device_id, host, settings }),
-  mutes: (device_id: string) => req<string[]>('GET', `/api/push/mutes?device_id=${encodeURIComponent(device_id)}`),
-  putMute: (device_id: string, host: string, muted: boolean) =>
-    req<string[]>('PUT', '/api/push/mutes', { device_id, host, muted }),
+  mutes: () => req<string[]>('GET', '/api/push/mutes'),
+  putMute: (host: string, muted: boolean) => req<string[]>('PUT', '/api/push/mutes', { host, muted }),
   pushTest: (device_id: string) =>
     req<{ ok: boolean; status: number | null }>('POST', '/api/push/test', { device_id }),
   pushDevices: () =>

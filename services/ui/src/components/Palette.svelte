@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Bot, Monitor, Search } from '@lucide/svelte';
+  import { hostState } from '../lib/effort';
   import { currentHost, runCommand, select, store } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
 
@@ -29,7 +30,7 @@
       });
     if (store.palette === 'all') {
       store.hosts.forEach((h, i) =>
-        out.push({ key: `h:${h.name}`, group: 'Assistants', label: h.name, hint: `${h.online ? h.master_state : 'offline'}${i < 9 ? ` · ⌘${i + 1}` : ''}`, kind: 'host', run: () => select(h.name) }),
+        out.push({ key: `h:${h.name}`, group: 'Assistants', label: h.name, hint: `${hostState(h)}${i < 9 ? ` · ⌘${i + 1}` : ''}`, kind: 'host', run: () => select(h.name) }),
       );
       for (const a of host?.agents?.active ?? [])
         out.push({ key: `a:${a.id}`, group: 'Agents', label: a.description || a.id, hint: a.kind === 'scheduled' ? `scheduled · ${a.type}` : a.type, kind: 'agent', run: () => (store.agent = a.id) });

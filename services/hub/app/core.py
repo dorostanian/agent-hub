@@ -6,10 +6,12 @@ from fastapi import HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Delivery, Host, Message
+from .models import Delivery, Host, Message, Setting
 from .render import plain, render
 
 ONLINE_WINDOW = timedelta(seconds=45)
+# hub-wide reasoning effort: the main session stays fast, subagents do the real work
+DEFAULT_EFFORT = {"main": "low", "agents": "xhigh"}
 
 
 def now() -> datetime:
@@ -96,6 +98,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "description": h.description or "",
         "commands": h.commands or [],
         "prefs": h.prefs or {},
+        "muted": bool(h.muted),
         "unread": unread,
         "last_read_id": h.last_read_id,
     }
@@ -187,3 +190,19 @@ def user_message(
     else:
         enqueue(request, s, h, {"cmd": "deliver", "id": m.id, "kind": kind, "text": text, **ctx})
     return m
+
+
+def get_effort(s: Session) -> dict:
+    """Current levels plus `saved`: defaults only reach sessions once someone saves them."""
+    row = s.get(Setting, "effort")
+    return {**DEFAULT_EFFORT, **(row.value if row else {}), "saved": row is not None}
+
+
+def queue_effort(request: Request, s: Session, h: Host, effort: dict) -> bool:
+    """Queue the levels for the host's node unless it already got exactly these."""
+    levels = {"main": effort["main"], "agents": effort["agents"]}
+    if h.effort_applied == levels:
+        return False
+    h.effort_applied = levels
+    enqueue(request, s, h, {"cmd": "effort", **levels})
+    return True

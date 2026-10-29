@@ -59,6 +59,16 @@ class AnswerIn(BaseModel):
 class RegisterIn(BaseModel):
     commands: list[Command] | None = None
     description: str | None = Field(None, max_length=300)
+    # what the node can handle, e.g. ["effort"]; older nodes send nothing
+    features: list[str] | None = None
+
+
+EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+class EffortIn(BaseModel):
+    main: EffortLevel | None = None
+    agents: EffortLevel | None = None
 
 
 class PeerIn(BaseModel):

@@ -13,6 +13,8 @@ export type Agent = {
   last_at: string | null;
   last_activity: string;
   kind?: 'scheduled' | 'work';
+  /** reasoning effort of its newest request, read from the transcript */
+  effort?: string | null;
   tail: Activity[];
 };
 
@@ -42,10 +44,20 @@ export type Host = {
     kind?: 'scheduled' | 'work';
     last?: { text: string; at: string | null; kind?: 'scheduled' | 'work' };
   };
-  agents: { session?: string | null; active?: Agent[]; finished?: Agent[] };
+  agents: {
+    session?: string | null;
+    active?: Agent[];
+    finished?: Agent[];
+    /** background shells/tasks shown in the CLI footer */
+    background?: number;
+    /** effort the main session used last */
+    effort?: string | null;
+  };
   description?: string;
   commands: Command[];
   prefs: { voice_replies?: boolean };
+  /** muted on every device: no push, toast or sound */
+  muted?: boolean;
   unread: number;
   last_read_id: number;
 };

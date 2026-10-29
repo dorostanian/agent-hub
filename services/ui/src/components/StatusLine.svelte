@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Bot, Check, ChevronUp, Clock } from '@lucide/svelte';
+  import { hostState } from '../lib/effort';
   import { currentHost, store } from '../lib/store.svelte';
   import { groupRuns, runLabel } from '../lib/group';
   import { clock, elapsed, ts } from '../lib/util';
@@ -15,12 +16,12 @@
     ...groupRuns(finished.filter((a) => a.kind !== 'scheduled')),
     ...groupRuns(finished.filter((a) => a.kind === 'scheduled')),
   ]);
-  const mode = $derived(host ? (host.online ? host.master_state : 'offline') : 'unknown');
+  const mode = $derived(host ? hostState(host) : 'unknown');
   const label = $derived(
-    { busy: 'Busy', idle: 'Idle', compacting: 'Compacting', offline: 'Offline' }[mode] ?? 'Unknown',
+    { busy: 'Busy', working: 'Working', idle: 'Idle', compacting: 'Compacting', offline: 'Offline' }[mode] ?? 'Unknown',
   );
   const dot = $derived(
-    { busy: 'bg-busy', idle: 'bg-idle', compacting: 'bg-compact' }[mode] ?? 'bg-mute/60',
+    { busy: 'bg-busy', working: 'bg-busy', idle: 'bg-idle', compacting: 'bg-compact' }[mode] ?? 'bg-mute/60',
   );
   const latest = $derived([...active].sort((a, b) => ts(b.last_at) - ts(a.last_at))[0]);
   const working = $derived(mode === 'busy' || mode === 'compacting');

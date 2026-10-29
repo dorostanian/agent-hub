@@ -1,11 +1,12 @@
 <script lang="ts">
   import { Bell, BellOff, Moon, Sun, Keyboard, Command, RotateCw } from '@lucide/svelte';
+  import { backgroundCount, hostState } from '../lib/effort';
   import { select, store, toggleMute, toggleTheme } from '../lib/store.svelte';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
-  const stateDot = (s: string, online: boolean) =>
-    !online ? 'bg-line' : s === 'busy' ? 'bg-busy' : s === 'compacting' ? 'bg-compact' : 'bg-idle';
+  const stateDot = (s: string) =>
+    s === 'offline' ? 'bg-line' : s === 'busy' || s === 'working' ? 'bg-busy' : s === 'compacting' ? 'bg-compact' : 'bg-idle';
 </script>
 
 <aside class="flex h-full w-full flex-col bg-panel">
@@ -35,7 +36,8 @@
   <div class="px-4 pt-2 pb-1 text-[10px] font-medium tracking-wider text-mute uppercase">Assistants</div>
   <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
     {#each store.hosts as h, i (h.name)}
-      {@const active = (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled').length}
+      {@const active = backgroundCount(h)}
+      {@const st = hostState(h)}
       {@const muted = store.muted.includes(h.name)}
       <div
         class="group flex w-full items-center rounded-lg transition-colors
@@ -44,12 +46,12 @@
         <button class="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 pl-2.5 text-left" onclick={() => select(h.name)}>
           <span class="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-[11px] font-semibold text-accent uppercase ring-1 ring-line">
             {h.name.slice(0, 2)}
-            <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(h.master_state, h.online)}"></span>
+            <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(st)}"></span>
           </span>
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[12.5px] font-medium">{h.name}</span>
             <span class="block truncate text-[11px] text-mute">
-              {h.online ? h.master_state : 'offline'}{active ? ` · ${active} agent${active > 1 ? 's' : ''}` : ''}
+              {st}{active ? ` · ${active} running` : ''}
             </span>
           </span>
           {#if h.unread && h.name !== store.current}
@@ -61,7 +63,7 @@
         <button
           class="mr-1 shrink-0 rounded-md p-1.5 transition-opacity hover:bg-line/50 hover:text-ink
             {muted ? 'text-mute/70' : 'text-mute/40 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'}"
-          title={muted ? `Unmute ${h.name} on this device` : `Mute ${h.name} on this device`}
+          title={muted ? `Unmute ${h.name}` : `Mute ${h.name} on all devices`}
           aria-label={muted ? `Unmute ${h.name}` : `Mute ${h.name}`}
           aria-pressed={muted}
           onclick={() => toggleMute(h.name)}

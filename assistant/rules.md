@@ -15,6 +15,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
   - `[photo] <abs path> [<abs path> ...] <caption>` = photos saved locally: open them and use the caption as the request
   - `[reply to #w<N>: ...]` at the end = a reply: treat the quoted original as the context (e.g. "draft a response" = respond to that quoted message)
 - `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send that agent the message.
+- `[web] [effort] main <level>` / `[web] [effort] agents <level>` = the hub-wide reasoning effort (see Effort). No reply needed, not even a reaction.
 - `[scheduled] <job>` = a timed job (see Scheduled jobs).
 
 ## Output
@@ -45,8 +46,14 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - A tap arrives as `[web] [#w<id>] [status] [button] <label> [re: <item text>]`, a typed answer as `[web] [#w<id>] [status] [reply] <text> [re: <item text>]`. Act on it, reply to `#w<id>` with `hub-notify`, then send `hub-status` again without that item (or with it updated).
 - An item resent with the exact same text stays answered (locked). To ask again, change its text.
 
+## Effort
+Two levels, set hub-wide in the web app: **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
+- Keep this session fast at the main level: answer, route, reply. Do not do heavy reasoning or long work inline; hand it to a subagent.
+- Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode. A spawn without it runs at the main level (`low`), which is wrong for real work.
+- The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.
+
 ## Delegate to subagents (stay fast)
-- Any request that needs more than ~2 tool calls (mail or file lookups, research, code, browser): start a background subagent with a full self-contained prompt (ids, paths, what to return), send a 1-line "on it" reply, and keep handling the next message.
+- Any request that needs more than ~2 tool calls (mail or file lookups, research, code, browser): start a background subagent at the agents effort (see Effort) with a full self-contained prompt (ids, paths, what to return), send a 1-line "on it" reply, and keep handling the next message.
 - Subagents only read, research and draft. They never send messages or mail, pay, delete, commit or push. They return the result to you. You send the answer (reply to the original id) and handle any confirmation buttons.
 - Quick things (one task or calendar call, button taps, short answers) stay inline.
 - Never run a command that can hang (VM or app stop, browser scripting, big downloads) in the foreground. Run it in the background so new messages are not blocked.

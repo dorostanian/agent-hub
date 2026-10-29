@@ -8,14 +8,15 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
 - Pinned status card per assistant (Working on / Waiting on you / Done today)
-- Master state (idle, busy, compacting) with an Interrupt button
+- Master state (idle, busy, compacting) with an Interrupt button; an idle master with subagents or background shells still running shows as working, with a count in the sidebar
+- Reasoning effort, hub-wide: one level for the main assistants (default low, so they answer and route fast) and one for the subagents they spawn (default xhigh), picked in settings and shown as a chip in the chat header
 - Active subagents as live chips (elapsed time, last activity) with Stop, Message and transcript view; recently finished agents collapsible
 - Scheduled background jobs (mail-watch, check-in, ...) kept apart from real work: one muted clock chip instead of cards
 - Slim status line above the composer: state, what the master is doing now, active subagents; tap for the full status
 - Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
 - Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
 - Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
-- Web Push notifications per device and per host: event types, mute, quiet hours, app badge; bell icon per assistant in the sidebar to silence it on this device
+- Web Push notifications per device and per host: event types, mute, quiet hours, app badge; bell icon per assistant in the sidebar to silence it on every device
 - PWA: add to Home Screen on iOS and Android
 
 ## Architecture
@@ -65,9 +66,10 @@ deploy/  launchd template for the node
 
   With `INBOX_LOG` set, the node appends `<ISO time>\t[#w12] text` to that file instead, for an existing bridge to pick up.
   Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`.
+  Effort: the node types `/effort <main level>` (the agent CLI's in-session command), then sends `[web] [effort] main <level>` and `[web] [effort] agents <level>`.
 - **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
 - **Assistant to assistant**: `hub-send <host> "<text>" [--reply-to p<id>]` messages another host as this node (prints `p<id>`); `hub-hosts` lists hosts with online status and `NODE_DESCRIPTION`. The target gets `[peer <from>] [#p<id>] [reply to #p<orig>] text` (no `[web]`), both chats show the exchange as peer bubbles, and peer messages never push, toast or count as unread.
-- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity) and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes.
+- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity; background shells from the footer, e.g. `· 1 shell`) and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes. It also reads the effort each session and subagent actually used from the transcripts (`"output_config":{"effort":...}` on every API request), shown on the agent chips and in the effort chip tooltip.
 
 ## Setup
 
@@ -124,6 +126,7 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `STT_CMD` | `bin/stt-default` | Receives an audio file path, prints the transcript |
 | `TTS_CMD` | `bin/tts-default` | Reads text on stdin, prints an audio file path |
 | `PHOTO_DIR` | `services/node/data/photos` | Where photos from the web app are saved (`w<id>-<n>.<ext>`) |
+| `CLAUDE_SETTINGS` | `~/.claude/settings.json` | `/effort` also saves the level as the CLI default for new sessions; the node puts the saved `effortLevel` keys back so your own sessions keep theirs. Empty: leave the file alone |
 | `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
 
 ### Voice
@@ -143,9 +146,18 @@ Each node owns its list in `COMMANDS_FILE`:
 
 `action` is `null` (inject `text`, plus any typed argument), `"interrupt"` or `"compact"`. `args` is a hint shown when the command takes input (`/car lock`). Pinned commands show as chips above the composer. Edits in the UI settings panel go hub to node, and the node writes the file atomically.
 
+### Reasoning effort
+
+Host settings, "Reasoning effort": two hub-wide levels (low, medium, high, xhigh, max).
+
+- **Main assistant** (default `low`): applied to every running session with `/effort <level>`.
+- **Subagents** (default `xhigh`): the assistant passes it as the effort of every subagent it spawns. A subagent spawned without an explicit effort runs at the main session's level, so the rules require it.
+
+A change is queued to every node at once (offline nodes get it on reconnect); a node that reconnects gets the levels only if they changed since it last got them. The defaults are not pushed into live sessions until someone saves a level. Older nodes ignore the command; they get the levels after `task node:update`. API: `GET/PUT /api/settings/effort`.
+
 ### Notifications
 
-Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. The bell on each assistant in the sidebar (shows on hover on desktop, always on mobile) mutes that assistant on this browser only: no push, toast or sound there, while the unread count still updates. Mutes are stored on the hub per device id (`/api/push/mutes`), so muting on the phone leaves the Mac alone. On iPhone, add the app to the Home Screen first (iOS 16.4+).
+Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. The bell on each assistant in the sidebar (shows on hover on desktop, always on mobile) mutes that assistant on every device: no push, toast or sound anywhere, while the unread count still updates. The mute is stored per host on the hub (`/api/push/mutes`) and every open app updates live. On iPhone, add the app to the Home Screen first (iOS 16.4+).
 
 ### Keyboard shortcuts
 
@@ -175,6 +187,9 @@ Add this to the assistant's instructions (next to any Telegram rules):
   Waiting items with tap buttons go in `--waiting '[{"text":"VAT Q3 due 31 Oct","buttons":["Paid","Remind me tomorrow"]}]'` (then leave that section out of the HTML). A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3 due 31 Oct]`, a typed reply (the small input under each item) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3 due 31 Oct]`. One answer per item; resending an item with the same text keeps it answered.
 - `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
   send it that message (SendMessage).
+- `[web] [effort] main <level>`: the node already switched this session (`/effort`); no reply.
+  `[web] [effort] agents <level>`: pass `effort: "<level>"` on every subagent spawn (Agent tool)
+  until the next such line; no reply.
 - When both Telegram and the web app are in use, send updates to both (notify.sh and hub-notify).
 ```
 

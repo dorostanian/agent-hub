@@ -13,19 +13,22 @@ from sqlalchemy.orm import Session
 from .core import (
     enqueue,
     get_db,
+    get_effort,
     get_host,
     host_json,
     msg_json,
     publish_host,
     publish_msg,
+    queue_effort,
     sse,
     user_message,
 )
-from .models import Host, Link, Message
+from .models import Host, Link, Message, Setting
 from .schemas import (
     AnswerIn,
     Commands,
     ControlIn,
+    EffortIn,
     Links,
     PrefsIn,
     ReadIn,
@@ -305,6 +308,28 @@ async def put_links(body: Links, request: Request, s: Session = Depends(get_db))
     links = links_json(s)
     request.app.state.broker.publish("links", {"links": links})
     return links
+
+
+@router.get("/settings/effort")
+async def get_effort_levels(s: Session = Depends(get_db)):
+    return get_effort(s)
+
+
+@router.put("/settings/effort")
+async def put_effort(body: EffortIn, request: Request, s: Session = Depends(get_db)):
+    """Hub-wide levels: stored, then queued to every host whose node does not have them yet."""
+    current = get_effort(s)
+    levels = {k: getattr(body, k) or current[k] for k in ("main", "agents")}
+    row = s.get(Setting, "effort")
+    if row:
+        row.value = levels
+    else:
+        s.add(Setting(key="effort", value=levels))
+    s.commit()
+    effort = get_effort(s)
+    queued = [h.name for h in s.scalars(select(Host)) if queue_effort(request, s, h, effort)]
+    request.app.state.broker.publish("effort", effort)
+    return {**effort, "queued": queued}
 
 
 @router.get("/events")

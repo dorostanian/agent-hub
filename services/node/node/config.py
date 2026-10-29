@@ -29,6 +29,8 @@ class Config:
     photo_dir: Path = ROOT / "data" / "photos"
     scheduled_pattern: str = ""
     description: str = ""
+    # agent CLI settings file whose saved effortLevel is kept after `/effort` (None: leave it)
+    claude_settings: Path | None = None
 
 
 def load() -> Config:
@@ -50,5 +52,10 @@ def load() -> Config:
         tts_cmd=os.getenv("TTS_CMD", str(ROOT / "bin" / "tts-default")),
         scheduled_pattern=os.getenv("SCHEDULED_AGENT_PATTERN", DEFAULT_SCHEDULED_PATTERN),
         description=os.getenv("NODE_DESCRIPTION", "").strip(),
+        claude_settings=(
+            Path(os.path.expanduser(os.getenv("CLAUDE_SETTINGS", "~/.claude/settings.json")))
+            if os.getenv("CLAUDE_SETTINGS", "x")
+            else None
+        ),
         photo_dir=Path(os.path.expanduser(os.getenv("PHOTO_DIR", ROOT / "data" / "photos"))),
     )

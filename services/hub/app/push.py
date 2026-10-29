@@ -16,7 +16,7 @@ from py_vapid import Vapid01, b64urlencode
 from pywebpush import WebPushException, webpush
 from sqlalchemy import func, select
 
-from .models import Host, Message, Mute, PushSub
+from .models import Host, Message, PushSub
 
 log = logging.getLogger("agent-hub.push")
 EVENTS = ("message", "question", "agent", "alert")
@@ -146,13 +146,13 @@ class Pusher:
     def targets(self, host: str, event: str) -> list[PushSub]:
         now = datetime.now().astimezone()
         with self.app.state.Session() as s:
+            if s.scalar(select(Host.muted).where(Host.name == host)):
+                return []  # muted on every device
             subs = list(s.scalars(select(PushSub)))
-            muted = set(s.scalars(select(Mute.device_id).where(Mute.host == host)))
         return [
             sub
             for sub in subs
-            if sub.device_id not in muted
-            and not self.suppressed(sub.device_id, host, event)
+            if not self.suppressed(sub.device_id, host, event)
             and should_push(host_settings(sub, host), event, now, sub.tz)
         ]
 

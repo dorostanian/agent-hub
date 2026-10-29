@@ -5,6 +5,8 @@ import re
 import time
 from pathlib import Path
 
+from .effort import last_used
+
 TAIL_BYTES = 64 * 1024
 _cache: dict[Path, tuple[tuple[float, int], dict]] = {}
 SCHEDULED_PROMPT = re.compile(r"^(?:\[web\] )?(?:\[#w\d+\] )?\[scheduled\]")
@@ -165,6 +167,8 @@ def agent_info(meta_path: Path) -> dict | None:
         "started_at": first_timestamp(jsonl) if jsonl.exists() else None,
         "last_at": next((e["timestamp"] for e in reversed(tail) if e.get("timestamp")), None),
         "last_activity": last["text"][:200] if last else "",
+        # reasoning effort of its newest API request, as recorded by the agent CLI
+        "effort": last_used(jsonl) if jsonl.exists() else None,
         "tail": acts[-30:],
     }
     _cache[meta_path] = (stamp, info)
@@ -205,4 +209,27 @@ def scan(
     work = [i for i in done if i["kind"] == "work"][:finished_limit]
     sched = [i for i in done if i["kind"] == "scheduled"][:scheduled_limit]
     finished = sorted(work + sched, key=lambda i: i["last_at"] or "", reverse=True)
-    return {"session": session.stem, "active": active, "finished": finished}
+    return {
+        "session": session.stem,
+        "active": active,
+        "finished": finished,
+        "effort": main_effort(session),
+    }
+
+
+_main_effort: dict[Path, tuple[int, str | None]] = {}
+
+
+def main_effort(session: Path) -> str | None:
+    """Effort the master session used last, re-read only when the transcript grew."""
+    try:
+        size = session.stat().st_size
+    except OSError:
+        return None
+    cached = _main_effort.get(session)
+    if cached and cached[0] == size:
+        return cached[1]
+    level = last_used(session)
+    _main_effort.clear()
+    _main_effort[session] = (size, level)
+    return level

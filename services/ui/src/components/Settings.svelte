@@ -8,6 +8,7 @@
   import type { Command } from '../lib/types';
   import Icon, { ICON_NAMES } from './Icon.svelte';
   import AppsSettings from './AppsSettings.svelte';
+  import EffortSettings from './EffortSettings.svelte';
   import NotifySettings from './NotifySettings.svelte';
 
   const host = $derived(currentHost());
@@ -100,6 +101,8 @@
       </label>
 
       <NotifySettings host={host.name} />
+
+      <EffortSettings />
 
       <AppsSettings />
 

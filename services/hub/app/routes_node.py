@@ -8,7 +8,18 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .core import enqueue, get_db, get_host, msg_json, now, publish_host, publish_msg, sse
+from .core import (
+    enqueue,
+    get_db,
+    get_effort,
+    get_host,
+    msg_json,
+    now,
+    publish_host,
+    publish_msg,
+    queue_effort,
+    sse,
+)
 from .models import Delivery, Host, Message
 from .render import push_text, render
 from .routes_ui import save_media
@@ -51,6 +62,14 @@ async def register(name: str, body: RegisterIn, request: Request, s: Session = D
     if body.description is not None:
         h.description = body.description.strip()
     s.commit()
+    effort = get_effort(s)
+    if "effort" not in (body.features or []):
+        # an older node ignores effort commands: forget what was sent so it gets them after
+        # an update
+        h.effort_applied = None
+        s.commit()
+    elif effort["saved"]:
+        queue_effort(request, s, h, effort)
     publish_host(request, s, h)
     return {"prefs": h.prefs or {}}
 

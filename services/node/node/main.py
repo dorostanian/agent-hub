@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import agents, commands, config, tmux
+from . import agents, commands, config, effort, tmux
 from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
@@ -78,7 +78,7 @@ class Node:
     # inbound: hub -> agent
 
     async def register(self) -> None:
-        body = {"commands": commands.load(self.cfg.commands_file)}
+        body = {"commands": commands.load(self.cfg.commands_file), "features": ["effort"]}
         if self.cfg.description:
             body["description"] = self.cfg.description
         r = await self.client.post("/register", json=body)
@@ -142,8 +142,25 @@ class Node:
             )
         elif cmd == "prefs":
             self.prefs = p["prefs"]
+        elif cmd == "effort":
+            await self.apply_effort(p.get("main"), p.get("agents"))
         else:
             log.warning("unknown command %s", cmd)
+
+    async def apply_effort(self, main: str | None, agents_level: str | None) -> None:
+        """Main level: `/effort <level>` in the session. Both levels also go to the assistant
+        as `[web] [effort] main|agents <level>`; it spawns subagents at the agents level."""
+        if main in effort.LEVELS and not self.cfg.inbox_log:
+            path = self.cfg.claude_settings
+            before = None
+            if path and path.exists():
+                before = effort.saved_levels(effort.read_settings(path))
+            await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"/effort {main}")
+            if before is not None:
+                await asyncio.to_thread(effort.keep_default, path, before)
+        for scope, level in (("main", main), ("agents", agents_level)):
+            if level in effort.LEVELS:
+                await self.inject(f"[effort] {scope} {level}")
 
     async def stream_loop(self) -> None:
         backoff = 1.0
@@ -181,6 +198,7 @@ class Node:
         if state == "compacting" and not now:
             now = "Compacting…"
         scan = agents.scan(self.cfg.project_dir, pattern=self.scheduled_re)
+        scan["background"] = tmux.background_tasks(pane)
         prompt = agents.INDEX.last_prompt
         kind = "scheduled" if now and agents.is_scheduled(prompt, "", self.scheduled_re) else "work"
         if now and (now, kind) != (self.last_activity["text"], self.last_activity.get("kind")):
