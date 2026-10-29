@@ -52,6 +52,7 @@ def load() -> Config:
         os.path.expanduser(os.getenv("ASSISTANT_DIR", ROOT.parent.parent / "assistant"))
     )
     memory = os.getenv("MEMORY_DIR")
+    project = os.getenv("CLAUDE_PROJECT_DIR")
     cwd = assistant_env(assistant_dir / "assistant.env")["ASSISTANT_CWD"]
     return Config(
         name=os.environ["NODE_NAME"],
@@ -83,7 +84,17 @@ def load() -> Config:
         ),
         # `claude -p /usage` runs here: an empty folder, so no project settings or MCP load
         probe_dir=ROOT / "data" / "usage-probe",
-        memory_dir=Path(os.path.expanduser(memory)) if memory else knowledge.default_dir(cwd),
+        # MEMORY_DIR, else the memory dir next to the transcripts the node already reads
+        # (CLAUDE_PROJECT_DIR), else the one the agent CLI uses for ASSISTANT_CWD
+        memory_dir=(
+            Path(os.path.expanduser(memory))
+            if memory
+            else (
+                Path(os.path.expanduser(project)) / "memory"
+                if project
+                else knowledge.default_dir(cwd)
+            )
+        ),
         knowledge_dir=Path(
             os.path.expanduser(os.getenv("KNOWLEDGE_STATE_DIR", ROOT / "data" / "knowledge"))
         ),

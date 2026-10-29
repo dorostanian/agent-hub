@@ -539,6 +539,7 @@ def test_config_load_points_at_real_sources(monkeypatch):
     monkeypatch.setenv("CLAUDE_BIN", "/opt/claude")
     monkeypatch.setenv("ASSISTANT_CWD", "/Users/x/my.work")
     monkeypatch.delenv("MEMORY_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("KNOWLEDGE_STATE_DIR", raising=False)
     c = config.load()
     assert c.claude_bin == "/opt/claude" and c.claude_json.name == ".claude.json"
@@ -547,5 +548,8 @@ def test_config_load_points_at_real_sources(monkeypatch):
     # the agent CLI's memory dir for the session's cwd, unless MEMORY_DIR names one
     assert c.memory_dir.parts[-3:] == ("projects", "-Users-x-my-work", "memory")
     assert c.knowledge_dir.parts[-2:] == ("data", "knowledge")
+    # a session started elsewhere names its transcript folder; memory sits next to them
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", "~/.claude/projects/-Users-x-other")
+    assert config.load().memory_dir == Path.home() / ".claude/projects/-Users-x-other/memory"
     monkeypatch.setenv("MEMORY_DIR", "~/facts")
     assert config.load().memory_dir == Path.home() / "facts"
