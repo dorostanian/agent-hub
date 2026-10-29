@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Bell, BellOff, Send } from '@lucide/svelte';
+  import { Bell, BellOff, LoaderCircle, MonitorSmartphone, Send } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { deviceId, disablePush, enablePush, pushSupported } from '../lib/push';
   import { toast } from '../lib/store.svelte';
   import type { PushEvent, PushSettings } from '../lib/types';
+  import { uaShort } from '../lib/ua';
 
   let { host }: { host: string } = $props();
   let subscribed = $state(false);
@@ -17,10 +18,15 @@
     ['alert', 'Offline or stuck'],
   ];
 
+  let devices = $state<Awaited<ReturnType<typeof api.pushDevices>>>([]);
+  let testing = $state(false);
+  let result = $state<{ ok: boolean; text: string } | null>(null);
+
   async function load() {
     const r = await api.pushSettings(deviceId, host);
     subscribed = r.subscribed;
     s = r.settings;
+    devices = await api.pushDevices().catch(() => []);
   }
   $effect(() => {
     void host;
@@ -52,13 +58,18 @@
     save();
   }
   async function test() {
+    testing = true;
+    result = null;
     try {
-      await api.pushTest(deviceId);
-      toast('Test notification sent');
+      const r = await api.pushTest(deviceId);
+      result = { ok: true, text: `Sent${r.status ? ` (${r.status})` : ''}, check your notifications` };
     } catch (e) {
-      toast(String(e));
+      result = { ok: false, text: String(e).replace(/^Error: /, '') };
+      await load().catch(() => {});
     }
+    testing = false;
   }
+  const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '');
   const muted = $derived(s?.muted_until && new Date(s.muted_until).getTime() > Date.now() ? new Date(s.muted_until) : null);
   const time = 'rounded-md border border-line bg-panel px-1.5 py-0.5 text-[12px]';
 </script>
@@ -78,10 +89,27 @@
         {#if subscribed}<BellOff size={13} /> Disable on this device{:else}<Bell size={13} /> Enable on this device{/if}
       </button>
       {#if subscribed}
-        <button class="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] hover:bg-line/40" onclick={test}>
-          <Send size={13} /> Send test notification
+        <button class="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] hover:bg-line/40 disabled:opacity-50" disabled={testing} onclick={test}>
+          {#if testing}<LoaderCircle size={13} class="animate-spin" />{:else}<Send size={13} />{/if} Send test notification
         </button>
       {/if}
+    </div>
+    {#if result}
+      <p class="text-[11.5px] {result.ok ? 'text-idle' : 'text-danger'}">{result.text}</p>
+    {/if}
+  {/if}
+
+  {#if devices.length}
+    <div class="space-y-1">
+      <div class="text-[10.5px] font-medium tracking-wide text-mute uppercase">Registered devices</div>
+      {#each devices as d (d.device_id)}
+        <div class="flex items-center gap-2 text-[11.5px] text-mute">
+          <MonitorSmartphone size={13} class="shrink-0" />
+          <span class="text-ink">{uaShort(d.label)}</span>
+          {#if d.device_id === deviceId}<span class="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent">this device</span>{/if}
+          <span class="ml-auto shrink-0 text-[10.5px]">{d.service ?? ''}{d.created_at ? ` · ${date(d.created_at)}` : ''}</span>
+        </div>
+      {/each}
     </div>
   {/if}
 

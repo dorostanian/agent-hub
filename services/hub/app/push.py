@@ -108,6 +108,24 @@ class Pusher:
             log.warning("push failed (%s): %s", status, e)
         return True
 
+    def send_test(self, sub: PushSub, payload: dict) -> tuple[int | None, str]:
+        """Blocking send that reports the push service's HTTP status and error text."""
+        info = {"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}}
+        try:
+            r = webpush(
+                info,
+                json.dumps(payload),
+                vapid_private_key=self.private_key,
+                vapid_claims=dict(self.claims),
+                ttl=600,
+                timeout=10,
+            )
+            return getattr(r, "status_code", None), ""
+        except WebPushException as e:
+            resp = e.response
+            text = (getattr(resp, "text", "") or str(e)).strip()
+            return getattr(resp, "status_code", None), text[:300]
+
     def deliver(self, subs: list[PushSub], payload: dict) -> int:
         """Send to each subscription, delete expired ones. Returns how many were sent."""
         gone = [s.id for s in subs if not self.send_one(s, payload)]

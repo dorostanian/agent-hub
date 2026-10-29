@@ -92,3 +92,58 @@ export function longpress(node: HTMLElement, fn: () => void) {
     destroy: cancel,
   };
 }
+
+/** Rubber-band offset for a right swipe: follows the finger, then resists past `max`. */
+export function swipeOffset(dx: number, max = 90): number {
+  if (dx <= 0) return 0;
+  return dx <= max ? dx : max + (dx - max) * 0.25;
+}
+
+/** Svelte action: swipe right on touch. Calls `move(dx)` while dragging and `end(dx)` on release.
+ * Locks to horizontal only after a clearly horizontal move, so vertical scroll keeps working. */
+export function swipe(node: HTMLElement, opts: { move: (dx: number) => void; end: (dx: number) => void }) {
+  let x0 = 0;
+  let y0 = 0;
+  let mode: 'idle' | 'pending' | 'h' | 'v' = 'idle';
+  node.style.touchAction = 'pan-y';
+  const start = (e: TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    x0 = e.touches[0].clientX;
+    y0 = e.touches[0].clientY;
+    mode = 'pending';
+  };
+  const move = (e: TouchEvent) => {
+    if (mode === 'idle' || mode === 'v') return;
+    const dx = e.touches[0].clientX - x0;
+    const dy = e.touches[0].clientY - y0;
+    if (mode === 'pending') {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      mode = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.5 ? 'h' : 'v';
+      if (mode === 'v') return;
+    }
+    opts.move(swipeOffset(dx));
+  };
+  const end = (e: TouchEvent) => {
+    if (mode === 'h') opts.end(swipeOffset((e.changedTouches[0]?.clientX ?? x0) - x0));
+    mode = 'idle';
+  };
+  const cancel = () => {
+    if (mode === 'h') opts.end(0);
+    mode = 'idle';
+  };
+  node.addEventListener('touchstart', start, { passive: true });
+  node.addEventListener('touchmove', move, { passive: true });
+  node.addEventListener('touchend', end);
+  node.addEventListener('touchcancel', cancel);
+  return {
+    update(next: typeof opts) {
+      opts = next;
+    },
+    destroy() {
+      node.removeEventListener('touchstart', start);
+      node.removeEventListener('touchmove', move);
+      node.removeEventListener('touchend', end);
+      node.removeEventListener('touchcancel', cancel);
+    },
+  };
+}

@@ -3,13 +3,14 @@
 import asyncio
 import time
 from typing import Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .core import get_db, now
+from .core import get_db, iso, now
 from .models import PushSub
 from .push import DEFAULTS, host_settings
 
@@ -115,10 +116,29 @@ async def test(body: DeviceIn, request: Request, s: Session = Depends(get_db)):
         "tag": "test",
         "event": "test",
     }
-    sent = await asyncio.to_thread(request.app.state.pusher.deliver, [sub], payload)
-    if not sent:
-        raise HTTPException(410, "subscription expired, enable notifications again")
-    return {"ok": True}
+    status, error = await asyncio.to_thread(request.app.state.pusher.send_test, sub, payload)
+    if status in (404, 410):
+        s.delete(sub)
+        s.commit()
+        raise HTTPException(410, f"push service {status}: subscription expired, enable again")
+    if error:
+        raise HTTPException(502, f"push service {status}: {error}")
+    return {"ok": True, "status": status}
+
+
+@router.get("/devices")
+async def devices(s: Session = Depends(get_db)):
+    """Registered devices: label (user agent), push service host and creation date."""
+    rows = s.scalars(select(PushSub).order_by(PushSub.created_at))
+    return [
+        {
+            "device_id": p.device_id,
+            "label": p.label,
+            "service": urlsplit(p.endpoint).hostname,
+            "created_at": iso(p.created_at),
+        }
+        for p in rows
+    ]
 
 
 @router.post("/presence")

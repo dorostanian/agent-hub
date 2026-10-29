@@ -52,7 +52,13 @@ export const api = {
     ),
   putPushSettings: (device_id: string, host: string, settings: PushSettings) =>
     req<PushSettings>('PUT', '/api/push/settings', { device_id, host, settings }),
-  pushTest: (device_id: string) => req('POST', '/api/push/test', { device_id }),
+  pushTest: (device_id: string) =>
+    req<{ ok: boolean; status: number | null }>('POST', '/api/push/test', { device_id }),
+  pushDevices: () =>
+    req<{ device_id: string; label: string; service: string | null; created_at: string | null }[]>(
+      'GET',
+      '/api/push/devices',
+    ),
   presence: (device_id: string, host: string | null) =>
     req('POST', '/api/push/presence', { device_id, host }),
   answer: (id: number, type: string, value: unknown) =>

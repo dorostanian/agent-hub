@@ -2,7 +2,7 @@
   import { Copy, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { answer, store } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { clock, copy, enhance, longpress, plain, speak } from '../lib/util';
+  import { clock, copy, enhance, longpress, plain, speak, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
 
   let { m, quoted }: { m: Msg; quoted?: Msg } = $props();
@@ -10,6 +10,28 @@
   const chosen = $derived(m.answer?.value);
   let picks = $state<string[]>([]);
   let viewing = $state<string | null>(null);
+
+  // swipe right to reply (touch)
+  const THRESHOLD = 60;
+  let dx = $state(0);
+  let dragging = $state(false);
+  let buzzed = false;
+  const swipeOpts = {
+    move(d: number) {
+      dragging = true;
+      dx = d;
+      if (d >= THRESHOLD && !buzzed) {
+        buzzed = true;
+        navigator.vibrate?.(8);
+      } else if (d < THRESHOLD) buzzed = false;
+    },
+    end(d: number) {
+      dragging = false;
+      dx = 0;
+      buzzed = false;
+      if (d >= THRESHOLD && m.id > 0) reply();
+    },
+  };
 
   const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo' };
 
@@ -27,8 +49,17 @@
   }
 </script>
 
-<div id="m{m.id}" class="group flex {mine ? 'justify-end' : 'justify-start'}" use:longpress={reply}>
-  <div class="flex max-w-[88%] flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'}">
+<div id="m{m.id}" class="group relative flex {mine ? 'justify-end' : 'justify-start'}" use:longpress={reply} use:swipe={swipeOpts}>
+  {#if dx > 0}
+    <span
+      class="pointer-events-none absolute top-1/2 left-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-line/70 text-mute"
+      style="opacity: {Math.min(1, dx / THRESHOLD)}; transform: translateY(-50%) scale({0.6 + 0.4 * Math.min(1, dx / THRESHOLD)})"
+    ><Reply size={14} /></span>
+  {/if}
+  <div
+    class="flex max-w-[88%] flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'} {dragging ? '' : 'transition-transform duration-200'}"
+    style={dx ? `transform: translateX(${dx}px)` : undefined}
+  >
     <div
       class="rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
         {mine ? 'rounded-br-md bg-mine' : 'rounded-bl-md border border-line bg-raised'}
@@ -110,8 +141,8 @@
       {#if m.failed}<TriangleAlert size={11} class="text-danger" /> failed{/if}
       <span>{clock(m.created_at)}</span>
       {#if m.id > 0}
+        <button class="rounded p-0.5 opacity-70 hover:text-ink hover:opacity-100" title="Reply" aria-label="Reply" onclick={reply}><Reply size={12} /></button>
         <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-60">
-          <button class="rounded p-0.5 hover:text-ink" title="Reply" onclick={reply}><Reply size={12} /></button>
           <button class="rounded p-0.5 hover:text-ink" title="Copy" onclick={() => copy(plain(m.html) || m.text)}><Copy size={12} /></button>
           <button class="rounded p-0.5 hover:text-ink" title="Read aloud" onclick={() => speak(plain(m.html) || m.text)}><Volume2 size={12} /></button>
         </span>

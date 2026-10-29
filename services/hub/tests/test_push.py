@@ -135,3 +135,44 @@ def test_expired_subscription_removed(client, app, monkeypatch):
     assert wait_for(lambda: remaining() == ["device-live"])
     assert client.post("/api/push/test", json={"device_id": "device-live"}).status_code == 200
     assert client.post("/api/push/test", json={"device_id": "device-dead"}).status_code == 404
+
+
+def test_push_test_reports_status_ignores_rules_and_lists_devices(client, monkeypatch):
+    calls = []
+
+    def fake(info, data, **kw):
+        calls.append(info["endpoint"])
+        if info["endpoint"].endswith("bad"):
+            resp = SimpleNamespace(status_code=403, text="invalid JWT")
+            raise WebPushException("forbidden", response=resp)
+        if info["endpoint"].endswith("gone"):
+            raise WebPushException("gone", response=SimpleNamespace(status_code=410, text=""))
+        return SimpleNamespace(status_code=201)
+
+    monkeypatch.setattr(push, "webpush", fake)
+    subscribe(client, "device-good", "https://fcm.googleapis.com/fcm/send/good")
+    subscribe(client, "device-bad", "https://web.push.apple.com/bad")
+    subscribe(client, "device-gone", "https://push.example/gone")
+    # muted, quiet all day and viewing this host: the test still goes out, only to this device
+    client.put(
+        "/api/push/settings",
+        json={
+            "device_id": "device-good",
+            "host": "test-node",
+            "settings": {"muted_until": "2999-01-01T00:00:00Z", "quiet_start": "00:00"},
+        },
+    )
+    client.post("/api/push/presence", json={"device_id": "device-good", "host": "test-node"})
+    r = client.post("/api/push/test", json={"device_id": "device-good"})
+    assert r.json() == {"ok": True, "status": 201}
+    assert calls == ["https://fcm.googleapis.com/fcm/send/good"]
+    bad = client.post("/api/push/test", json={"device_id": "device-bad"})
+    assert bad.status_code == 502 and bad.json()["detail"] == "push service 403: invalid JWT"
+    gone = client.post("/api/push/test", json={"device_id": "device-gone"})
+    assert gone.status_code == 410
+    listed = client.get("/api/push/devices").json()
+    assert [(d["device_id"], d["service"]) for d in listed] == [
+        ("device-good", "fcm.googleapis.com"),
+        ("device-bad", "web.push.apple.com"),
+    ]
+    assert listed[0]["created_at"] and "endpoint" not in listed[0]
