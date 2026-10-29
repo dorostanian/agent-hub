@@ -10,6 +10,7 @@ export type Agent = {
   started_at: string | null;
   last_at: string | null;
   last_activity: string;
+  kind?: 'scheduled' | 'work';
   tail: Activity[];
 };
 
@@ -31,6 +32,11 @@ export type Host = {
   master_state: string;
   status_html: string;
   status_at: string | null;
+  activity?: {
+    now?: string;
+    kind?: 'scheduled' | 'work';
+    last?: { text: string; at: string | null; kind?: 'scheduled' | 'work' };
+  };
   agents: { session?: string | null; active?: Agent[]; finished?: Agent[] };
   commands: Command[];
   prefs: { voice_replies?: boolean };
@@ -64,6 +70,7 @@ export type Msg = {
   answer: { type: string; value: unknown } | null;
   reactions: string[];
   audio_url: string | null;
+  images?: string[] | null;
   user: string | null;
   created_at: string;
   pending?: boolean;

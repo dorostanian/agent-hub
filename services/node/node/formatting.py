@@ -3,7 +3,13 @@
 import html
 import re
 
-TAGS = {"button": "[button] ", "form": "[form] ", "select": "[select] ", "voice": "[voice] "}
+TAGS = {
+    "button": "[button] ",
+    "form": "[form] ",
+    "select": "[select] ",
+    "voice": "[voice] ",
+    "photo": "[photo] ",
+}
 
 
 def one_line(text: str) -> str:
@@ -17,6 +23,11 @@ def format_inbound(p: dict) -> str:
     if p.get("reply_to"):
         line += f" [reply to #w{p['reply_to']}: {one_line(p.get('reply_text') or '')[:300]}]"
     return line
+
+
+def format_photo(p: dict, paths: list[str]) -> str:
+    """`[#w<id>] [photo] <abs path> [<abs path> ...] <caption>`: paths first, caption last."""
+    return format_inbound({**p, "kind": "photo", "text": " ".join([*paths, p.get("text") or ""])})
 
 
 def speakable(text: str, limit: int = 3000) -> str:

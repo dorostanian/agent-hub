@@ -65,7 +65,7 @@ def get_host(s: Session, name: str, create: bool = False) -> Host:
         return host
     if not create:
         raise HTTPException(404, f"unknown host {name}")
-    host = Host(name=name, created_at=now(), agents={}, commands=[], prefs={})
+    host = Host(name=name, created_at=now(), agents={}, activity={}, commands=[], prefs={})
     s.add(host)
     s.commit()
     return host
@@ -87,6 +87,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "master_state": h.master_state,
         "status_html": h.status_html,
         "status_at": iso(h.status_at),
+        "activity": h.activity or {},
         "agents": h.agents or {},
         "commands": h.commands or [],
         "prefs": h.prefs or {},
@@ -110,6 +111,7 @@ def msg_json(m: Message, host_name: str) -> dict:
         "answer": m.answer,
         "reactions": m.reactions or [],
         "audio_url": m.audio_url,
+        "images": m.images,
         "user": m.user,
         "created_at": iso(m.created_at),
     }
@@ -150,6 +152,7 @@ def user_message(
     text: str,
     reply_to: int | None = None,
     audio_url: str | None = None,
+    images: list[str] | None = None,
 ) -> Message:
     """Store a user-to-agent message and queue it for the node."""
     ctx = reply_context(s, h, reply_to)
@@ -162,6 +165,7 @@ def user_message(
         reply_to=ctx["reply_to"],
         reactions=[],
         audio_url=audio_url,
+        images=images,
         user=request.headers.get("tailscale-user-login"),
         created_at=now(),
     )
@@ -170,6 +174,9 @@ def user_message(
     publish_msg(request, m, h)
     if kind == "voice":
         enqueue(request, s, h, {"cmd": "voice", "id": m.id, "audio_url": audio_url, **ctx})
+    elif kind == "photo":
+        payload = {"cmd": "photo", "id": m.id, "images": images, "text": text, **ctx}
+        enqueue(request, s, h, payload)
     else:
         enqueue(request, s, h, {"cmd": "deliver", "id": m.id, "kind": kind, "text": text, **ctx})
     return m

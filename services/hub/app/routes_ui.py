@@ -34,6 +34,16 @@ AUDIO_EXT = {
     "audio/x-m4a": "m4a",
     "audio/aac": "aac",
 }
+IMAGE_EXT = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/webp": "webp",
+    "image/heic": "heic",
+    "image/heif": "heif",
+}
+MAX_PHOTO_BYTES = 15 * 1024 * 1024
+MAX_PHOTOS = 10
 
 
 def save_media(request: Request, upload: UploadFile) -> str:
@@ -88,6 +98,37 @@ async def voice(
     h = get_host(s, name)
     url = save_media(request, file)
     return msg_json(user_message(request, s, h, "voice", "", reply_to, audio_url=url), h.name)
+
+
+@router.post("/hosts/{name}/photos")
+async def photos(
+    name: str,
+    request: Request,
+    files: list[UploadFile] = File(...),
+    text: str = Form(""),
+    reply_to: int | None = Form(None),
+    s: Session = Depends(get_db),
+):
+    h = get_host(s, name)
+    if len(files) > MAX_PHOTOS:
+        raise HTTPException(400, f"at most {MAX_PHOTOS} photos per message")
+    blobs = []
+    for f in files:
+        ext = IMAGE_EXT.get((f.content_type or "").split(";")[0])
+        if not ext:
+            raise HTTPException(415, f"not a supported image: {f.content_type}")
+        data = f.file.read(MAX_PHOTO_BYTES + 1)
+        if len(data) > MAX_PHOTO_BYTES:
+            raise HTTPException(413, "photo larger than 15 MB")
+        blobs.append((ext, data))
+    media: Path = request.app.state.media_dir
+    urls = []
+    for ext, data in blobs:
+        fname = f"{uuid.uuid4().hex}.{ext}"
+        (media / fname).write_bytes(data)
+        urls.append(f"/media/{fname}")
+    m = user_message(request, s, h, "photo", text.strip(), reply_to, images=urls)
+    return msg_json(m, h.name)
 
 
 @router.post("/hosts/{name}/read")

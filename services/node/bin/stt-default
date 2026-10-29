@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Speech to text: stt-default <audio file>  -> prints the transcript.
+# Any input ffmpeg reads (webm, ogg, m4a/mp4 from iOS Safari, wav) is first converted to 16 kHz mono wav.
 # 1) Parakeet (MLX) if PARAKEET_DIR is set (needs $PARAKEET_DIR/stt.py and $PARAKEET_DIR/.venv).
-# 2) Fallback: ffmpeg to 16 kHz mono wav, then whisper.cpp (WHISPER_BIN, WHISPER_MODEL).
+# 2) Fallback: whisper.cpp (WHISPER_BIN, WHISPER_MODEL).
 set -euo pipefail
 in="${1:?usage: stt-default <audio file>}"
 FFMPEG="${FFMPEG:-$(command -v ffmpeg || echo /opt/homebrew/bin/ffmpeg)}"
 WHISPER_BIN="${WHISPER_BIN:-$(command -v whisper-cli || echo /opt/homebrew/bin/whisper-cli)}"
 
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+"$FFMPEG" -loglevel error -y -i "$in" -ar 16000 -ac 1 "$tmp/in.wav"
+
 if [[ -n "${PARAKEET_DIR:-}" && -x "$PARAKEET_DIR/.venv/bin/python" ]]; then
-  if out=$("$PARAKEET_DIR/.venv/bin/python" "$PARAKEET_DIR/stt.py" "$in" 2>/dev/null) && [[ -n "$out" ]]; then
+  if out=$(PATH="$(dirname "$FFMPEG"):$PATH" "$PARAKEET_DIR/.venv/bin/python" "$PARAKEET_DIR/stt.py" "$tmp/in.wav" 2>/dev/null) && [[ -n "$out" ]]; then
     echo "$out"
     exit 0
   fi
 fi
 
 : "${WHISPER_MODEL:?set WHISPER_MODEL (ggml model file) or PARAKEET_DIR}"
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-"$FFMPEG" -loglevel error -y -i "$in" -ar 16000 -ac 1 "$tmp/in.wav"
 "$WHISPER_BIN" -m "$WHISPER_MODEL" -l auto -nt -np -f "$tmp/in.wav" 2>/dev/null | sed 's/^ *//' | grep -v '^$' | paste -sd ' ' -

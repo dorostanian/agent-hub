@@ -3,13 +3,14 @@
   import { currentHost } from '../lib/store.svelte';
   import { clock, enhance } from '../lib/util';
 
+  let { bare = false }: { bare?: boolean } = $props();
   const host = $derived(currentHost());
   let open = $state(true);
 </script>
 
 {#if host?.status_html}
-  <div class="mx-auto w-full max-w-3xl px-3 pt-3 md:px-6">
-    <div class="rounded-xl border border-line bg-raised/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+  <div class={bare ? '' : 'mx-auto w-full max-w-3xl px-3 pt-3 md:px-6'}>
+    <div class={bare ? '' : 'rounded-xl border border-line bg-raised/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'}>
       <button class="flex w-full items-center gap-2 px-3.5 py-2 text-left" onclick={() => (open = !open)}>
         <Pin size={12} class="text-accent" />
         <span class="text-[11px] font-medium tracking-wide text-mute uppercase">Status</span>

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import shlex
 import tempfile
 import time
@@ -16,7 +17,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 from . import agents, commands, config, tmux
-from .formatting import format_inbound, one_line, speakable
+from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
 
@@ -61,6 +62,9 @@ class Node:
         )
         self.prefs: dict = {}
         self.tasks: set[asyncio.Task] = set()
+        self.last_activity: dict = {"text": "", "at": None}
+        pat = cfg.scheduled_pattern
+        self.scheduled_re = re.compile(pat) if pat else None
 
     # inbound: hub -> agent
 
@@ -91,6 +95,18 @@ class Node:
                 log.warning("stt failed: %s", e)
                 return "(transcription failed)"
 
+    async def save_photos(self, mid: int, urls: list[str]) -> list[str]:
+        """Download the message's photos into PHOTO_DIR and return their absolute paths."""
+        self.cfg.photo_dir.mkdir(parents=True, exist_ok=True)
+        paths = []
+        for i, url in enumerate(urls, 1):
+            r = await self.client.get(f"{self.cfg.hub_url}{url}")
+            r.raise_for_status()
+            path = self.cfg.photo_dir.resolve() / f"w{mid}-{i}{Path(url).suffix}"
+            path.write_bytes(r.content)
+            paths.append(str(path))
+        return paths
+
     async def handle(self, p: dict) -> None:
         cmd, target = p.get("cmd"), self.cfg.tmux_target
         if cmd == "deliver":
@@ -99,6 +115,9 @@ class Node:
             text = await self.transcribe(p["audio_url"])
             await self.client.post(f"/messages/{p['id']}/transcript", json={"text": text})
             await self.inject(format_inbound({**p, "kind": "voice", "text": text}))
+        elif cmd == "photo":
+            paths = await self.save_photos(p["id"], p.get("images") or [])
+            await self.inject(format_photo(p, paths))
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.send_key, target, "Escape")
         elif cmd == "raw":
@@ -141,10 +160,24 @@ class Node:
 
     def snapshot(self) -> dict:
         try:
-            state = tmux.master_state(tmux.capture(self.cfg.tmux_target))
+            pane = tmux.capture(self.cfg.tmux_target)
+            state = tmux.master_state(pane)
         except Exception:  # noqa: BLE001
-            state = "unknown"
-        return {"master_state": state, "agents": agents.scan(self.cfg.project_dir)}
+            pane, state = "", "unknown"
+        now = tmux.pane_activity(pane) if state in ("busy", "compacting") else ""
+        if state == "compacting" and not now:
+            now = "Compacting…"
+        scan = agents.scan(self.cfg.project_dir, pattern=self.scheduled_re)
+        prompt = agents.INDEX.last_prompt
+        kind = "scheduled" if now and agents.is_scheduled(prompt, "", self.scheduled_re) else "work"
+        if now and (now, kind) != (self.last_activity["text"], self.last_activity.get("kind")):
+            stamp = datetime.now(UTC).isoformat(timespec="seconds")
+            self.last_activity = {"text": now, "at": stamp, "kind": kind}
+        return {
+            "master_state": state,
+            "activity": {"now": now, "kind": kind, "last": self.last_activity},
+            "agents": scan,
+        }
 
     async def watch_loop(self) -> None:
         last, last_post = None, 0.0

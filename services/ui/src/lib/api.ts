@@ -27,6 +27,13 @@ export const api = {
     if (reply_to) fd.append('reply_to', String(reply_to));
     return req<Msg>('POST', `${h(host)}/voice`, fd);
   },
+  photos: (host: string, files: File[], text: string, reply_to?: number | null) => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append('files', f, f.name || 'photo'));
+    fd.append('text', text);
+    if (reply_to) fd.append('reply_to', String(reply_to));
+    return req<Msg>('POST', `${h(host)}/photos`, fd);
+  },
   read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),
   control: (host: string, action: string, extra: { agent_id?: string; text?: string } = {}) =>
     req('POST', `${h(host)}/control`, { action, ...extra }),

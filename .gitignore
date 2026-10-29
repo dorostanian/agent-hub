@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 node_modules/
 services/hub/data/
+services/node/data/
 services/hub/static/
 services/node/commands.json
 .DS_Store

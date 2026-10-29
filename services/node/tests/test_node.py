@@ -1,16 +1,20 @@
 import asyncio
 import json
 import os
+import re
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
 import httpx
+import pytest
 
 from node import agents, commands
 from node.config import Config
-from node.formatting import format_inbound, one_line, speakable
+from node.formatting import format_inbound, format_photo, one_line, speakable
 from node.main import Node
-from node.tmux import input_line, master_state
+from node.tmux import input_line, master_state, pane_activity
 
 
 def jl(*rows) -> str:
@@ -122,6 +126,62 @@ def test_master_state_and_input_line():
     assert input_line(idle) == ""
 
 
+BUSY_PANE = """\
+⏺ I'll build the UI now.
+
+⏺ Bash(cd services/ui && npm run build)
+  ⎿  Running…
+
+⏺ Read(services/ui/src/App.svelte)
+  ⎿  Read 94 lines
+
+✶ Building the status line… (1m 12s · ↓ 3.4k tokens · esc to interrupt)
+
+──────────────────────────────────────────
+❯ [web] [#w9] Read 3 files please
+──────────────────────────────────────────
+  ⏵⏵ bypass permissions on (shift+tab to cycle)
+  ⏺ main
+"""
+
+SUMMARY_PANE = """\
+⏺ Checking the logs.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+· Thinking… (4s · esc to interrupt)
+
+──────────
+❯ \n──────────
+"""
+
+
+def test_pane_activity():
+    assert pane_activity(BUSY_PANE) == (
+        "Building the status line… · Read(services/ui/src/App.svelte)"
+    )
+    assert master_state(BUSY_PANE) == "busy"
+    assert pane_activity(SUMMARY_PANE) == "Thinking… · Ran 2 shell commands"
+    assert pane_activity("⏺ Agent(build things)\n❯ ") == "Agent(build things)"
+    assert pane_activity("out\n────\n❯ \n────") == ""
+    long = pane_activity("⏺ Bash(" + "x" * 300 + ")\n❯ ")
+    assert len(long) == 140 and long.endswith("…")
+
+
+def test_snapshot_reports_activity(tmp_path, monkeypatch):
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    node.cfg.project_dir = tmp_path
+    monkeypatch.setattr("node.tmux.capture", lambda target: BUSY_PANE)
+    snap = node.snapshot()
+    assert snap["master_state"] == "busy"
+    assert snap["activity"]["now"].startswith("Building the status line…")
+    assert snap["activity"]["last"]["text"] == snap["activity"]["now"]
+    monkeypatch.setattr("node.tmux.capture", lambda target: "done\n────\n❯ \n────")
+    snap = node.snapshot()
+    assert snap["master_state"] == "idle" and snap["activity"]["now"] == ""
+    assert snap["activity"]["last"]["text"].startswith("Building the status line…")
+
+
 def node_with(tmp_path, handler) -> Node:
     cfg = Config(
         name="n1",
@@ -184,3 +244,159 @@ def test_voice_transcribes_and_injects(tmp_path):
     assert (tmp_path / "inbox.log").read_text().split("\t")[
         1
     ] == "[#w4] [voice] transcript of webm\n"
+
+
+def test_format_photo():
+    p = {"id": 7, "text": "what is this?\nzoom in", "reply_to": 5, "reply_text": "earlier"}
+    assert format_photo(p, ["/d/w7-1.jpg", "/d/w7-2.png"]) == (
+        "[#w7] [photo] /d/w7-1.jpg /d/w7-2.png what is this? ↵ zoom in [reply to #w5: earlier]"
+    )
+    assert format_photo({"id": 8, "text": ""}, ["/d/w8-1.jpg"]) == "[#w8] [photo] /d/w8-1.jpg"
+
+
+def test_photo_saved_and_injected(tmp_path):
+    def handler(req: httpx.Request):
+        return httpx.Response(200, content=req.url.path.encode())
+
+    node = node_with(tmp_path, handler)
+    node.cfg.photo_dir = tmp_path / "photos"
+    msg = {"cmd": "photo", "id": 9, "images": ["/media/a.jpg", "/media/b.png"], "text": "hi"}
+    asyncio.run(node.handle(msg))
+    a, b = (tmp_path / "photos").resolve() / "w9-1.jpg", (
+        tmp_path / "photos"
+    ).resolve() / "w9-2.png"
+    assert a.read_bytes() == b"/media/a.jpg" and b.read_bytes() == b"/media/b.png"
+    line = (tmp_path / "inbox.log").read_text().rstrip("\n").split("\t")[1]
+    assert line == f"[#w9] [photo] {a} {b} hi"
+
+
+STT = Path(__file__).resolve().parent.parent / "bin" / "stt-default"
+
+
+def _stt_env() -> dict | None:
+    from dotenv import dotenv_values
+
+    env = {
+        **os.environ,
+        **{k: v for k, v in dotenv_values(STT.parent.parent / ".env").items() if v},
+    }
+    have_engine = env.get("PARAKEET_DIR") or env.get("WHISPER_MODEL")
+    if not (shutil.which("say") and shutil.which("ffmpeg") and have_engine):
+        return None
+    return env
+
+
+@pytest.mark.skipif(_stt_env() is None, reason="needs say, ffmpeg and a local STT engine")
+def test_stt_default_accepts_m4a(tmp_path):
+    """iOS Safari records audio/mp4 (.m4a); the STT script must transcribe it."""
+    aiff, m4a = tmp_path / "v.aiff", tmp_path / "v.m4a"
+    subprocess.run(["say", "-o", str(aiff), "hello world, testing voice"], check=True)
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", str(aiff), "-c:a", "aac", str(m4a)], check=True
+    )
+    out = subprocess.run(
+        [str(STT), str(m4a)], env=_stt_env(), capture_output=True, text=True, timeout=300
+    )
+    assert out.returncode == 0, out.stderr
+    assert "hello" in out.stdout.lower()
+
+
+def master_line(kind: str, **kw) -> dict:
+    if kind == "prompt":
+        return {"type": "user", "message": {"role": "user", "content": kw["text"]}}
+    if kind == "agent":
+        call = {"type": "tool_use", "id": kw["id"], "name": "Agent", "input": {}}
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}, call]}}
+    return {
+        "type": "user",
+        "message": {"content": [{"type": "tool_result", "tool_use_id": kw["id"], "content": "x"}]},
+    }
+
+
+def scheduled_project(tmp: Path) -> Path:
+    sid = "sess"
+    (tmp / f"{sid}.jsonl").write_text(
+        jl(
+            master_line("prompt", text="[scheduled] mail-watch"),
+            master_line("agent", id="t-mail"),
+            master_line("result", id="t-mail"),
+            {"type": "user", "isMeta": True, "message": {"content": "meta noise"}},
+            master_line("prompt", text="[web] [#w12] build the status line"),
+            {"type": "user", "message": {"content": "<task-notification>done</task-notification>"}},
+            master_line("agent", id="t-work"),
+            master_line(
+                "prompt", text=[{"type": "text", "text": "[web] [#w13] [scheduled] brief"}]
+            ),
+            master_line("agent", id="t-web-sched"),
+            master_line("prompt", text="fix the bug"),
+        )
+    )
+    sub = tmp / sid / "subagents"
+    sub.mkdir(parents=True)
+    for aid, tool, desc in (
+        ("m", "t-mail", "Inbox sweep"),
+        ("w", "t-work", "Status line"),
+        ("s", "t-web-sched", "Brief"),
+        ("u", "t-unknown", "Mail-watch fallback"),
+        ("x", "t-unknown2", "Refactor api"),
+    ):
+        (sub / f"agent-{aid}.meta.json").write_text(
+            json.dumps({"description": desc, "toolUseId": tool, "agentType": "general-purpose"})
+        )
+    return tmp
+
+
+def test_scan_classifies_scheduled_agents(tmp_path):
+    index = agents.SessionIndex()
+    pattern = re.compile(agents.DEFAULT_SCHEDULED_PATTERN)
+    res = agents.scan(scheduled_project(tmp_path), pattern=pattern, index=index)
+    kinds = {a["id"]: a["kind"] for a in res["active"]}
+    assert kinds == {"m": "scheduled", "w": "work", "s": "scheduled", "u": "scheduled", "x": "work"}
+    assert index.last_prompt == "fix the bug"
+    # incremental: a new scheduled prompt appended later is picked up without re-reading
+    with (tmp_path / "sess.jsonl").open("a") as f:
+        f.write(jl(master_line("prompt", text="[scheduled] check-in")))
+    agents.scan(tmp_path, pattern=pattern, index=index)
+    assert index.last_prompt == "[scheduled] check-in"
+
+
+def test_is_scheduled():
+    assert agents.is_scheduled("[scheduled] check-in")
+    assert agents.is_scheduled("[web] [#w4] [scheduled] mail-watch")
+    assert not agents.is_scheduled("[web] [#w4] please check the mail")
+    pat = re.compile(agents.DEFAULT_SCHEDULED_PATTERN)
+    assert agents.is_scheduled("anything", "Morning brief prep", pat)
+    assert not agents.is_scheduled("build ui", "Refactor", pat)
+
+
+def test_master_activity_kind_follows_prompt(tmp_path, monkeypatch):
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    node.cfg.project_dir = scheduled_project(tmp_path)
+    monkeypatch.setattr(agents, "INDEX", agents.SessionIndex())
+    monkeypatch.setattr("node.tmux.capture", lambda target: BUSY_PANE)
+    assert node.snapshot()["activity"]["kind"] == "work"
+    with (tmp_path / "sess.jsonl").open("a") as f:
+        f.write(jl(master_line("prompt", text="[scheduled] mail-watch")))
+    snap = node.snapshot()
+    assert snap["activity"]["kind"] == "scheduled"
+    assert snap["activity"]["last"]["kind"] == "scheduled"
+
+
+def test_finished_limits_per_kind(tmp_path):
+    proj = scheduled_project(tmp_path)
+    sub = proj / "sess" / "subagents"
+    for p in sub.glob("agent-*.meta.json"):
+        p.unlink()
+    for n in range(12):
+        for kind, desc in (("s", "Hourly mail-watch"), ("w", "Refactor api")):
+            (sub / f"agent-{kind}{n}.meta.json").write_text(
+                json.dumps({"description": desc, "toolUseId": "none", "finished": True})
+            )
+            (sub / f"agent-{kind}{n}.jsonl").write_text(
+                jl({"type": "user", "timestamp": f"2026-10-29T05:{n:02d}:0{int(kind == 'w')}Z"})
+            )
+    pattern = re.compile(agents.DEFAULT_SCHEDULED_PATTERN)
+    res = agents.scan(proj, 3, 5, pattern=pattern, index=agents.SessionIndex())
+    kinds = [a["kind"] for a in res["finished"]]
+    assert kinds.count("work") == 3 and kinds.count("scheduled") == 5
+    assert res["finished"][0]["id"] == "w11"

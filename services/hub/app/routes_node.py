@@ -124,6 +124,8 @@ async def state(name: str, body: StateIn, request: Request, s: Session = Depends
                 "The tmux session is gone or not readable.",
             )
         h.master_state = body.master_state
+    if body.activity is not None:
+        h.activity = body.activity
     if body.agents is not None:
         was_active = {a["id"] for a in (h.agents or {}).get("active", [])}
         for a in body.agents.get("finished", []):

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bot, CircleStop, MessageSquare, Send, Terminal, X } from '@lucide/svelte';
+  import { Bot, CircleStop, Clock, MessageSquare, Send, Terminal, X } from '@lucide/svelte';
   import { control, currentHost, store } from '../lib/store.svelte';
   import { clock, elapsed } from '../lib/util';
 
@@ -30,12 +30,16 @@
   <div class="fixed inset-0 z-30 bg-black/20 md:bg-transparent" role="presentation" onclick={() => (store.agent = null)}></div>
   <section class="safe-top fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-panel shadow-xl md:w-[440px]">
     <div class="flex items-start gap-2 border-b border-line px-4 py-3">
-      <Bot size={16} class="mt-0.5 shrink-0 text-accent" />
+      {#if agent?.kind === 'scheduled'}
+        <Clock size={16} class="mt-0.5 shrink-0 text-mute" />
+      {:else}
+        <Bot size={16} class="mt-0.5 shrink-0 text-accent" />
+      {/if}
       <div class="min-w-0 flex-1">
         <div class="text-[13px] font-semibold">{agent?.description ?? store.agent}</div>
         {#if agent}
           <div class="mt-0.5 text-[11px] text-mute">
-            {agent.type} · {agent.finished ? 'finished' : `running ${elapsed(agent.started_at, store.now)}`}
+            {agent.kind === 'scheduled' ? 'scheduled · ' : ''}{agent.type} · {agent.finished ? 'finished' : `running ${elapsed(agent.started_at, store.now)}`}
             · <span class="font-mono">{agent.id}</span>
           </div>
         {:else}

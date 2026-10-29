@@ -19,6 +19,7 @@ class Host(Base):
     status_html: Mapped[str] = mapped_column(Text, default="")
     status_at: Mapped[datetime | None] = mapped_column(DateTime)
     agents: Mapped[dict] = mapped_column(JSON, default=dict)
+    activity: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     commands: Mapped[list] = mapped_column(JSON, default=list)
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
     last_read_id: Mapped[int] = mapped_column(default=0)
@@ -40,6 +41,7 @@ class Message(Base):
     answer: Mapped[dict | None] = mapped_column(JSON)
     reactions: Mapped[list] = mapped_column(JSON, default=list)
     audio_url: Mapped[str | None] = mapped_column(String(200))
+    images: Mapped[list | None] = mapped_column(JSON)
     user: Mapped[str | None] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime, index=True)
 

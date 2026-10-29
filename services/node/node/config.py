@@ -4,6 +4,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .agents import DEFAULT_SCHEDULED_PATTERN
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -24,6 +26,8 @@ class Config:
     stt_cmd: str = ""
     tts_cmd: str = ""
     poll_seconds: float = 2.0
+    photo_dir: Path = ROOT / "data" / "photos"
+    scheduled_pattern: str = ""
 
 
 def load() -> Config:
@@ -43,4 +47,6 @@ def load() -> Config:
         commands_file=Path(os.path.expanduser(os.getenv("COMMANDS_FILE", ROOT / "commands.json"))),
         stt_cmd=os.getenv("STT_CMD", str(ROOT / "bin" / "stt-default")),
         tts_cmd=os.getenv("TTS_CMD", str(ROOT / "bin" / "tts-default")),
+        scheduled_pattern=os.getenv("SCHEDULED_AGENT_PATTERN", DEFAULT_SCHEDULED_PATTERN),
+        photo_dir=Path(os.path.expanduser(os.getenv("PHOTO_DIR", ROOT / "data" / "photos"))),
     )

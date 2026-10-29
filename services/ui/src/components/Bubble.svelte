@@ -9,8 +9,9 @@
   const mine = $derived(m.direction === 'in');
   const chosen = $derived(m.answer?.value);
   let picks = $state<string[]>([]);
+  let viewing = $state<string | null>(null);
 
-  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice' };
+  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo' };
 
   function reply() {
     store.replyTo = m;
@@ -35,11 +36,20 @@
     >
       {#if m.reply_to}
         <button class="mb-1.5 block w-full rounded-md border-l-2 border-accent bg-line/30 px-2 py-1 text-left text-[11.5px] text-mute" onclick={jump}>
-          <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || '(voice)' : `#w${m.reply_to}`}</span>
+          <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || (quoted.images?.length ? '(photo)' : '(voice)') : `#w${m.reply_to}`}</span>
         </button>
       {/if}
       {#if mine && tag[m.kind]}
         <div class="mb-0.5 text-[10px] font-medium tracking-wide text-accent uppercase">{tag[m.kind]}</div>
+      {/if}
+      {#if m.images?.length}
+        <div class="mb-1 grid gap-1 {m.images.length > 1 ? 'grid-cols-2' : ''}">
+          {#each m.images as src (src)}
+            <button class="block overflow-hidden rounded-lg" onclick={() => (viewing = src)} aria-label="View photo">
+              <img {src} alt="" loading="lazy" class="max-h-64 w-full object-cover {m.images.length > 1 ? 'aspect-square' : ''}" />
+            </button>
+          {/each}
+        </div>
       {/if}
       {#if m.kind === 'voice' && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
@@ -109,3 +119,20 @@
     </div>
   </div>
 </div>
+
+{#if viewing}
+  <div
+    class="safe-top fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-3"
+    role="presentation"
+    onclick={() => (viewing = null)}
+  >
+    <img src={viewing} alt="" class="max-h-full max-w-full rounded-md object-contain" />
+    <a
+      href={viewing}
+      target="_blank"
+      rel="noopener"
+      class="absolute right-3 bottom-[max(env(safe-area-inset-bottom),0.75rem)] rounded-full bg-white/15 px-3 py-1 text-[11.5px] text-white"
+      onclick={(e) => e.stopPropagation()}
+    >Open original</a>
+  </div>
+{/if}

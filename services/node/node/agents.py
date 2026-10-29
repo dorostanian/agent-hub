@@ -1,10 +1,68 @@
 """Subagent detection from the newest session transcript folder."""
 
 import json
+import re
 from pathlib import Path
 
 TAIL_BYTES = 64 * 1024
 _cache: dict[Path, tuple[tuple[float, int], dict]] = {}
+SCHEDULED_PROMPT = re.compile(r"^(?:\[web\] )?(?:\[#w\d+\] )?\[scheduled\]")
+AGENT_CALL = re.compile(rb'"name":\s*"Agent"')
+USER_LINE = re.compile(rb'"type":\s*"user"')
+DEFAULT_SCHEDULED_PATTERN = r"(?i)mail-?watch|check-?in|morning brief|/update"
+
+
+class SessionIndex:
+    """Reads the master session transcript incrementally and remembers, for every Agent
+    tool call, the human prompt that preceded it."""
+
+    def __init__(self) -> None:
+        self.path: Path | None = None
+        self.offset = 0
+        self.last_prompt = ""
+        self.spawned: dict[str, str] = {}
+
+    def update(self, path: Path) -> None:
+        if path != self.path:
+            self.__init__()
+            self.path = path
+        try:
+            with path.open("rb") as f:
+                f.seek(self.offset)
+                chunk = f.read()
+        except OSError:
+            return
+        end = chunk.rfind(b"\n") + 1
+        self.offset += end
+        for line in chunk[:end].split(b"\n"):
+            if AGENT_CALL.search(line) or (USER_LINE.search(line) and b'"tool_result"' not in line):
+                try:
+                    self.feed(json.loads(line))
+                except ValueError:
+                    continue
+
+    def feed(self, e: dict) -> None:
+        content = (e.get("message") or {}).get("content")
+        if e.get("type") == "user" and not e.get("isMeta"):
+            if isinstance(content, list):
+                content = " ".join(c.get("text", "") for c in content if c.get("type") == "text")
+            text = (content or "").strip() if isinstance(content, str) else ""
+            if text and not text.startswith("<"):
+                self.last_prompt = text[:300]
+        elif e.get("type") == "assistant" and isinstance(content, list):
+            for c in content:
+                if c.get("type") == "tool_use" and c.get("name") == "Agent" and c.get("id"):
+                    self.spawned[c["id"]] = self.last_prompt
+
+
+INDEX = SessionIndex()
+
+
+def is_scheduled(prompt: str, description: str = "", pattern: re.Pattern | None = None) -> bool:
+    """`[scheduled]` prompts are background jobs; else try the pattern on prompt and description."""
+    if SCHEDULED_PROMPT.match(prompt):
+        return True
+    return bool(pattern and (pattern.search(prompt) or pattern.search(description)))
 
 
 def newest_session(project_dir: Path) -> Path | None:
@@ -93,6 +151,7 @@ def agent_info(meta_path: Path) -> dict | None:
         "id": meta_path.name.removeprefix("agent-").removesuffix(".meta.json"),
         "type": meta.get("agentType", ""),
         "description": meta.get("description", ""),
+        "tool_use_id": meta.get("toolUseId"),
         "depth": meta.get("spawnDepth"),
         "shape": meta.get("requestShape"),
         "finished": bool(meta.get("finished")),
@@ -105,12 +164,29 @@ def agent_info(meta_path: Path) -> dict | None:
     return info
 
 
-def scan(project_dir: Path, finished_limit: int = 8) -> dict:
+def scan(
+    project_dir: Path,
+    finished_limit: int = 8,
+    scheduled_limit: int = 16,
+    pattern: re.Pattern | None = None,
+    index: SessionIndex | None = None,
+) -> dict:
     session = newest_session(project_dir)
     if not session:
         return {"session": None, "active": [], "finished": []}
+    index = index or INDEX
+    index.update(session)
     sub = project_dir / session.stem / "subagents"
-    infos = [i for p in sub.glob("agent-*.meta.json") if (i := agent_info(p))]
+    infos = []
+    for p in sub.glob("agent-*.meta.json"):
+        if info := agent_info(p):
+            prompt = index.spawned.get(info["tool_use_id"] or "", "")
+            scheduled = is_scheduled(prompt, info["description"], pattern)
+            infos.append({**info, "kind": "scheduled" if scheduled else "work"})
     active = sorted((i for i in infos if not i["finished"]), key=lambda i: i["started_at"] or "9")
     done = sorted((i for i in infos if i["finished"]), key=lambda i: i["last_at"] or "")
-    return {"session": session.stem, "active": active, "finished": done[::-1][:finished_limit]}
+    done = done[::-1]
+    work = [i for i in done if i["kind"] == "work"][:finished_limit]
+    sched = [i for i in done if i["kind"] == "scheduled"][:scheduled_limit]
+    finished = sorted(work + sched, key=lambda i: i["last_at"] or "", reverse=True)
+    return {"session": session.stem, "active": active, "finished": finished}

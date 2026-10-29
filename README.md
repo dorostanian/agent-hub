@@ -10,7 +10,10 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 - Pinned status card per assistant (Working on / Waiting on you / Done today)
 - Master state (idle, busy, compacting) with an Interrupt button
 - Active subagents as live chips (elapsed time, last activity) with Stop, Message and transcript view; recently finished agents collapsible
-- Voice: hold-to-record (mobile) or click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
+- Scheduled background jobs (mail-watch, check-in, ...) kept apart from real work: one muted clock chip instead of cards
+- Slim status line above the composer: state, what the master is doing now, active subagents; tap for the full status
+- Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
+- Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message via the browser
 - Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
 - Web Push notifications per device and per host: event types, mute, quiet hours, app badge
 - PWA: add to Home Screen on iOS and Android
@@ -57,12 +60,13 @@ deploy/  launchd template for the node
   [web] [#w14] [form] {"qty":2,"gift":true}
   [web] [#w15] [select] alpha, gamma
   [web] [#w16] [voice] transcript of the voice note
+  [web] [#w17] [photo] /abs/path/w17-1.jpg /abs/path/w17-2.png optional caption
   ```
 
   With `INBOX_LOG` set, the node appends `<ISO time>\t[#w12] text` to that file instead, for an existing bridge to pick up.
   Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`.
 - **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
-- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting") and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes.
+- **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity) and the newest session's `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes.
 
 ## Setup
 
@@ -111,6 +115,8 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `COMMANDS_FILE` | `services/node/commands.json` | Shortcut commands (created from `commands.default.json`) |
 | `STT_CMD` | `bin/stt-default` | Receives an audio file path, prints the transcript |
 | `TTS_CMD` | `bin/tts-default` | Reads text on stdin, prints an audio file path |
+| `PHOTO_DIR` | `services/node/data/photos` | Where photos from the web app are saved (`w<id>-<n>.<ext>`) |
+| `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
 
 ### Voice
 
@@ -145,7 +151,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
 ## agent-hub (web chat)
 - Lines starting with `[web] [#w<id>]` come from the agent-hub web app. Treat them like Telegram
   messages. Reply with `hub-notify "<html>" <id>` (Telegram HTML: b, i, code, pre, blockquote, a).
-- Variants: `[button] <label>`, `[form] <json>`, `[select] a, b`, `[voice] <transcript>`, and
+- Variants: `[button] <label>`, `[form] <json>`, `[select] a, b`, `[voice] <transcript>`,
+  `[photo] <abs path> [<abs path> ...] <caption>` (read the image files with the Read tool), and
   `[reply to #w<N>: ...]` for replies.
 - Acknowledge with `hub-react <id> 👀`, and `hub-react <id> ✅` when done.
 - Ask with buttons: `hub-notify "Deploy?" <id> "Yes|No;Later"`. Forms:

@@ -56,6 +56,7 @@ class AckIn(BaseModel):
 
 class StateIn(BaseModel):
     master_state: str | None = None
+    activity: dict | None = None
     agents: dict | None = None
 
 

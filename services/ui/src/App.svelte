@@ -8,6 +8,7 @@
   import Palette from './components/Palette.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import StatusLine from './components/StatusLine.svelte';
   import { init, interrupt, select, store } from './lib/store.svelte';
 
   onMount(() => {
@@ -69,6 +70,7 @@
     {#if store.current}
       <HostHeader />
       <Messages />
+      <StatusLine />
       <Composer />
     {:else}
       <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">

@@ -236,6 +236,21 @@ export function sendVoice(blob: Blob) {
   settle(host, t.id, api.voice(host, blob, reply));
 }
 
+export function sendPhotos(files: File[], text: string) {
+  const host = store.current;
+  if (!host || !files.length) return;
+  const reply = store.replyTo?.id ?? null;
+  store.replyTo = null;
+  const t = optimistic(host, {
+    kind: 'photo',
+    text,
+    html: escape(text),
+    images: files.map((f) => URL.createObjectURL(f)),
+    reply_to: reply,
+  });
+  settle(host, t.id, api.photos(host, files, text, reply));
+}
+
 export async function runCommand(cmd: Command, args?: string) {
   const host = store.current;
   if (!host) return;

@@ -32,7 +32,7 @@
         out.push({ key: `h:${h.name}`, group: 'Assistants', label: h.name, hint: `${h.online ? h.master_state : 'offline'}${i < 9 ? ` · ⌘${i + 1}` : ''}`, kind: 'host', run: () => select(h.name) }),
       );
       for (const a of host?.agents?.active ?? [])
-        out.push({ key: `a:${a.id}`, group: 'Agents', label: a.description || a.id, hint: a.type, kind: 'agent', run: () => (store.agent = a.id) });
+        out.push({ key: `a:${a.id}`, group: 'Agents', label: a.description || a.id, hint: a.kind === 'scheduled' ? `scheduled · ${a.type}` : a.type, kind: 'agent', run: () => (store.agent = a.id) });
     }
     const s = q.toLowerCase().replace(/^\//, '');
     return s ? out.filter((i) => `${i.label} ${i.hint}`.toLowerCase().includes(s)) : out;

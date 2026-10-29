@@ -1,17 +1,23 @@
 <script lang="ts">
-  import { Bot, ChevronDown, Menu, OctagonX, Settings } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, OctagonX, Settings } from '@lucide/svelte';
   import { currentHost, interrupt, store } from '../lib/store.svelte';
+  import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import StatePill from './StatePill.svelte';
 
   const host = $derived(currentHost());
-  const active = $derived(host?.agents?.active ?? []);
+  const all = $derived(host?.agents?.active ?? []);
+  const active = $derived(all.filter((a) => a.kind !== 'scheduled'));
+  const scheduled = $derived(all.filter((a) => a.kind === 'scheduled'));
   const finished = $derived(host?.agents?.finished ?? []);
+  const done = $derived(splitFinished(finished, store.now));
+  const schedRuns = $derived(groupRuns(finished.filter((a) => a.kind === 'scheduled')));
   let showDone = $state(false);
+  let showSched = $state(false);
 </script>
 
 {#if host}
-  <header class="safe-top z-10 border-b border-line bg-panel/85 backdrop-blur">
+  <header class="safe-top-gap-sm z-10 border-b border-line bg-panel/85 backdrop-blur">
     <div class="flex items-center gap-2 px-3 py-2 md:px-4">
       <button class="relative -ml-1 rounded-md p-1.5 text-mute hover:bg-line/50 md:hidden" onclick={() => (store.sidebar = true)} aria-label="Hosts">
         <Menu size={17} />
@@ -43,7 +49,7 @@
       </div>
     </div>
 
-    {#if active.length || finished.length}
+    {#if all.length || finished.length}
       <div class="no-scrollbar flex items-stretch gap-1.5 overflow-x-auto px-3 pb-2 md:px-4">
         {#each active as a (a.id)}
           <button
@@ -60,23 +66,73 @@
             </span>
           </button>
         {/each}
-        {#if finished.length}
+        {#each done.recent as g (g.key)}
+          <button
+            class="flex max-w-[220px] shrink-0 items-center gap-1 self-center rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-mute hover:text-ink"
+            onclick={() => (store.agent = g.latest.id)}
+            title={`finished ${g.last_at ? clock(g.last_at) : ''}`}
+          >
+            <Check size={11} class="shrink-0" />
+            <span class="truncate">{g.label}</span>
+            {#if g.count > 1}<span class="shrink-0 opacity-70">×{g.count}</span>{/if}
+          </button>
+        {/each}
+        {#if scheduled.length || schedRuns.length}
+          <button
+            class="flex shrink-0 items-center gap-1 self-center rounded-full border border-line/70 px-2 py-0.5 text-[10.5px] text-mute/80 hover:bg-line/40
+              {showSched ? 'bg-line/40' : ''}"
+            onclick={() => (showSched = !showSched)}
+            title="Scheduled background jobs"
+          >
+            <Clock size={11} />
+            {scheduled.length ? `${scheduled.length} scheduled` : 'scheduled'}
+            <ChevronDown size={11} class="transition-transform {showSched ? 'rotate-180' : ''}" />
+          </button>
+        {/if}
+        {#if done.restCount}
           <button
             class="flex shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] text-mute hover:bg-line/40"
             onclick={() => (showDone = !showDone)}
           >
-            {finished.length} done <ChevronDown size={12} class="transition-transform {showDone ? 'rotate-180' : ''}" />
+            {done.restCount} done <ChevronDown size={12} class="transition-transform {showDone ? 'rotate-180' : ''}" />
           </button>
         {/if}
       </div>
-      {#if showDone}
+      {#if showSched && (scheduled.length || schedRuns.length)}
         <div class="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pb-2 md:px-4">
-          {#each finished as a (a.id)}
+          {#each scheduled as a (a.id)}
             <button
-              class="shrink-0 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-mute hover:text-ink"
+              class="flex max-w-[240px] shrink-0 items-center gap-1 rounded-md border border-line/70 px-2 py-1 text-[11px] text-mute hover:text-ink"
               onclick={() => (store.agent = a.id)}
+              title={a.last_activity}
             >
-              ✓ {a.description || a.id}
+              <Clock size={11} class="shrink-0 animate-pulse" />
+              <span class="truncate">{runLabel(a.description || a.id)}</span>
+              <span class="shrink-0 font-mono text-[10px] tabular-nums opacity-70">{elapsed(a.started_at, store.now)}</span>
+            </button>
+          {/each}
+          {#each schedRuns as g (g.key)}
+            <button
+              class="flex max-w-[280px] shrink-0 items-center gap-1 rounded-md border border-dashed border-line/70 px-2 py-1 text-[11px] text-mute/70 hover:text-ink"
+              onclick={() => (store.agent = g.latest.id)}
+            >
+              <Clock size={11} class="shrink-0" />
+              <span class="truncate">{g.label}</span>
+              <span class="shrink-0">{g.count > 1 ? `×${g.count} · ` : ''}last {g.last_at ? clock(g.last_at) : '?'}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if showDone && done.rest.length}
+        <div class="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pb-2 md:px-4">
+          {#each done.rest as g (g.key)}
+            <button
+              class="flex max-w-[260px] shrink-0 items-center gap-1 rounded-md border border-dashed border-line px-2 py-1 text-[11px] text-mute hover:text-ink"
+              onclick={() => (store.agent = g.latest.id)}
+            >
+              <Check size={11} class="shrink-0" />
+              <span class="truncate">{g.label}</span>
+              {#if g.count > 1}<span class="shrink-0 opacity-70">×{g.count}</span>{/if}
             </button>
           {/each}
         </div>

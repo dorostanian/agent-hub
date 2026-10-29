@@ -5,6 +5,13 @@ import subprocess
 import time
 
 SPINNER = re.compile(r"^\s*[✻✶✳✢✽·]\s+\S[^\n]*…", re.M)
+SPINNER_TEXT = re.compile(r"^\s*[✻✶✳✢✽·]\s+(\S[^\n]*?…)")
+TOOL_CALL = re.compile(r"^⏺ ([A-Za-z][\w .:-]*?)\((.*?)\)?\s*$")
+TOOL_SUMMARY = re.compile(
+    r"^\s*((?:Ran|Running|Read|Reading|Searched|Searching|Wrote|Writing|Edited|Editing"
+    r"|Updated|Updating|Listed|Listing|Fetched|Fetching) \d+ \w[^\n]*?)\s*(?:\(.*)?$"
+)
+ACTIVITY_MAX = 140
 
 
 def tmux(*args: str) -> str:
@@ -22,6 +29,36 @@ def master_state(pane: str) -> str:
     if "esc to interrupt" in bottom.lower() or SPINNER.search(bottom):
         return "busy"
     return "idle"
+
+
+def _chat_lines(pane: str) -> list[str]:
+    """Pane lines above the prompt box (drops the input and footer)."""
+    lines = pane.rstrip().splitlines()
+    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
+    if idx:
+        lines = lines[: idx[-1]]
+        while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith("─")):
+            lines.pop()
+    return lines
+
+
+def pane_activity(pane: str) -> str:
+    """Short 'what is happening now' text: spinner verb plus the latest tool call."""
+    lines = _chat_lines(pane)
+    spinner, tool = "", ""
+    for line in lines[-30:]:
+        if m := SPINNER_TEXT.match(line):
+            spinner = m.group(1).strip()
+    for line in reversed(lines):
+        if m := TOOL_CALL.match(line):
+            args = " ".join(m.group(2).split())
+            tool = f"{m.group(1).strip()}({args})" if args else m.group(1).strip()
+            break
+        if m := TOOL_SUMMARY.match(line):
+            tool = m.group(1).strip()
+            break
+    text = " · ".join(t for t in (spinner, tool) if t)
+    return text if len(text) <= ACTIVITY_MAX else text[: ACTIVITY_MAX - 1] + "…"
 
 
 def input_line(pane: str) -> str:

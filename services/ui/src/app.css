@@ -74,6 +74,13 @@ body {
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
+/* safe area plus breathing room; unlayered, so it must carry the whole padding-top */
+.safe-top-gap {
+  padding-top: calc(env(safe-area-inset-top) + 12px);
+}
+.safe-top-gap-sm {
+  padding-top: calc(env(safe-area-inset-top) + 4px);
+}
 .safe-bottom {
   padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
 }

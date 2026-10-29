@@ -7,7 +7,7 @@
 </script>
 
 <aside class="flex h-full w-full flex-col bg-panel">
-  <div class="safe-top flex items-center gap-2 px-4 pt-3 pb-2">
+  <div class="safe-top-gap flex items-center gap-2 px-4 pb-2">
     <img src="/icon.svg" alt="" class="size-6 rounded-md" />
     <span class="text-[13px] font-semibold tracking-tight">Agent Hub</span>
     <span
@@ -30,7 +30,7 @@
   <div class="px-4 pt-2 pb-1 text-[10px] font-medium tracking-wider text-mute uppercase">Assistants</div>
   <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
     {#each store.hosts as h, i (h.name)}
-      {@const active = h.agents?.active?.length ?? 0}
+      {@const active = (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled').length}
       <button
         class="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors
           {h.name === store.current ? 'bg-accent-soft text-ink' : 'hover:bg-line/40'}"

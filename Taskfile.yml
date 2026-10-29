@@ -37,6 +37,7 @@ tasks:
       - cd services/hub && uv run pytest -q
       - cd services/node && uv run pytest -q
       - cd services/ui && npm run check
+      - cd services/ui && npm test
 
   lint:
     desc: ruff + black check

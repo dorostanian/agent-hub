@@ -97,11 +97,16 @@ def test_status_react_and_state(client, app):
     client.put(f"{N}/status", json={"html": "<b>Working on</b>\n• x<img src=x>"})
     client.post(
         f"{N}/state",
-        json={"master_state": "busy", "agents": {"active": [{"id": "a1"}], "finished": []}},
+        json={
+            "master_state": "busy",
+            "activity": {"now": "Thinking… · Bash(ls)", "last": {"text": "x", "at": None}},
+            "agents": {"active": [{"id": "a1"}], "finished": []},
+        },
     )
     h = client.get("/api/hosts").json()[0]
     assert h["status_html"] == "<b>Working on</b>\n• x" and h["status_at"]
     assert h["master_state"] == "busy" and h["agents"]["active"][0]["id"] == "a1"
+    assert h["activity"]["now"] == "Thinking… · Bash(ls)"
     sent = client.post("/api/hosts/test-node/messages", json={"text": "hello"}).json()
     r = client.post(f"{N}/react", json={"id": sent["id"], "emoji": "👍"})
     assert r.json()["reactions"] == ["👍"]
@@ -180,3 +185,33 @@ def test_markdownish_and_identity(client):
     assert m["html"] == "<b>hi</b> <code>x</code> 1 &lt; 2"
     assert m["user"] == "amin@example.com"
     assert client.get("/api/me", headers={"Tailscale-User-Login": "a@b"}).json()["login"] == "a@b"
+
+
+def test_photo_upload_queued_with_caption(client, app):
+    client.post(f"{N}/register", json={})
+    files = [
+        ("files", ("a.jpg", b"\xff\xd8jpeg", "image/jpeg")),
+        ("files", ("b.png", b"\x89PNGdata", "image/png")),
+    ]
+    m = client.post("/api/hosts/test-node/photos", files=files, data={"text": " look "}).json()
+    assert m["kind"] == "photo" and m["text"] == "look" and len(m["images"]) == 2
+    assert m["images"][0].endswith(".jpg") and m["images"][1].endswith(".png")
+    assert client.get(m["images"][0]).content == b"\xff\xd8jpeg"
+    [d] = pending(client)
+    assert d["cmd"] == "photo" and d["images"] == m["images"] and d["text"] == "look"
+    listed = client.get("/api/hosts/test-node/messages").json()
+    assert listed[-1]["images"] == m["images"]
+
+
+def test_photo_upload_rejects_bad_type_and_size(client, app, monkeypatch):
+    client.post(f"{N}/register", json={})
+    bad = client.post(
+        "/api/hosts/test-node/photos", files=[("files", ("x.txt", b"hi", "text/plain"))]
+    )
+    assert bad.status_code == 415
+    monkeypatch.setattr("app.routes_ui.MAX_PHOTO_BYTES", 4)
+    big = client.post(
+        "/api/hosts/test-node/photos", files=[("files", ("a.jpg", b"12345", "image/jpeg"))]
+    )
+    assert big.status_code == 413
+    assert pending(client) == []
