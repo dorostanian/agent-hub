@@ -66,7 +66,7 @@
         >
           <OctagonX size={14} /> <span class="hidden sm:inline">Interrupt</span>
         </button>
-        <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.settings = true)} title="Host settings">
+        <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.settings = true)} title="Settings">
           <Settings size={15} />
         </button>
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50 md:hidden" onclick={() => location.reload()} title="Reload" aria-label="Reload">

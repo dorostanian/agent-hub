@@ -12,8 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
-from . import routes_node, routes_push, routes_ui
+from . import routes_node, routes_push, routes_settings, routes_ui
 from .core import Broker, host_json
+from .hostinfo import LocalRules
 from .models import Host
 from .push import Pusher
 from .security import Guard
@@ -74,11 +75,13 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
 
     app.state.Session = sessionmaker(engine, expire_on_commit=False)
     app.state.broker = Broker()
+    app.state.local_rules = LocalRules()
     app.state.media_dir = data / "media"
     app.state.pusher = Pusher(app, data)
     app.include_router(routes_ui.router)
     app.include_router(routes_node.router)
     app.include_router(routes_push.router)
+    app.include_router(routes_settings.router)
     app.mount("/media", StaticFiles(directory=data / "media"), name="media")
 
     @app.get("/healthz")

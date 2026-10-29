@@ -1,4 +1,5 @@
 import { startsAtEdge } from './drawer.ts';
+import { moved } from './msgmenu.ts';
 
 export const ts = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
 
@@ -25,11 +26,12 @@ export function plain(html: string): string {
   return el.textContent ?? '';
 }
 
-export async function copy(text: string) {
+export async function copy(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
+    return true;
   } catch {
-    /* clipboard needs https or localhost */
+    return false; /* clipboard needs https or localhost */
   }
 }
 
@@ -72,26 +74,56 @@ export function speak(text: string) {
   speechSynthesis.speak(new SpeechSynthesisUtterance(text.slice(0, 4000)));
 }
 
-/** Svelte action: call `fn` after a 500 ms touch hold. */
-export function longpress(node: HTMLElement, fn: () => void) {
+/** Swallow the click that ends a long-press, so it cannot also tap whatever is under the finger. */
+function swallowClick() {
+  const stop = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 400);
+}
+
+/** Svelte action: call `fn` after a 450 ms touch hold that stays put (a scroll or swipe cancels it). */
+export function longpress(node: HTMLElement, fn: ((e: PointerEvent) => void) | null) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let x0 = 0;
+  let y0 = 0;
+  let fired = false;
   const start = (e: PointerEvent) => {
-    if (e.pointerType !== 'touch') return;
+    if (e.pointerType !== 'touch' || !fn) return;
+    x0 = e.clientX;
+    y0 = e.clientY;
+    fired = false;
+    clearTimeout(timer);
     timer = setTimeout(() => {
+      fired = true;
       navigator.vibrate?.(10);
-      fn();
-    }, 500);
+      fn?.(e);
+    }, 450);
   };
   const cancel = () => clearTimeout(timer);
+  const move = (e: PointerEvent) => moved(e.clientX - x0, e.clientY - y0) && cancel();
+  const up = () => {
+    cancel();
+    if (fired) swallowClick();
+    fired = false;
+  };
   node.addEventListener('pointerdown', start);
-  node.addEventListener('pointerup', cancel);
-  node.addEventListener('pointermove', cancel);
+  node.addEventListener('pointerup', up);
+  node.addEventListener('pointermove', move);
   node.addEventListener('pointercancel', cancel);
   return {
-    update(next: () => void) {
+    update(next: ((e: PointerEvent) => void) | null) {
       fn = next;
     },
-    destroy: cancel,
+    destroy() {
+      cancel();
+      node.removeEventListener('pointerdown', start);
+      node.removeEventListener('pointerup', up);
+      node.removeEventListener('pointermove', move);
+      node.removeEventListener('pointercancel', cancel);
+    },
   };
 }
 

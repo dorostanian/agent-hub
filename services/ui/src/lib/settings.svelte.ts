@@ -1,0 +1,92 @@
+// Settings panel state, kept apart from the main store: which scope and tab is open, the
+// per-assistant snapshots and the hub-wide peer policy.
+import { api } from './api';
+import { mergeInfo, type HostInfo, type HostSettings, type HostTab, type InfoPart, type PeerPatch, type PeerPolicy } from './hostinfo';
+import { toast } from './store.svelte';
+
+export const panel = $state({
+  /** "hub" = Agent-hub (hub-wide), "assistant" = per host */
+  scope: 'hub' as 'hub' | 'assistant',
+  tab: 'chat' as HostTab,
+  /** assistant picked in the panel (defaults to the open chat) */
+  host: null as string | null,
+  hosts: {} as Record<string, HostSettings>,
+  /** sections waiting for the node, per host */
+  refreshing: {} as Record<string, InfoPart[]>,
+  peers: null as PeerPolicy | null,
+});
+
+const timers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+export async function loadHost(name: string) {
+  try {
+    panel.hosts[name] = await api.hostSettings(name);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+/** A batch of sections pushed by a node (SSE "host_info"). */
+export function onHostInfo(ev: { host: string; parts: HostInfo; req: string | null }) {
+  const cur = panel.hosts[ev.host];
+  if (cur) cur.info = mergeInfo(cur.info, ev.parts);
+  const left = (panel.refreshing[ev.host] ?? []).filter((p) => !(p in ev.parts));
+  panel.refreshing[ev.host] = left;
+  const kicked = ev.parts.schedules?.kicked;
+  if (kicked && ev.req) toast(kicked.ok ? `${kicked.job} started on ${ev.host}` : `${kicked.job} did not start on ${ev.host}`);
+}
+
+export async function refresh(name: string, parts: InfoPart[]) {
+  panel.refreshing[name] = [...new Set([...(panel.refreshing[name] ?? []), ...parts])];
+  clearTimeout(timers[name]);
+  // the node answers within seconds (mcp list up to 60 s); stop the spinner after that
+  timers[name] = setTimeout(() => (panel.refreshing[name] = []), 75_000);
+  try {
+    await api.refreshHost(name, parts);
+  } catch (e) {
+    panel.refreshing[name] = [];
+    toast(String(e));
+  }
+}
+
+export async function runJob(name: string, job: string) {
+  if (!confirm(`Run ${job} on ${name} now?`)) return;
+  try {
+    await api.runJob(name, job);
+    toast(`${job}: sent to ${name}`);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+export async function reloadRules(name: string) {
+  if (!confirm(`Tell ${name} to re-read its rules now?`)) return;
+  try {
+    await api.reloadRules(name);
+    toast(`Reload sent to ${name}`);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+export async function loadPeers() {
+  try {
+    panel.peers = await api.peers();
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+export function onPeers(p: PeerPolicy) {
+  panel.peers = p;
+}
+
+export async function patchPeers(patch: PeerPatch) {
+  try {
+    const r = await api.putPeers(patch);
+    panel.peers = r;
+    if (r.dropped) toast(`Policy saved, ${r.dropped} queued peer message${r.dropped > 1 ? 's' : ''} dropped`);
+  } catch (e) {
+    toast(String(e));
+  }
+}

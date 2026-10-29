@@ -6,6 +6,7 @@
   import { cancel, initial, key, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
   import { resumeAudio, suspendAudio } from '../lib/sound';
   import { longpress, plain } from '../lib/util';
+  import { menu } from '../lib/menu.svelte';
   import Icon from './Icon.svelte';
 
   const host = $derived(currentHost());
@@ -22,15 +23,30 @@
       : cmds.filter((c) => c.name.includes(query) || c.description.toLowerCase().includes(query)),
   );
 
-  $effect(() => {
-    void text;
+  function fit() {
     if (!ta) return;
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight, 200)}px`;
+  }
+  $effect(() => {
+    void text;
+    fit();
   });
   $effect(() => {
     void query;
     hi = 0;
+  });
+  // "Forward to": prefill from the message menu, cursor at the end, never sent on its own
+  $effect(() => {
+    const d = menu.draft;
+    if (d === null) return;
+    menu.draft = null;
+    text = d;
+    tick().then(() => {
+      fit();
+      ta?.focus();
+      ta?.setSelectionRange(d.length, d.length);
+    });
   });
 
   function choose(c: Command) {
@@ -240,7 +256,7 @@
     // keyboard activation (Enter/Space) arrives as a click with detail 0
     if (e.detail === 0) run(press(rs, false, Date.now()));
   }
-  // ⌘/Ctrl+R records, Enter stops and sends, Esc cancels (lib/recorder.ts key())
+  // ⌘/Ctrl+J records, Enter stops and sends, Esc cancels (lib/recorder.ts key())
   function onWinKey(e: KeyboardEvent) {
     if (!host) return;
     const el = e.target as HTMLElement;
@@ -383,7 +399,7 @@
           onclick={micKey}
           oncontextmenu={(e) => e.preventDefault()}
           disabled={!host}
-          title={recording ? 'Stop and send (Enter)' : isTouch() ? 'Hold to record, or tap to start' : 'Record voice (⌘/Ctrl+R)'}
+          title={recording ? 'Stop and send (Enter)' : isTouch() ? 'Hold to record, or tap to start' : 'Record voice (⌘/Ctrl+J)'}
           aria-label="Voice"
         >{#if recording}<Square size={17} />{:else}<Mic size={17} />{/if}</button>
       {/if}

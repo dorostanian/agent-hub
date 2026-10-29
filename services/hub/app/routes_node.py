@@ -13,6 +13,8 @@ from .core import (
     get_db,
     get_effort,
     get_host,
+    host_json,
+    iso,
     msg_json,
     now,
     publish_host,
@@ -20,12 +22,15 @@ from .core import (
     queue_effort,
     sse,
 )
+from .hostinfo import clean_part, with_local
 from .models import Delivery, Host, Message
+from .peers import allowed, blocked_detail, get_policy
 from .render import push_text, render
 from .routes_ui import save_media
 from .schemas import (
     AckIn,
     Commands,
+    InfoIn,
     NotifyIn,
     PeerIn,
     ReactIn,
@@ -61,6 +66,8 @@ async def register(name: str, body: RegisterIn, request: Request, s: Session = D
         h.commands = [c.model_dump() for c in body.commands]
     if body.description is not None:
         h.description = body.description.strip()
+    # an older node reports nothing: the UI shows "update node" for its settings
+    h.capabilities = body.capabilities.model_dump() if body.capabilities else None
     s.commit()
     effort = get_effort(s)
     if "effort" not in (body.features or []):
@@ -269,6 +276,48 @@ async def status(name: str, body: StatusIn, request: Request, s: Session = Depen
     return {"ok": True}
 
 
+@router.put("/info")
+async def info(name: str, body: InfoIn, request: Request, s: Session = Depends(get_db)):
+    """Settings snapshot, partial: only the sections the node collected, each stamped now."""
+    h = node_host(s, name)
+    stored = dict(h.info or {})
+    parts = {}
+    for part, data in body.parts.items():
+        clean, local = clean_part(part, data)
+        stored[part] = {**clean, "at": iso(now())}
+        parts[part] = stored[part]
+        if part == "rules":
+            request.app.state.local_rules.put(h.name, local)
+            parts[part] = with_local(stored[part], local)
+    h.info = stored
+    s.commit()
+    request.app.state.broker.publish("host_info", {"host": h.name, "parts": parts, "req": body.req})
+    return {"ok": True}
+
+
+@router.get("/peers")
+async def peers(name: str, request: Request, s: Session = Depends(get_db)):
+    """Hosts this node can reach under the peer policy: send, receive or both."""
+    h = node_host(s, name)
+    s.commit()
+    policy = get_policy(s)
+    out = []
+    for o in s.scalars(select(Host).where(Host.id != h.id).order_by(Host.name)):
+        send, receive = allowed(policy, h.name, o.name), allowed(policy, o.name, h.name)
+        if send or receive:
+            j = host_json(s, request.app.state.broker, o)
+            out.append(
+                {
+                    "name": o.name,
+                    "online": j["online"],
+                    "description": j["description"],
+                    "send": send,
+                    "receive": receive,
+                }
+            )
+    return out
+
+
 @router.put("/commands")
 async def commands(name: str, body: Commands, request: Request, s: Session = Depends(get_db)):
     h = node_host(s, name)
@@ -301,6 +350,8 @@ async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(g
         raise HTTPException(404, f"unknown host {body.to}")
     if target.id == sender.id:
         raise HTTPException(400, "cannot message yourself")
+    if not allowed(get_policy(s), sender.name, target.name):
+        raise HTTPException(403, blocked_detail(sender.name, target.name))
     orig = quoted = None
     if body.reply_to:
         orig = s.get(Message, body.reply_to)

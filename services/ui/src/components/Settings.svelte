@@ -1,180 +1,167 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, Pin, Plus, ShieldAlert, Trash2, X } from '@lucide/svelte';
-  import { tick, untrack } from 'svelte';
-  import { api } from '../lib/api';
-  import { NAME_RE, cleanCommands, draftKey, isBlank, newCommand, validCommands } from '../lib/commands';
-  import { playBlip, setSoundOn, soundOn } from '../lib/sound';
-  import { currentHost, store, toast } from '../lib/store.svelte';
-  import type { Command } from '../lib/types';
-  import Icon, { ICON_NAMES } from './Icon.svelte';
+  import { Bot, CalendarClock, MessageSquare, Network, Plug, ScrollText, Server, UserRound, X } from '@lucide/svelte';
+  import { untrack } from 'svelte';
+  import { HOST_TABS, tabState, type HostTab } from '../lib/hostinfo';
+  import { loadHost, loadPeers, panel } from '../lib/settings.svelte';
+  import { store } from '../lib/store.svelte';
   import AppsSettings from './AppsSettings.svelte';
   import EffortSettings from './EffortSettings.svelte';
-  import NotifySettings from './NotifySettings.svelte';
+  import MessageMenuSettings from './MessageMenuSettings.svelte';
+  import AccountTab from './settings/AccountTab.svelte';
+  import ChatSettings from './settings/ChatSettings.svelte';
+  import ConnectorsTab from './settings/ConnectorsTab.svelte';
+  import HostTab_ from './settings/HostTab.svelte';
+  import Notice from './settings/Notice.svelte';
+  import PeersSettings from './settings/PeersSettings.svelte';
+  import RulesTab from './settings/RulesTab.svelte';
+  import SchedulesTab from './settings/SchedulesTab.svelte';
 
-  const host = $derived(currentHost());
-  let draft = $state<Command[]>([]);
-  let saving = $state(false);
-
-  let picking = $state<number | null>(null);
-
-  // load the draft when the panel opens or the host changes, not on every host update
-  let loaded: string | null = null;
+  // Two scopes: Agent-hub = one value for the whole app and every assistant (/api/settings/...);
+  // Assistants = per host, picked here (/api/hosts/{name}/settings/...).
+  let wasOpen = false;
   $effect(() => {
-    const key = draftKey(store.settings, store.current);
-    if (key === loaded) return;
-    loaded = key;
-    picking = null;
-    if (key) draft = untrack(() => structuredClone($state.snapshot(currentHost()?.commands ?? [])));
-  });
-
-  const valid = $derived(validCommands(cleanCommands(draft)));
-
-  function move(i: number, d: number) {
-    const j = i + d;
-    if (j < 0 || j >= draft.length) return;
-    [draft[i], draft[j]] = [draft[j], draft[i]];
-    picking = null;
-  }
-  async function add() {
-    draft.unshift(newCommand());
-    picking = null;
-    await tick();
-    const el = document.getElementById('cmd-name-0') as HTMLInputElement | null;
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    el?.focus();
-  }
-  function remove(i: number) {
-    draft.splice(i, 1);
-    picking = null;
-  }
-  async function save() {
-    if (!host) return;
-    saving = true;
-    try {
-      const clean = cleanCommands(draft);
-      await api.putCommands(host.name, clean);
-      draft = clean;
-      toast(host.online ? 'Saved, written to the node' : 'Saved, the node gets it when back online');
-    } catch (e) {
-      toast(String(e));
+    const open = store.settings;
+    if (open && !wasOpen) {
+      untrack(() => {
+        panel.host = store.current ?? store.hosts[0]?.name ?? null;
+        loadPeers();
+      });
     }
-    saving = false;
-  }
-  let sound = $state(true);
-  $effect(() => {
-    if (host) sound = soundOn(host.name);
+    wasOpen = open;
   });
-  function toggleSound(on: boolean) {
-    if (!host) return;
-    setSoundOn(host.name, on);
-    sound = on;
-    if (on) playBlip();
-  }
-  async function voiceReplies(on: boolean) {
-    if (host) await api.putPrefs(host.name, { voice_replies: on }).catch((e) => toast(String(e)));
-  }
-  const field = 'w-full rounded-md border border-line bg-panel px-2 py-1 text-[12px] outline-none focus:border-accent/60';
+
+  const host = $derived(store.hosts.find((h) => h.name === panel.host) ?? null);
+  const s = $derived(panel.host ? panel.hosts[panel.host] : undefined);
+  // fresh capabilities come with every host event; the snapshot only on load and refresh
+  const caps = $derived(host?.capabilities ?? null);
+  const state = $derived(tabState(caps, panel.tab));
+
+  $effect(() => {
+    const name = store.settings && panel.scope === 'assistant' ? panel.host : null;
+    if (name) untrack(() => loadHost(name));
+  });
+
+  const TABS: Record<HostTab, { label: string; icon: typeof Bot }> = {
+    chat: { label: 'Chat', icon: MessageSquare },
+    host: { label: 'Host', icon: Server },
+    account: { label: 'Account', icon: UserRound },
+    connectors: { label: 'Connect', icon: Plug },
+    schedules: { label: 'Jobs', icon: CalendarClock },
+    rules: { label: 'Rules', icon: ScrollText },
+  };
+  const WHAT: Record<HostTab, string> = {
+    chat: '',
+    host: 'host details',
+    account: 'an account (opencode or no agent CLI found)',
+    connectors: 'MCP connectors (opencode or no agent CLI found)',
+    schedules: 'launchd jobs',
+    rules: 'assistant rules',
+  };
 </script>
 
-{#if store.settings && host}
+{#if store.settings}
   <div class="fixed inset-0 z-30 bg-black/20" role="presentation" onclick={() => (store.settings = false)}></div>
   <section class="safe-top fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-panel shadow-xl md:w-[480px]">
-    <div class="flex items-center gap-2 border-b border-line px-4 py-3">
-      <h2 class="text-[13px] font-semibold">{host.name} settings</h2>
+    <div class="flex items-center gap-2 px-4 pt-3 pb-2">
+      <h2 class="text-[13px] font-semibold">Settings</h2>
       <button class="ml-auto rounded-md p-1 text-mute hover:bg-line/50" onclick={() => (store.settings = false)} aria-label="Close"><X size={16} /></button>
     </div>
-    <div class="scroll-thin flex-1 space-y-5 overflow-y-auto px-4 py-4">
-      <label class="flex items-center gap-3">
-        <span class="flex-1">
-          <span class="block text-[12.5px] font-medium">Voice replies</span>
-          <span class="block text-[11px] text-mute">The node speaks every message from this assistant (TTS_CMD).</span>
-        </span>
-        <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={!!host.prefs.voice_replies} onchange={(e) => voiceReplies(e.currentTarget.checked)} />
-      </label>
 
-      <label class="flex items-center gap-3">
-        <span class="flex-1">
-          <span class="block text-[12.5px] font-medium">Sound on new message</span>
-          <span class="block text-[11px] text-mute">A soft blip when this assistant replies, on this device.</span>
-        </span>
-        <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={sound} onchange={(e) => toggleSound(e.currentTarget.checked)} />
-      </label>
+    <div class="px-4 pb-2">
+      <div class="grid grid-cols-2 gap-1 rounded-lg bg-line/40 p-0.5" role="tablist" aria-label="Settings scope">
+        {#each [{ key: 'hub', label: 'Agent-hub', hint: 'all assistants', icon: Network }, { key: 'assistant', label: 'Assistants', hint: 'per host', icon: Bot }] as const as sc (sc.key)}
+          <button
+            role="tab"
+            aria-selected={panel.scope === sc.key}
+            class="flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] transition-colors
+              {panel.scope === sc.key ? 'bg-raised font-medium text-ink shadow-sm' : 'text-mute hover:text-ink'}"
+            onclick={() => (panel.scope = sc.key)}
+          >
+            <sc.icon size={13} class={panel.scope === sc.key ? 'text-accent' : ''} />
+            {sc.label}
+            <span class="text-[10.5px] font-normal text-mute">· {sc.hint}</span>
+          </button>
+        {/each}
+      </div>
+    </div>
 
-      <NotifySettings host={host.name} />
-
-      <EffortSettings />
-
-      <AppsSettings />
-
-      <div>
-        <div class="mb-2 flex items-center">
-          <div>
-            <div class="text-[12.5px] font-medium">Commands</div>
-            <div class="text-[11px] text-mute">Stored in this assistant's commands file. Pinned ones show as chips.</div>
-          </div>
-          <button class="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-[12px] text-accent hover:bg-accent-soft" onclick={add}><Plus size={13} /> Add</button>
+    {#if panel.scope === 'hub'}
+      <div class="scroll-thin flex-1 space-y-6 overflow-y-auto border-t border-line px-4 py-4">
+        <div class="text-[11px] text-mute">One value for the whole app and every assistant.</div>
+        <EffortSettings />
+        <PeersSettings />
+        <!-- Message menu (hub-wide): MessageMenuSettings.svelte -->
+        <MessageMenuSettings />
+        <AppsSettings />
+      </div>
+      <div class="safe-bottom flex border-t border-line px-4 pt-2">
+        <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
+      </div>
+    {:else}
+      <div class="border-t border-line px-4 pt-2.5">
+        <div class="flex flex-wrap gap-1" role="radiogroup" aria-label="Assistant">
+          {#each store.hosts as h (h.name)}
+            <button
+              role="radio"
+              aria-checked={panel.host === h.name}
+              class="flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors
+                {panel.host === h.name ? 'border-accent/50 bg-accent-soft font-medium text-accent' : 'border-line text-mute hover:text-ink'}"
+              onclick={() => (panel.host = h.name)}
+            >
+              <span class="size-1.5 rounded-full {h.online ? 'bg-idle' : 'bg-mute/40'}"></span>{h.name}
+            </button>
+          {/each}
         </div>
-        <div class="space-y-2">
-          {#each draft as c, i (i)}
-            <div class="space-y-1.5 rounded-lg border bg-raised p-2.5 {isBlank(c) ? 'border-accent/50 ring-2 ring-accent/15' : 'border-line'}">
-              <div class="flex items-center gap-1.5">
-                <button
-                  class="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent hover:ring-1 hover:ring-accent/40 {picking === i ? 'ring-1 ring-accent/60' : ''}"
-                  onclick={() => (picking = picking === i ? null : i)}
-                  title="Change icon"
-                  aria-label="Change icon"
-                  aria-expanded={picking === i}
-                ><Icon name={c.icon} /></button>
-                <span class="text-mute">/</span>
-                <input id="cmd-name-{i}" class="{field} min-w-0 font-mono {NAME_RE.test(c.name) || isBlank(c) ? '' : 'border-danger/60'}" bind:value={c.name} placeholder="name, e.g. checkin" aria-label="Name" autocapitalize="off" autocomplete="off" spellcheck="false" />
-                <button class="rounded p-1 {c.pinned ? 'text-accent' : 'text-mute/60'}" title="Pin as chip" onclick={() => (c.pinned = !c.pinned)}><Pin size={13} /></button>
-                <button class="rounded p-1 {c.confirm ? 'text-busy' : 'text-mute/60'}" title="Ask to confirm" onclick={() => (c.confirm = !c.confirm)}><ShieldAlert size={13} /></button>
-                <button class="rounded p-1 text-mute hover:text-ink" onclick={() => move(i, -1)} aria-label="Up"><ArrowUp size={13} /></button>
-                <button class="rounded p-1 text-mute hover:text-ink" onclick={() => move(i, 1)} aria-label="Down"><ArrowDown size={13} /></button>
-                <button class="rounded p-1 text-mute hover:text-danger" onclick={() => remove(i)} aria-label="Delete"><Trash2 size={13} /></button>
-              </div>
-              {#if picking === i}
-                <div class="rounded-md border border-line bg-panel p-1.5">
-                  <div class="grid grid-cols-8 gap-1">
-                    {#each ICON_NAMES as n (n)}
-                      <button
-                        class="flex aspect-square items-center justify-center rounded-md {c.icon === n ? 'bg-accent text-panel' : 'text-mute hover:bg-accent-soft hover:text-accent'}"
-                        title={n}
-                        aria-label={n}
-                        aria-pressed={c.icon === n}
-                        onclick={() => {
-                          c.icon = n;
-                          picking = null;
-                        }}
-                      ><Icon name={n} size={16} /></button>
-                    {/each}
-                  </div>
-                  <input class="{field} mt-1.5" maxlength="2" placeholder="or an emoji" value={ICON_NAMES.includes(c.icon) ? '' : c.icon} oninput={(e) => (c.icon = e.currentTarget.value || 'zap')} aria-label="Emoji icon" />
-                </div>
-              {/if}
-              <input class={field} bind:value={c.description} placeholder="Label, e.g. Morning check-in" />
-              <div class="flex gap-1.5">
-                <select class="w-28 shrink-0 rounded-md border border-line bg-panel px-1.5 py-1 text-[12px] outline-none focus:border-accent/60" bind:value={c.action}>
-                  <option value={null}>inject text</option>
-                  <option value="interrupt">interrupt</option>
-                  <option value="compact">compact</option>
-                </select>
-                {#if !c.action}
-                  <input class="{field} min-w-0 font-mono" bind:value={c.text} placeholder="Text sent to the assistant" />
-                {/if}
-              </div>
-              {#if !c.action}
-                <input class={field} bind:value={c.args} placeholder="Optional argument hint (shown when it takes input)" />
-              {/if}
-            </div>
+        <div class="mt-2.5 grid grid-cols-6" role="tablist" aria-label="Assistant settings">
+          {#each HOST_TABS as t (t)}
+            {@const st = tabState(caps, t)}
+            {@const T = TABS[t]}
+            <button
+              role="tab"
+              aria-selected={panel.tab === t}
+              class="flex flex-col items-center gap-0.5 border-b-2 px-0.5 pb-1.5 pt-1 text-[10.5px] transition-colors
+                {panel.tab === t ? 'border-accent text-accent' : 'border-transparent text-mute hover:text-ink'}
+                {st === 'ok' ? '' : 'opacity-45'}"
+              title={st === 'off' ? `Not reported by this host` : st === 'update' ? 'Update the node to see this' : T.label}
+              onclick={() => (panel.tab = t)}
+            >
+              <T.icon size={14} />
+              <span class="max-w-full truncate">{T.label}</span>
+            </button>
           {/each}
         </div>
       </div>
-    </div>
-    <div class="safe-bottom flex items-center gap-2 border-t border-line px-4 pt-2">
-      {#if !valid}<span class="text-[11px] text-danger">Names: unique, a-z 0-9 _ -</span>{/if}
-      <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
-      <button class="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-panel disabled:opacity-40" disabled={!valid || saving} onclick={save}>Save</button>
-    </div>
+      {#if !host}
+        <div class="flex-1 border-t border-line p-4 text-[12px] text-mute">No assistant connected.</div>
+      {:else if panel.tab === 'chat'}
+        <div class="flex min-h-0 flex-1 flex-col border-t border-line">
+          {#key host.name}<ChatSettings {host} />{/key}
+        </div>
+      {:else}
+        <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
+          {#if state === 'update'}
+            <Notice tone="busy">{host.name} runs an older node that does not report settings. Update it on that laptop: <code class="font-mono">task node:update</code>.</Notice>
+          {:else if state === 'off'}
+            <Notice>{host.name} does not report {WHAT[panel.tab]}.</Notice>
+          {:else if !s}
+            <div class="text-[11px] text-mute">Loading…</div>
+          {:else if panel.tab === 'host'}
+            <HostTab_ {s} />
+          {:else if panel.tab === 'account'}
+            <AccountTab {s} />
+          {:else if panel.tab === 'connectors'}
+            <ConnectorsTab {s} />
+          {:else if panel.tab === 'schedules'}
+            <SchedulesTab {s} />
+          {:else if panel.tab === 'rules'}
+            <RulesTab {s} />
+          {/if}
+        </div>
+        <div class="safe-bottom flex border-t border-line px-4 pt-2">
+          <span class="self-center text-[10.5px] text-mute">Edits come in a later version.</span>
+          <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
+        </div>
+      {/if}
+    {/if}
   </section>
 {/if}

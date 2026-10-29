@@ -1,0 +1,43 @@
+<script lang="ts">
+  import { Clock, Play } from '@lucide/svelte';
+  import { jobWhen, type HostSettings } from '../../lib/hostinfo';
+  import { runJob } from '../../lib/settings.svelte';
+  import InfoHead from './InfoHead.svelte';
+  import Notice from './Notice.svelte';
+
+  let { s }: { s: HostSettings } = $props();
+  const sch = $derived(s.info.schedules);
+</script>
+
+<InfoHead name={s.host} title="Schedules" parts={['schedules']} at={sch?.at} hint="launchd jobs" />
+{#if !sch}
+  <Notice>No schedule data yet. Tap Refresh.</Notice>
+{:else if !sch.jobs?.length}
+  <Notice>No assistant launchd jobs installed.</Notice>
+{:else}
+  <div class="space-y-2">
+    {#each sch.jobs as j (j.label)}
+      <div class="rounded-lg border border-line bg-raised p-2.5">
+        <div class="flex items-center gap-1.5">
+          <Clock size={13} class="shrink-0 text-accent" />
+          <span class="text-[12px] font-medium">{j.job}</span>
+          <span class="min-w-0 flex-1 truncate text-[11px] text-mute">· {jobWhen(j)}</span>
+          {#if j.runnable && j.loaded}
+            <button
+              class="flex shrink-0 items-center gap-1 rounded-md border border-line px-2 py-0.5 text-[11px] text-accent hover:bg-accent-soft"
+              onclick={() => runJob(s.host, j.job)}
+            ><Play size={11} /> Run now</button>
+          {/if}
+        </div>
+        {#if j.prompt}<div class="mt-1 truncate font-mono text-[10.5px] text-mute">{j.prompt}</div>{/if}
+        <div class="mt-1.5 flex flex-wrap gap-1 text-[10px]">
+          <span class="rounded px-1.5 py-px {j.loaded ? 'bg-idle/15 text-idle' : 'bg-danger/10 text-danger'}">{j.loaded ? 'loaded' : 'not loaded'}</span>
+          {#if j.state}<span class="rounded bg-line/60 px-1.5 py-px text-mute">{j.state}</span>{/if}
+          {#if j.runs != null}<span class="rounded bg-line/60 px-1.5 py-px text-mute">{j.runs} runs</span>{/if}
+          {#if j.last_exit}<span class="rounded px-1.5 py-px {j.last_exit === '0' || j.last_exit.startsWith('(') ? 'bg-line/60 text-mute' : 'bg-busy/15 text-busy'}">last exit {j.last_exit}</span>{/if}
+        </div>
+      </div>
+    {/each}
+  </div>
+  <div class="mt-2 text-[10.5px] text-mute">Only brief, check-in and mail-watch can be started from here. Times are edited on the host for now.</div>
+{/if}

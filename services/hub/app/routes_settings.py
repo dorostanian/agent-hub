@@ -1,0 +1,129 @@
+"""Settings API for the UI, in two scopes.
+
+- Agent-hub (hub-wide, one value for every host): /api/settings/... (peers here, effort in
+  routes_ui).
+- Assistant (per host): /api/hosts/{name}/settings/... reads the snapshot the node pushed and
+  queues refresh or action commands for that host's node.
+
+Commands queued here carry `req` (to match the node's answer) and `ttl` seconds from `at`;
+the node ignores them once expired, so a tap is never replayed hours later.
+"""
+
+import re
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from .core import enqueue, get_db, get_host, iso, now
+from .hostinfo import info_json
+from .models import Host, Setting
+from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
+from .schemas import PeersIn, RefreshIn
+
+router = APIRouter(prefix="/api")
+COMMAND_TTL = 120
+# launchd jobs the UI may start ("Run now"); never the session, compact or caffeinate jobs
+RUN_JOBS = ("brief", "checkin", "mailwatch")
+PAIR = re.compile(r"^([A-Za-z0-9._-]{1,100})>([A-Za-z0-9._-]{1,100})$")
+RULES_RELOAD = "[web] [rules] re-read"
+
+
+def command(cmd: str, **fields) -> dict:
+    req = uuid.uuid4().hex[:12]
+    return {"cmd": cmd, **fields, "req": req, "ttl": COMMAND_TTL, "at": iso(now())}
+
+
+def capable(h: Host, key: str | None = None) -> dict:
+    caps = h.capabilities
+    if not caps:
+        raise HTTPException(409, f"{h.name}: node too old, run task node:update")
+    if key and not caps.get(key):
+        raise HTTPException(409, f"{h.name} does not report {key}")
+    return caps
+
+
+# Agent-hub scope
+
+
+@router.get("/settings/peers")
+async def get_peers(s: Session = Depends(get_db)):
+    return policy_json(s)
+
+
+@router.put("/settings/peers")
+async def put_peers(body: PeersIn, request: Request, s: Session = Depends(get_db)):
+    """Patch the policy; the first save starts from the defaults. Peer messages still queued
+    for a pair that is now blocked are dropped."""
+    for key in body.allow or {}:
+        m = PAIR.match(key)
+        if not m or m.group(1) == m.group(2):
+            raise HTTPException(422, f"invalid pair {key}")
+    row = s.get(Setting, "peers")
+    policy = dict(row.value if row else DEFAULT_PEERS)
+    if body.trusted is not None:
+        policy["trusted"] = sorted(set(body.trusted))
+    allow = dict(policy.get("allow") or {})
+    for key, value in (body.allow or {}).items():
+        if value is None:
+            allow.pop(key, None)
+        else:
+            allow[key] = value
+    policy["allow"] = allow
+    if row:
+        row.value = policy
+    else:
+        s.add(Setting(key="peers", value=policy))
+    s.commit()
+    dropped = drop_blocked(s, get_policy(s))
+    out = policy_json(s)
+    request.app.state.broker.publish("peers", out)
+    return {**out, "dropped": dropped}
+
+
+# Assistant scope (per host)
+
+
+@router.get("/hosts/{name}/settings")
+async def host_settings(name: str, request: Request, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    return {
+        "host": h.name,
+        "capabilities": h.capabilities,
+        "info": info_json(request.app.state.local_rules, h),
+    }
+
+
+@router.post("/hosts/{name}/settings/refresh")
+async def refresh(name: str, body: RefreshIn, request: Request, s: Session = Depends(get_db)):
+    """Ask the node to collect these sections again; it answers with PUT /info (same req)."""
+    h = get_host(s, name)
+    capable(h)
+    payload = command("info", parts=list(dict.fromkeys(body.parts)))
+    enqueue(request, s, h, payload)
+    return {"req": payload["req"]}
+
+
+@router.post("/hosts/{name}/settings/schedules/{job}/run")
+async def run_job(name: str, job: str, request: Request, s: Session = Depends(get_db)):
+    """Start a scheduled job now (launchctl kickstart on the node)."""
+    if job not in RUN_JOBS:
+        raise HTTPException(400, f"{job} cannot be started from the app")
+    h = get_host(s, name)
+    capable(h, "schedules")
+    jobs = ((h.info or {}).get("schedules") or {}).get("jobs") or []
+    if not any(j.get("job") == job for j in jobs):
+        raise HTTPException(404, f"{h.name} has no {job} job")
+    payload = command("kickstart", job=job)
+    enqueue(request, s, h, payload)
+    return {"req": payload["req"]}
+
+
+@router.post("/hosts/{name}/settings/rules/reload")
+async def reload_rules(name: str, request: Request, s: Session = Depends(get_db)):
+    """Tell the assistant to re-read rules.md and rules.local.md."""
+    h = get_host(s, name)
+    capable(h, "rules")
+    payload = command("raw", text=RULES_RELOAD)
+    enqueue(request, s, h, payload)
+    return {"req": payload["req"]}

@@ -7,6 +7,8 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 ## Features
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
+- Message menu: right-click (desktop), long-press (touch) or the ⋯ button on a message for reply, copy text, read aloud, select text (touch), forward to another assistant (prefills that chat, never sends) and copy message id; actions and their order are set hub-wide in settings (`GET/PUT /api/settings/msgmenu`)
+- Settings in two scopes: **Agent-hub** (one value for the whole app: reasoning effort, assistant-to-assistant policy, message menu, apps; `/api/settings/...`) and **Assistants** (per host, picked in the panel: chat options and commands, plus read-only Host, Account with usage, Connectors with live MCP status, Jobs with "Run now" for brief, check-in and mail-watch, and Rules with "Reload rules"; `/api/hosts/{name}/settings/...`)
 - Pinned status card per assistant (Working on / Done today)
 - Needs you: hand icon in the top bar, soft red with a count of open "Waiting on you" items across all assistants (muted at 0, pulses when an item arrives); its popup has a card per item with host, text, deadline, context, tap buttons and a reply box
 - Master state (idle, busy, compacting) with an Interrupt button; an idle master with subagents still running shows as working; the sidebar count is real work only (busy master, work subagents)
@@ -70,7 +72,7 @@ deploy/  launchd template for the node
   Controls: Interrupt sends Escape; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`, a process Stop as `[web] stop process <id>` (the assistant runs TaskStop; the node never kills anything itself).
   Effort: the node types `/effort <main level>` (the agent CLI's in-session command), then sends `[web] [effort] main <level>` and `[web] [effort] agents <level>`.
 - **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
-- **Assistant to assistant**: `hub-send <host> "<text>" [--reply-to p<id>]` messages another host as this node (prints `p<id>`); `hub-hosts` lists hosts with online status and `NODE_DESCRIPTION`. The target gets `[peer <from>] [#p<id>] [reply to #p<orig>] text` (no `[web]`), both chats show the exchange as peer bubbles, and peer messages never push, toast or count as unread.
+- **Assistant to assistant**: `hub-send <host> "<text>" [--reply-to p<id>]` messages another host as this node (prints `p<id>`); `hub-hosts` lists the hosts it can reach with online status and `NODE_DESCRIPTION`, marking one-way pairs `[send-only]` or `[receive-only]`. The target gets `[peer <from>] [#p<id>] [reply to #p<orig>] text` (no `[web]`), both chats show the exchange as peer bubbles, and peer messages never push, toast or count as unread.
 - **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity; background shells from the footer, e.g. `· 1 shell`) and the newest session's transcript (background shells: Bash calls with `run_in_background` or moved there, ended by a `<task-notification>` status, a TaskStop, or missing from the still-running list written after a compaction; footer shells it cannot name show as "other shells") and `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes. It also reads the effort each session and subagent actually used from the transcripts (`"output_config":{"effort":...}` on every API request), shown on the agent chips and in the effort chip tooltip.
 
 ## Setup
@@ -129,6 +131,8 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `TTS_CMD` | `bin/tts-default` | Reads text on stdin, prints an audio file path |
 | `PHOTO_DIR` | `services/node/data/photos` | Where photos from the web app are saved (`w<id>-<n>.<ext>`) |
 | `CLAUDE_SETTINGS` | `~/.claude/settings.json` | `/effort` also saves the level as the CLI default for new sessions; the node puts the saved `effortLevel` keys back so your own sessions keep theirs. Empty: leave the file alone |
+| `CLAUDE_BIN` | `claude` on PATH, else the newest nvm install | Agent CLI for the settings snapshot (`auth status`, `/usage`, `mcp list`) |
+| `ASSISTANT_DIR` | `assistant/` in this repo | Rules, `assistant.env` (`ASSISTANT_CWD`, `COMPACT_AT`) for the settings snapshot |
 | `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
 
 ### Voice
@@ -156,6 +160,12 @@ Host settings, "Reasoning effort": two hub-wide levels (low, medium, high, xhigh
 - **Subagents** (default `xhigh`): the assistant passes it as the effort of every subagent it spawns. A subagent spawned without an explicit effort runs at the main session's level, so the rules require it.
 
 A change is queued to every node at once (offline nodes get it on reconnect); a node that reconnects gets the levels only if they changed since it last got them. The defaults are not pushed into live sessions until someone saves a level. Older nodes ignore the command; they get the levels after `task node:update`. API: `GET/PUT /api/settings/effort`.
+
+### Assistant settings and peer policy
+
+Each node reports what it can show at register (`capabilities`: agent, version, account, mcp, model, compact, schedules, rules) and pushes a read-only snapshot per section (`PUT /api/nodes/{name}/info`): on connect, and when the app's Refresh asks for it (`info` command; commands carry `req` and a `ttl`, and the node ignores expired ones). Account uses `claude auth status --json` and allowlisted `oauthAccount` fields from `~/.claude.json`; usage runs `claude -p /usage` from `services/node/data/usage-probe` at most every 15 min; live connector status runs `claude mcp list` from `ASSISTANT_CWD` only on Refresh. Only names and statuses leave the laptop: no tokens, env values, MCP commands or URLs. `rules.local.md` text is never stored on the hub, only held in memory for 10 minutes. Older nodes report nothing and the app asks to update them.
+
+Peer policy (hub-wide, "Assistant to assistant" in settings): a grid of who may message whom. A pair is allowed when set so by hand, else when either side is trusted (star). Without a saved policy every pair is allowed; the first save starts from the defaults (personal trusted, mondrio and bmw never directly, new hosts only with personal). A blocked `hub-send` gets 403 "blocked by hub policy; do not retry or relay, ask the user", and peer messages still queued for a newly blocked pair are dropped. API: `GET/PUT /api/settings/peers`, `GET /api/nodes/{name}/peers`.
 
 ### Notifications
 

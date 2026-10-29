@@ -177,4 +177,4 @@ def test_register_announces_effort_feature(tmp_path):
     node = make_node(tmp_path)
     node.client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://hub")
     asyncio.run(node.register())
-    assert seen[0]["features"] == ["effort"]
+    assert seen[0]["features"] == ["effort", "info"]

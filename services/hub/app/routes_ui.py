@@ -30,6 +30,7 @@ from .schemas import (
     ControlIn,
     EffortIn,
     Links,
+    MessageMenuIn,
     PrefsIn,
     ReadIn,
     RunIn,
@@ -333,6 +334,29 @@ async def put_effort(body: EffortIn, request: Request, s: Session = Depends(get_
     queued = [h.name for h in s.scalars(select(Host)) if queue_effort(request, s, h, effort)]
     request.app.state.broker.publish("effort", effort)
     return {**effort, "queued": queued}
+
+
+@router.get("/settings/msgmenu")
+async def get_msgmenu(s: Session = Depends(get_db)):
+    row = s.get(Setting, "msgmenu")
+    return row.value if row else {"items": []}
+
+
+@router.put("/settings/msgmenu")
+async def put_msgmenu(body: MessageMenuIn, request: Request, s: Session = Depends(get_db)):
+    """Hub-wide, so every device shows the same menu; later duplicates of an action are dropped."""
+    items: dict[str, bool] = {}
+    for item in body.items:
+        items.setdefault(item.action, item.on)
+    value = {"items": [{"action": a, "on": on} for a, on in items.items()]}
+    row = s.get(Setting, "msgmenu")
+    if row:
+        row.value = value
+    else:
+        s.add(Setting(key="msgmenu", value=value))
+    s.commit()
+    request.app.state.broker.publish("msgmenu", value)
+    return value
 
 
 @router.get("/events")

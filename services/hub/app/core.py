@@ -99,6 +99,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "commands": h.commands or [],
         "prefs": h.prefs or {},
         "muted": bool(h.muted),
+        "capabilities": h.capabilities,
         "unread": unread,
         "last_read_id": h.last_read_id,
     }

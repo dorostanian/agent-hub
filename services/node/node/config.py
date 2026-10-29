@@ -1,10 +1,12 @@
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from .agents import DEFAULT_SCHEDULED_PATTERN
+from .info import find_claude
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,6 +33,12 @@ class Config:
     description: str = ""
     # agent CLI settings file whose saved effortLevel is kept after `/effort` (None: leave it)
     claude_settings: Path | None = None
+    # settings snapshot sources; None (the default, used by tests) leaves that section out
+    claude_bin: str = ""
+    claude_json: Path | None = None
+    assistant_dir: Path | None = None
+    launch_agents: Path | None = None
+    probe_dir: Path | None = None
 
 
 def load() -> Config:
@@ -58,4 +66,14 @@ def load() -> Config:
             else None
         ),
         photo_dir=Path(os.path.expanduser(os.getenv("PHOTO_DIR", ROOT / "data" / "photos"))),
+        claude_bin=find_claude(),
+        claude_json=Path.home() / ".claude.json",
+        assistant_dir=Path(
+            os.path.expanduser(os.getenv("ASSISTANT_DIR", ROOT.parent.parent / "assistant"))
+        ),
+        launch_agents=(
+            Path.home() / "Library" / "LaunchAgents" if sys.platform == "darwin" else None
+        ),
+        # `claude -p /usage` runs here: an empty folder, so no project settings or MCP load
+        probe_dir=ROOT / "data" / "usage-probe",
     )

@@ -42,12 +42,11 @@ export function cancel(s: Rec): [Rec, Action] {
 
 export type Key = { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
 
-/** Keyboard: ⌘/Ctrl+R starts recording (ignored once started, and never reloads the page; ⌘/Ctrl+Shift+R
- * still does), Enter stops and sends, Escape cancels. `typing` means the key went to another text field,
+/** Keyboard: ⌘/Ctrl+J starts recording (ignored once started), Enter stops and sends, Escape cancels. `typing` means the key went to another text field,
  * which keeps its own Enter and Escape. Returns the next state, the action, and whether to swallow the key. */
 export function key(s: Rec, k: Key, typing: boolean, now: number): [Rec, Action, boolean] {
   const mod = k.metaKey || k.ctrlKey;
-  if (mod && !k.shiftKey && !k.altKey && k.key.toLowerCase() === 'r')
+  if (mod && !k.shiftKey && !k.altKey && k.key.toLowerCase() === 'j')
     return s.phase === 'idle' ? [...press(s, false, now), true] : [s, null, true];
   if (s.phase === 'idle' || typing) return [s, null, false];
   if (k.key === 'Enter' && !mod && !k.shiftKey && !k.altKey)

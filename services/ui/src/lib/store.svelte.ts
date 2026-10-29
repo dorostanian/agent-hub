@@ -1,5 +1,7 @@
 import { api } from './api';
 import { DEFAULT_EFFORT, type Effort } from './effort';
+import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
+import { onHostInfo, onPeers } from './settings.svelte';
 import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
@@ -172,6 +174,7 @@ function connect() {
     api.links().then((l) => (store.links = l)).catch(() => {});
     api.effort().then((e) => (store.effort = e)).catch(() => {});
     api.mutes().then((m) => (store.muted = m)).catch(() => {});
+    loadMenuPrefs();
     const hosts = await api.hosts();
     store.hosts = hosts;
     store.messages = {};
@@ -185,6 +188,9 @@ function connect() {
   es.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
   es.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
   es.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
+  es.addEventListener('msgmenu', (e) => setMenuPrefs(JSON.parse((e as MessageEvent).data)));
+  es.addEventListener('host_info', (e) => onHostInfo(JSON.parse((e as MessageEvent).data)));
+  es.addEventListener('peers', (e) => onPeers(JSON.parse((e as MessageEvent).data)));
   es.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
   es.addEventListener('message', (e) => {
     const m = JSON.parse((e as MessageEvent).data);

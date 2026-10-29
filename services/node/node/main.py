@@ -3,11 +3,13 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import shlex
+import shutil
 import tempfile
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -17,7 +19,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import agents, commands, config, effort, tmux
+from . import agents, commands, config, effort, info, tmux
 from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
@@ -63,6 +65,20 @@ async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float
     return out.decode().strip()
 
 
+def expired(p: dict, now: datetime | None = None) -> bool:
+    """A command with `ttl` seconds from `at` (hub time) that is too old to act on."""
+    ttl, at = p.get("ttl"), p.get("at")
+    if not ttl or not isinstance(at, str):
+        return False
+    try:
+        sent = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if sent.tzinfo is None:
+        sent = sent.replace(tzinfo=UTC)
+    return (now or datetime.now(UTC)) - sent > timedelta(seconds=ttl)
+
+
 class Node:
     def __init__(self, cfg: config.Config, client: httpx.AsyncClient | None = None):
         self.cfg = cfg
@@ -74,13 +90,24 @@ class Node:
         self.last_activity: dict = {"text": "", "at": None}
         pat = cfg.scheduled_pattern
         self.scheduled_re = re.compile(pat) if pat else None
+        self.caps: dict = {}
+        self.usage = info.UsageProbe()
+        self.collecting: set[str] = set()
+        self.info_pushed = 0.0
+
+    def spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
 
     # inbound: hub -> agent
 
     async def register(self) -> None:
-        body = {"commands": commands.load(self.cfg.commands_file), "features": ["effort"]}
+        body = {"commands": commands.load(self.cfg.commands_file), "features": ["effort", "info"]}
         if self.cfg.description:
             body["description"] = self.cfg.description
+        self.caps = await asyncio.to_thread(self.capabilities)
+        body["capabilities"] = self.caps
         r = await self.client.post("/register", json=body)
         r.raise_for_status()
         self.prefs = r.json()["prefs"]
@@ -119,7 +146,9 @@ class Node:
 
     async def handle(self, p: dict) -> None:
         cmd, target = p.get("cmd"), self.cfg.tmux_target
-        if cmd == "deliver" and p.get("kind") == "peer":
+        if expired(p):
+            log.info("ignoring expired %s (req %s)", cmd, p.get("req"))
+        elif cmd == "deliver" and p.get("kind") == "peer":
             # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
             await self.inject(one_line(p["line"]), prefix="")
         elif cmd == "deliver":
@@ -144,6 +173,10 @@ class Node:
             self.prefs = p["prefs"]
         elif cmd == "effort":
             await self.apply_effort(p.get("main"), p.get("agents"))
+        elif cmd == "info":
+            self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
+        elif cmd == "kickstart":
+            self.spawn(self.run_job(str(p.get("job")), p.get("req")))
         else:
             log.warning("unknown command %s", cmd)
 
@@ -171,6 +204,9 @@ class Node:
         while True:
             try:
                 await self.register()
+                if time.monotonic() - self.info_pushed > 60 or not self.info_pushed:
+                    self.info_pushed = time.monotonic()
+                    self.spawn(self.push_info(info.CHEAP))
                 timeout = httpx.Timeout(30, read=60)
                 async with self.client.stream("GET", "/stream", timeout=timeout) as r:
                     r.raise_for_status()
@@ -189,6 +225,99 @@ class Node:
                 log.warning("hub connection lost: %s (retry in %.0fs)", e, backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30)
+
+    # settings snapshot: agent setup -> hub (read only)
+
+    def pane(self) -> str:
+        try:
+            return tmux.capture(self.cfg.tmux_target)
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def assistant_env(self) -> dict:
+        d = self.cfg.assistant_dir
+        return info.assistant_env(d / "assistant.env" if d else None)
+
+    def capabilities(self) -> dict:
+        cfg = self.cfg
+        agent = "opencode" if tmux.is_opencode(self.pane()) else "claude"
+        claude = agent == "claude" and bool(cfg.claude_bin) and cfg.claude_json is not None
+        binary = cfg.claude_bin if agent == "claude" else shutil.which("opencode") or ""
+        agents_dir = cfg.launch_agents
+        launchd = bool(agents_dir and any(agents_dir.glob(f"{info.LABEL_PREFIX}*.plist")))
+        return {
+            "agent": agent,
+            "version": info.cli_version(binary),
+            "account": claude,
+            "mcp": claude,
+            "model": cfg.project_dir.is_dir(),
+            "compact": bool(cfg.assistant_dir and cfg.assistant_dir.is_dir()),
+            "schedules": "launchd" if launchd else None,
+            "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
+        }
+
+    def collect(self, part: str, pane: str) -> dict | None:
+        """One section, or None when this host does not report it."""
+        cfg, caps = self.cfg, self.caps
+        cwd = Path(os.path.expanduser(self.assistant_env()["ASSISTANT_CWD"]))
+        if part == "account" and caps.get("account"):
+            return info.account(cfg.claude_bin, cfg.claude_json, pane)
+        if part == "usage" and caps.get("account") and cfg.probe_dir:
+            return self.usage.get(cfg.claude_bin, cfg.probe_dir)
+        if part == "connectors" and caps.get("mcp"):
+            return info.connectors(cfg.claude_json, cwd)
+        if part == "mcp_live" and caps.get("mcp"):
+            return info.mcp_live(cfg.claude_bin, cwd)
+        if part == "host":
+            env = self.assistant_env()
+            return info.host(cfg.project_dir, env, cfg.description, cfg.tmux_target, pane)
+        if part == "schedules" and caps.get("schedules") and cfg.launch_agents:
+            return info.schedules(cfg.launch_agents)
+        if part == "rules" and caps.get("rules") and cfg.assistant_dir:
+            return info.rules(cfg.assistant_dir)
+        return None
+
+    async def push_info(self, parts, req: str | None = None) -> None:
+        """Collect and send the sections: the quick ones first, then usage and mcp_live
+        (slow), each batch as soon as it is ready. A section already being collected is
+        skipped; that run pushes it."""
+        wanted = [p for p in dict.fromkeys(parts) if p in info.PARTS]
+        quick = [p for p in wanted if p not in info.SLOW]
+        for group in (quick, [p for p in wanted if p in info.SLOW]):
+            group = [p for p in group if p not in self.collecting]
+            if not group:
+                continue
+            self.collecting.update(group)
+            try:
+                pane = await asyncio.to_thread(self.pane)
+                data = {}
+                for part in group:
+                    try:
+                        found = await asyncio.to_thread(self.collect, part, pane)
+                    except Exception:
+                        log.exception("collecting %s failed", part)
+                        continue
+                    if found is not None:
+                        data[part] = found
+                if data:
+                    r = await self.client.put("/info", json={"parts": data, "req": req})
+                    r.raise_for_status()
+            except Exception as e:  # noqa: BLE001
+                log.warning("info push failed: %s", e)
+            finally:
+                self.collecting.difference_update(group)
+
+    async def run_job(self, job: str, req: str | None = None) -> None:
+        """ "Run now" from the app: kickstart an allowlisted launchd job, report the result."""
+        if not self.caps.get("schedules") or not self.cfg.launch_agents:
+            return
+        ok = await asyncio.to_thread(info.kickstart, job)
+        data = await asyncio.to_thread(info.schedules, self.cfg.launch_agents)
+        data["kicked"] = {"job": job, "ok": ok, "at": info.stamp()}
+        try:
+            await self.client.put("/info", json={"parts": {"schedules": data}, "req": req})
+        except Exception as e:  # noqa: BLE001
+            log.warning("info push failed: %s", e)
 
     # state: agent -> hub
 
@@ -238,9 +367,7 @@ class Node:
             raise HTTPException(r.status_code, r.text)
         m = r.json()
         if body.voice or self.prefs.get("voice_replies"):
-            task = asyncio.create_task(self.speak(m["id"], body.html))
-            self.tasks.add(task)
-            task.add_done_callback(self.tasks.discard)
+            self.spawn(self.speak(m["id"], body.html))
         return m
 
     async def speak(self, mid: int, html: str) -> None:
@@ -297,7 +424,10 @@ class Node:
 
         @api.get("/hosts")
         async def hosts():
-            r = await self.client.get(f"{self.cfg.hub_url}/api/hosts")
+            """Hosts this one can reach under the hub's peer policy (older hub: all hosts)."""
+            r = await self.client.get("/peers")
+            if r.status_code == 404:
+                r = await self.client.get(f"{self.cfg.hub_url}/api/hosts")
             if r.is_error:
                 raise HTTPException(r.status_code, r.text)
             return r.json()

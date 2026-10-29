@@ -1,4 +1,5 @@
 import type { Effort } from './effort';
+import type { HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
 import type { AppLink, Command, Host, Msg, PushSettings } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -38,6 +39,13 @@ export const api = {
   effort: () => req<Effort>('GET', '/api/settings/effort'),
   putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents'>>) =>
     req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),
+  // settings: hub-wide under /api/settings, per assistant under /api/hosts/{name}/settings
+  peers: () => req<PeerPolicy>('GET', '/api/settings/peers'),
+  putPeers: (patch: PeerPatch) => req<PeerPolicy & { dropped: number }>('PUT', '/api/settings/peers', patch),
+  hostSettings: (host: string) => req<HostSettings>('GET', `${h(host)}/settings`),
+  refreshHost: (host: string, parts: InfoPart[]) => req<{ req: string }>('POST', `${h(host)}/settings/refresh`, { parts }),
+  runJob: (host: string, job: string) => req<{ req: string }>('POST', `${h(host)}/settings/schedules/${encodeURIComponent(job)}/run`),
+  reloadRules: (host: string) => req<{ req: string }>('POST', `${h(host)}/settings/rules/reload`),
   links: () => req<AppLink[]>('GET', '/api/links'),
   putLinks: (links: AppLink[]) => req<AppLink[]>('PUT', '/api/links', { links }),
   read: (host: string, last_id: number) => req('POST', `${h(host)}/read`, { last_id }),

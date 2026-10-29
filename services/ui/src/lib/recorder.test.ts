@@ -78,21 +78,21 @@ test('pickMime: mp4 on Safari, webm on Chrome', () => {
 
 const k = (key: string, mods: Partial<Key> = {}): Key => ({ key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
 
-test('key: ⌘R or Ctrl+R starts, is swallowed but ignored once started, Shift keeps the hard reload', () => {
-  let [s, a, swallow] = key(initial, k('r', { metaKey: true }), false, 0);
+test('key: ⌘J or Ctrl+J starts, is swallowed but ignored once started, Shift is ignored', () => {
+  let [s, a, swallow] = key(initial, k('j', { metaKey: true }), false, 0);
   assert.deepEqual([s.phase, s.mode, a, swallow], ['starting', 'toggle', 'start', true]);
-  assert.equal(key(initial, k('R', { ctrlKey: true }), true, 0)[1], 'start'); // from the composer textarea, caps lock
-  [s, a, swallow] = key(s, k('r', { metaKey: true }), false, 10); // second ⌘R while starting
+  assert.equal(key(initial, k('J', { ctrlKey: true }), true, 0)[1], 'start'); // from the composer textarea, caps lock
+  [s, a, swallow] = key(s, k('j', { metaKey: true }), false, 10); // second ⌘J while starting
   assert.deepEqual([s.phase, a, swallow], ['starting', null, true]);
   [s] = started(s, 100);
-  [s, a, swallow] = key(s, k('r', { metaKey: true }), false, 500); // and while recording
+  [s, a, swallow] = key(s, k('j', { metaKey: true }), false, 500); // and while recording
   assert.deepEqual([s.phase, a, swallow], ['recording', null, true]);
-  assert.deepEqual(key(initial, k('r', { metaKey: true, shiftKey: true }), false, 0), [initial, null, false]);
-  assert.deepEqual(key(initial, k('r'), false, 0), [initial, null, false]);
+  assert.deepEqual(key(initial, k('j', { metaKey: true, shiftKey: true }), false, 0), [initial, null, false]);
+  assert.deepEqual(key(initial, k('j'), false, 0), [initial, null, false]);
 });
 
 test('key: Enter stops and sends while recording, Escape cancels', () => {
-  let [s] = key(initial, k('r', { metaKey: true }), false, 0);
+  let [s] = key(initial, k('j', { metaKey: true }), false, 0);
   [s] = started(s, 100);
   const [sent, a, swallow] = key(s, k('Enter'), false, 3000);
   assert.deepEqual([sent.phase, a, swallow], ['idle', 'stop', true]);
@@ -101,7 +101,7 @@ test('key: Enter stops and sends while recording, Escape cancels', () => {
 });
 
 test('key: Enter while starting is swallowed, Escape while starting cancels', () => {
-  const [s] = key(initial, k('r', { ctrlKey: true }), false, 0);
+  const [s] = key(initial, k('j', { ctrlKey: true }), false, 0);
   assert.deepEqual(key(s, k('Enter'), false, 50), [s, null, true]);
   assert.deepEqual(key(s, k('Escape'), false, 50), [initial, 'cancel', true]);
 });
@@ -109,7 +109,7 @@ test('key: Enter while starting is swallowed, Escape while starting cancels', ()
 test('key: idle Enter/Escape, Shift+Enter, other fields and other keys pass through', () => {
   assert.deepEqual(key(initial, k('Enter'), true, 0), [initial, null, false]); // text Enter-to-send untouched
   assert.deepEqual(key(initial, k('Escape'), false, 0), [initial, null, false]);
-  let [s] = key(initial, k('r', { metaKey: true }), false, 0);
+  let [s] = key(initial, k('j', { metaKey: true }), false, 0);
   [s] = started(s, 100);
   assert.deepEqual(key(s, k('Enter'), true, 900), [s, null, false]); // palette search keeps its Enter
   assert.deepEqual(key(s, k('Escape'), true, 900), [s, null, false]);

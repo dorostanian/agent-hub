@@ -4,6 +4,7 @@
   import Composer from './components/Composer.svelte';
   import Help from './components/Help.svelte';
   import Logo from './components/Logo.svelte';
+  import MessageMenu from './components/MessageMenu.svelte';
   import HostHeader from './components/HostHeader.svelte';
   import Messages from './components/Messages.svelte';
   import MobileDrawer from './components/MobileDrawer.svelte';
@@ -88,6 +89,7 @@
 <Settings />
 <Palette />
 <Help />
+<MessageMenu />
 
 {#if store.toast}
   <div class="toast-top pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4">

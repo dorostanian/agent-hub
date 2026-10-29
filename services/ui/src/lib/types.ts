@@ -1,3 +1,4 @@
+import type { Capabilities } from './hostinfo';
 import type { WaitingItem } from './status';
 
 export type Activity = { at: string | null; kind: 'text' | 'tool' | 'result'; text: string };
@@ -73,6 +74,8 @@ export type Host = {
   prefs: { voice_replies?: boolean };
   /** muted on every device: no push, toast or sound */
   muted?: boolean;
+  /** what the node reports for settings; null = older node */
+  capabilities?: Capabilities | null;
   unread: number;
   last_read_id: number;
 };

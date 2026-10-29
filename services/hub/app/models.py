@@ -30,6 +30,11 @@ class Host(Base):
     effort_applied: Mapped[dict | None] = mapped_column(JSON)
     # silenced on every device: no push, toast or sound (unread still counts)
     muted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # what the node can report and do, sent at register (None: older node, nothing reported)
+    capabilities: Mapped[dict | None] = mapped_column(JSON)
+    # settings snapshot pushed by the node, one entry per section with its time ("at");
+    # rules.local.md text is never stored here (kept in memory for a few minutes)
+    info: Mapped[dict | None] = mapped_column(JSON)
 
 
 class Message(Base):

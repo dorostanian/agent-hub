@@ -58,11 +58,46 @@ class AnswerIn(BaseModel):
     value: str | dict | list
 
 
+class Capabilities(BaseModel):
+    """What the node can report and do; the UI hides or greys what a host does not report."""
+
+    agent: Literal["claude", "opencode"] | None = None
+    version: str | None = Field(None, max_length=80)
+    account: bool = False
+    mcp: bool = False
+    model: bool = False
+    compact: bool = False
+    schedules: Literal["launchd"] | None = None
+    rules: bool = False
+
+
 class RegisterIn(BaseModel):
     commands: list[Command] | None = None
     description: str | None = Field(None, max_length=300)
     # what the node can handle, e.g. ["effort"]; older nodes send nothing
     features: list[str] | None = None
+    capabilities: Capabilities | None = None
+
+
+InfoPart = Literal["account", "usage", "connectors", "mcp_live", "host", "schedules", "rules"]
+
+
+class InfoIn(BaseModel):
+    """Settings snapshot from the node: only the sections it collected this time."""
+
+    parts: dict[InfoPart, dict]
+    req: str | None = Field(None, max_length=64)
+
+
+class RefreshIn(BaseModel):
+    parts: list[InfoPart] = Field(min_length=1, max_length=7)
+
+
+class PeersIn(BaseModel):
+    """Patch: `trusted` replaces the list; `allow` sets pairs ("a>b"), null removes one."""
+
+    trusted: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9._-]{1,100}$")]] | None = None
+    allow: dict[str, bool | None] | None = None
 
 
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
@@ -71,6 +106,17 @@ EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 class EffortIn(BaseModel):
     main: EffortLevel | None = None
     agents: EffortLevel | None = None
+
+
+class MenuItemIn(BaseModel):
+    action: str = Field(pattern=r"^[a-z][a-z-]{0,23}$")
+    on: bool = True
+
+
+class MessageMenuIn(BaseModel):
+    """Message context menu: actions in display order, each on or off. Empty = defaults."""
+
+    items: list[MenuItemIn] = Field(max_length=20)
 
 
 class PeerIn(BaseModel):

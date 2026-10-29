@@ -1,0 +1,99 @@
+import type { Msg } from './types';
+
+/** Actions of the message context menu (right-click, long-press or the ⋯ button), default order. */
+export const ACTIONS = ['reply', 'copy', 'speak', 'select', 'forward', 'copy-id'] as const;
+export type MenuAction = (typeof ACTIONS)[number];
+
+export const LABELS: Record<MenuAction, string> = {
+  reply: 'Reply',
+  copy: 'Copy text',
+  speak: 'Read aloud',
+  select: 'Select text',
+  forward: 'Forward',
+  'copy-id': 'Copy message id',
+};
+
+/** Hub-wide menu setting: actions in display order, each on or off. Empty = defaults. */
+export type MenuPref = { action: string; on: boolean };
+
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/** Plain text of rendered message HTML: <br> becomes a line break, tags go, entities are decoded. */
+export function htmlText(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) => {
+      if (e[0] !== '#') return NAMED[e.toLowerCase()] ?? all;
+      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    })
+    .trim();
+}
+
+/** What the user reads in the bubble: the rendered HTML as text, else the raw text (voice transcript). */
+export function messageText(m: Pick<Msg, 'html' | 'text'>): string {
+  return htmlText(m.html ?? '') || (m.text ?? '').trim();
+}
+
+/** Id as the assistants see it: `p<id>` for assistant-to-assistant messages, else `w<id>`. */
+export function msgRef(m: Pick<Msg, 'id' | 'kind' | 'peer_ref'>): string {
+  return m.kind === 'peer' ? `p${m.peer_ref ?? m.id}` : `w${m.id}`;
+}
+
+export type MenuEnv = {
+  /** touch device: offers "Select text" (bubbles are not selectable by default there) */
+  touch: boolean;
+  /** the browser can read aloud */
+  tts: boolean;
+  /** number of other assistants to forward to */
+  others: number;
+};
+
+/** Menu items that make sense for this message, in display order. */
+export function menuActions(m: Msg, env: MenuEnv): MenuAction[] {
+  const text = messageText(m) !== '';
+  const real = m.id > 0; // not an optimistic, unsent bubble
+  const mine = m.direction === 'in' && m.kind !== 'peer';
+  const out: MenuAction[] = [];
+  if (real) out.push('reply');
+  if (text) out.push('copy');
+  // own words and messages that already carry audio need no read-aloud
+  if (text && env.tts && !mine && !m.audio_url) out.push('speak');
+  if (text && env.touch) out.push('select');
+  if (real && text && env.others > 0) out.push('forward');
+  if (real) out.push('copy-id');
+  return out;
+}
+
+/** Saved prefs over the known actions: saved order first (unknown ones dropped), new actions appended, on. */
+export function normalizePrefs(prefs: MenuPref[]): { action: MenuAction; on: boolean }[] {
+  const known = (a: string): a is MenuAction => (ACTIONS as readonly string[]).includes(a);
+  const out: { action: MenuAction; on: boolean }[] = [];
+  for (const p of prefs) if (known(p.action) && !out.some((o) => o.action === p.action)) out.push({ action: p.action, on: p.on });
+  for (const a of ACTIONS) if (!out.some((o) => o.action === a)) out.push({ action: a, on: true });
+  return out;
+}
+
+/** The available actions, in the user's order, without the ones turned off. */
+export function applyPrefs(available: MenuAction[], prefs: MenuPref[]): MenuAction[] {
+  return normalizePrefs(prefs)
+    .filter((p) => p.on && available.includes(p.action))
+    .map((p) => p.action);
+}
+
+/** Composer prefill when forwarding a message to another assistant (never sent automatically). */
+export function forwardText(m: Msg, from: string): string {
+  return `[forwarded from ${from} #${msgRef(m)}]\n${messageText(m)}\n\n`;
+}
+
+/** Popover position at the pointer, kept inside the viewport (flips above when there is no room below). */
+export function placeMenu(x: number, y: number, w: number, h: number, vw: number, vh: number, pad = 8) {
+  const left = Math.max(pad, Math.min(x, vw - w - pad));
+  const top = y + h + pad <= vh ? y : Math.max(pad, Math.min(y - h, vh - h - pad));
+  return { left, top };
+}
+
+/** Finger travel that turns a hold into a scroll or swipe instead of a long-press. */
+export const HOLD_SLOP = 10;
+export const moved = (dx: number, dy: number) => Math.hypot(dx, dy) > HOLD_SLOP;

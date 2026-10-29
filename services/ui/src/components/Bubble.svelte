@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Bot, Copy, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
-  import { answer, store } from '../lib/store.svelte';
+  import { Bot, Copy, Ellipsis, LoaderCircle, Reply, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
+  import { answer, isTouch, store } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, longpress, plain, speak, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
@@ -12,6 +13,40 @@
   const chosen = $derived(m.answer?.value);
   let picks = $state<string[]>([]);
   let viewing = $state<string | null>(null);
+  let root: HTMLDivElement | undefined = $state();
+
+  // message menu: right-click (desktop), long-press (touch) or the ⋯ button (keyboard)
+  const selecting = $derived(menu.selecting === m.id);
+  const hasMenu = () => itemsFor(m, store.hosts.filter((h) => h.name !== m.host).length).length > 0;
+  function onContext(e: MouseEvent) {
+    if (selecting) return; // native menu while selecting text
+    const touch = (e as PointerEvent).pointerType === 'touch';
+    const t = e.target as HTMLElement;
+    const sel = getSelection();
+    const selected = !!sel && !sel.isCollapsed && !!root?.contains(sel.anchorNode);
+    // links, media, fields and selected text keep the browser's own menu (open link, copy selection)
+    if (!touch && (t.closest('a, img, audio, input, textarea, select') || selected)) return;
+    if (!hasMenu()) return;
+    e.preventDefault();
+    if (menu.open?.m.id !== m.id) openMenu(m, e.clientX, e.clientY, touch || isTouch());
+  }
+  function hold(e: PointerEvent) {
+    if (hasMenu()) openMenu(m, e.clientX, e.clientY, true);
+  }
+  function more(e: MouseEvent) {
+    const b = e.currentTarget as HTMLElement;
+    const r = b.getBoundingClientRect();
+    openMenu(m, r.left, r.bottom + 4, isTouch(), b);
+  }
+  // "Select text": the bubble stays selectable until a press lands outside it
+  $effect(() => {
+    if (!selecting) return;
+    const away = (e: PointerEvent) => {
+      if (!root?.contains(e.target as Node)) menu.selecting = null;
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  });
 
   // swipe right to reply (touch)
   const THRESHOLD = 60;
@@ -20,6 +55,7 @@
   let buzzed = false;
   const swipeOpts = {
     move(d: number) {
+      if (selecting) return; // the finger is moving selection handles
       dragging = true;
       dx = d;
       if (d >= THRESHOLD && !buzzed) {
@@ -51,7 +87,15 @@
   }
 </script>
 
-<div id="m{m.id}" class="group relative flex {mine ? 'justify-end' : 'justify-start'}" use:longpress={reply} use:swipe={swipeOpts}>
+<div
+  id="m{m.id}"
+  bind:this={root}
+  class="group relative flex {mine ? 'justify-end' : 'justify-start'} {selecting ? '' : 'pointer-coarse:[-webkit-touch-callout:none]'}"
+  role="presentation"
+  oncontextmenu={onContext}
+  use:longpress={selecting ? null : hold}
+  use:swipe={swipeOpts}
+>
   {#if dx > 0}
     <span
       class="pointer-events-none absolute top-1/2 left-1 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-line/70 text-mute"
@@ -65,7 +109,7 @@
     <div
       class="max-w-full min-w-0 rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
         {mine ? 'rounded-br-md bg-mine' : peer ? 'rounded-bl-md border border-dashed border-accent/40 bg-accent-soft/40' : 'rounded-bl-md border border-line bg-raised'}
-        {m.failed ? 'ring-1 ring-danger/50' : ''}"
+        {m.failed ? 'ring-1 ring-danger/50' : ''} {selecting ? 'select-text ring-2 ring-accent/40' : 'pointer-coarse:select-none'}"
     >
       {#if peer}
         <div class="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-accent">
@@ -93,9 +137,9 @@
       {/if}
       {#if m.kind === 'voice' && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
-        <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}">{m.text || 'Transcribing…'}</div>
+        <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}" data-msg-text>{m.text || 'Transcribing…'}</div>
       {:else}
-        <div class="rich" use:enhance>{@html m.html}</div>
+        <div class="rich" data-msg-text use:enhance>{@html m.html}</div>
       {/if}
       {#if !mine && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>
@@ -141,7 +185,7 @@
         {/if}
       {/if}
 
-      {#if m.form}<FormView {m} />{/if}
+      {#if m.form}<div class="select-text"><FormView {m} /></div>{/if}
     </div>
 
     <div class="mt-0.5 flex items-center gap-1.5 px-1 text-[10.5px] text-mute">
@@ -154,6 +198,7 @@
         <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-60">
           <button class="rounded p-0.5 hover:text-ink" title="Copy" onclick={() => copy(plain(m.html) || m.text)}><Copy size={12} /></button>
           <button class="rounded p-0.5 hover:text-ink" title="Read aloud" onclick={() => speak(plain(m.html) || m.text)}><Volume2 size={12} /></button>
+          {#if hasMenu()}<button class="rounded p-0.5 hover:text-ink" title="More" aria-label="Message actions" aria-haspopup="menu" onclick={more}><Ellipsis size={12} /></button>{/if}
         </span>
       {/if}
     </div>

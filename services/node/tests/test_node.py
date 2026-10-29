@@ -629,16 +629,27 @@ def test_local_api_peer_and_hosts(tmp_path):
 
     def handler(req: httpx.Request):
         seen.append((req.method, req.url.path, json.loads(req.content or b"null")))
+        if req.url.path == "/api/nodes/n1/peers":
+            if old_hub:
+                return httpx.Response(404, json={"detail": "Not Found"})
+            return httpx.Response(200, json=[{"name": "mondrio", "send": True, "receive": False}])
         if req.url.path == "/api/hosts":
             return httpx.Response(200, json=[{"name": "mondrio", "online": True}])
         return httpx.Response(200, json={"id": 12, "mirror_id": 13})
 
+    old_hub = False
     api = TestClient(node_with(tmp_path, handler).local_api(), base_url="http://127.0.0.1:8791")
     r = api.post("/peer", json={"to": "mondrio", "text": "hi", "reply_to": 7})
     assert r.json() == {"id": 12, "mirror_id": 13}
+    # hosts reachable under the hub's peer policy
+    assert api.get("/hosts").json() == [{"name": "mondrio", "send": True, "receive": False}]
+    # an older hub without /peers: every host
+    old_hub = True
     assert api.get("/hosts").json() == [{"name": "mondrio", "online": True}]
     assert seen == [
         ("POST", "/api/nodes/n1/peer", {"to": "mondrio", "text": "hi", "reply_to": 7}),
+        ("GET", "/api/nodes/n1/peers", None),
+        ("GET", "/api/nodes/n1/peers", None),
         ("GET", "/api/hosts", None),
     ]
 
@@ -671,6 +682,14 @@ def test_hub_send_args_and_hub_hosts_rows():
         ]
     )
     assert rows == ["personal  online   Personal assistant", "mondrio   offline"]
+    # one-way pairs under the hub's peer policy
+    rows = hosts.rows(
+        [
+            {"name": "personal", "online": True, "send": True, "receive": False},
+            {"name": "bmw", "online": False, "description": "Work", "send": False, "receive": True},
+        ]
+    )
+    assert rows == ["personal  online   [send-only]", "bmw       offline  [receive-only] Work"]
 
 
 def test_hub_status_args_and_status_tap_line():
