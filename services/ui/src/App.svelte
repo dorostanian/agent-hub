@@ -3,6 +3,7 @@
   import AgentPanel from './components/AgentPanel.svelte';
   import Composer from './components/Composer.svelte';
   import Help from './components/Help.svelte';
+  import Logo from './components/Logo.svelte';
   import HostHeader from './components/HostHeader.svelte';
   import Messages from './components/Messages.svelte';
   import Palette from './components/Palette.svelte';
@@ -74,7 +75,7 @@
       <Composer />
     {:else}
       <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-        <img src="/icon.svg" alt="" class="size-12 rounded-xl opacity-80" />
+        <Logo class="size-12 opacity-80" />
         <p class="max-w-xs text-[12.5px] leading-relaxed text-mute">
           {store.connected ? 'Waiting for an assistant to connect. Run a node on a laptop to get started.' : 'Connecting to the hub…'}
         </p>

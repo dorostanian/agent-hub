@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Moon, Sun, Keyboard, Command } from '@lucide/svelte';
   import { select, store, toggleTheme } from '../lib/store.svelte';
+  import Logo from './Logo.svelte';
 
   const stateDot = (s: string, online: boolean) =>
     !online ? 'bg-line' : s === 'busy' ? 'bg-busy' : s === 'compacting' ? 'bg-compact' : 'bg-idle';
@@ -8,7 +9,7 @@
 
 <aside class="flex h-full w-full flex-col bg-panel">
   <div class="safe-top-gap flex items-center gap-2 px-4 pb-2">
-    <img src="/icon.svg" alt="" class="size-6 rounded-md" />
+    <Logo class="size-6" />
     <span class="text-[13px] font-semibold tracking-tight">Agent Hub</span>
     <span
       class="ml-1 size-1.5 rounded-full {store.connected ? 'bg-idle' : 'bg-danger'}"
