@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { Bell, BellOff, Check, Cpu, Keyboard, Command, MemoryStick, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
+  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, Cpu, Keyboard, Command, MemoryStick, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts, workCount } from '../lib/effort';
   import { sidebarLine } from '../lib/status';
   import { select, store, toggleMute } from '../lib/store.svelte';
-  import { isStale, systemTitle, tone } from '../lib/system';
+  import { batteryTone, isStale, systemTitle, tone } from '../lib/system';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
 
@@ -58,23 +58,31 @@
             <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(st)}"></span>
           </span>
           <span class="min-w-0 flex-1">
-            <span class="flex items-center gap-1.5">
-              <span class="min-w-0 truncate text-[12.5px] font-medium">{h.name}</span>
+            <!-- the stats wrap under the name when the sidebar is too narrow for both -->
+            <span class="flex flex-wrap items-center gap-x-1.5">
+              <span class="max-w-full min-w-0 truncate text-[12.5px] font-medium">{h.name}</span>
               {#if h.system}
                 {@const stale = isStale(h.system, store.now)}
                 <span class="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[9.5px] tabular-nums" title={systemTitle(h.system, store.now)} data-system>
                   <span class="flex items-center gap-0.5 {tone(h.system.cpu, stale)}"><Cpu size={10} strokeWidth={1.75} />{Math.round(h.system.cpu)}%</span>
                   <span class="flex items-center gap-0.5 {tone(h.system.mem, stale)}"><MemoryStick size={10} strokeWidth={1.75} />{Math.round(h.system.mem)}%</span>
+                  {#if h.system.battery}
+                    {@const bat = h.system.battery}
+                    <span class="flex items-center gap-0.5 {batteryTone(bat, stale)}" data-battery={bat.plugged ? 'charging' : 'battery'}>
+                      {#if bat.plugged}<BatteryCharging size={11} strokeWidth={1.75} />{:else}<Battery size={11} strokeWidth={1.75} />{/if}{bat.percent}%
+                    </span>
+                  {/if}
                 </span>
               {/if}
             </span>
-            <span class="flex items-center gap-1.5 text-[11px] text-mute">
+            <span class="flex items-start gap-1.5 text-[11px] text-mute">
               {#if line.kind !== 'state'}
-                <span class="flex min-w-0 items-center gap-0.5" title={`${line.kind === 'waiting' ? 'Waiting' : line.kind === 'done' ? 'Done' : 'Now'}: ${line.text}`} data-sidebar-line={line.kind}>
-                  {#if line.kind === 'waiting'}<Hourglass size={10} class="shrink-0" />{:else if line.kind === 'done'}<Check size={10} class="shrink-0" />{/if}
-                  <span class="truncate">{line.text}</span>
+                <!-- up to two lines: one line in the narrow desktop sidebar only showed "Waiting for CI on…" -->
+                <span class="flex min-w-0 items-start gap-0.5" title={`${line.kind === 'waiting' ? 'Waiting' : line.kind === 'done' ? 'Done' : 'Now'}: ${line.text}`} data-sidebar-line={line.kind}>
+                  {#if line.kind === 'waiting'}<Hourglass size={10} class="mt-[3px] shrink-0" />{:else if line.kind === 'done'}<Check size={10} class="mt-[3px] shrink-0" />{/if}
+                  <span class="line-clamp-2 min-w-0 leading-snug break-words">{line.text}</span>
                   {#if line.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
-                  {#if line.kind === 'step' && active}<span class="shrink-0 opacity-70">· {active} running</span>{/if}
+                  {#if line.kind === 'step' && active}<span class="flex shrink-0 items-center gap-0.5 opacity-70" title={`${active} running`}><Bot size={10} class="mt-px" />{active}</span>{/if}
                 </span>
               {:else}
                 <span class="truncate">{st}{active ? ` · ${active} running` : ''}</span>

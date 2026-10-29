@@ -312,3 +312,9 @@ def test_node_system_stats_sent_with_the_host(client, app):
     assert host["system"]["cpu"] == 12.5 and host["system"]["at"].endswith("Z")
     assert client.get("/api/hosts").json()[0]["system"]["mem_total_gb"] == 16.0
     assert client.put(f"{N}/system", json={**body, "cpu": 140}).status_code == 422
+    assert client.get("/api/hosts").json()[0]["system"]["battery"] is None
+    bat = {"percent": 14, "plugged": False, "secs_left": 1800}
+    assert client.put(f"{N}/system", json={**body, "battery": bat}).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["battery"] == bat
+    bad = {**body, "battery": {**bat, "percent": 120}}
+    assert client.put(f"{N}/system", json=bad).status_code == 422

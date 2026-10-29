@@ -47,8 +47,14 @@ class ControlIn(BaseModel):
     text: str | None = None
 
 
+class BatteryIn(BaseModel):
+    percent: int = Field(ge=0, le=100)
+    plugged: bool = False
+    secs_left: int | None = Field(None, ge=0)
+
+
 class SystemIn(BaseModel):
-    """CPU and memory of a node's machine."""
+    """CPU, memory and (laptops) battery of a node's machine."""
 
     cpu: float = Field(ge=0, le=100)
     mem: float = Field(ge=0, le=100)
@@ -56,6 +62,7 @@ class SystemIn(BaseModel):
     cores: int = Field(0, ge=0, le=4096)
     mem_used_gb: float = Field(0, ge=0)
     mem_total_gb: float = Field(0, ge=0)
+    battery: BatteryIn | None = None
 
 
 class RunIn(BaseModel):

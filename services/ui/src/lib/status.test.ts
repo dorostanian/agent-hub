@@ -152,3 +152,18 @@ test('sidebar line: current step, what it waits on, last done, else the state', 
   assert.equal(long.length, 60);
   assert.ok(long.endsWith('…'));
 });
+
+test('sidebar line without a Working on item: live activity, else the subagent task (#w785)', async () => {
+  const { sidebarLine } = await import('./status.ts');
+  const done = '✅ <b>Done today</b>\n• bunqer approvals redesign live';
+  const agents = { active: [{ kind: 'scheduled', description: 'Hourly mail-watch' }, { kind: 'work', description: 'Build agent-hub battery stats' }, { description: 'Research VAT' }] };
+  assert.deepEqual(sidebarLine({ status_html: done, agents }, 'working'), { kind: 'step', text: 'Build agent-hub battery stats', more: 1 });
+  const activity = { now: 'Running… · Bash(npm test)' };
+  assert.deepEqual(sidebarLine({ status_html: done, agents, activity }, 'busy'), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
+  assert.deepEqual(sidebarLine({ status_html: done }, 'working'), { kind: 'state', text: 'working', more: 0 });
+  // the live formats: emoji before or inside the bold heading, blank line between sections
+  const bmw = '🛠 <b>Working on</b>\n• Waiting for CI on <a href="x">backend #600</a> (Wiz CVE fix)\n\n✅ <b>Done today</b>\n• Prod ALB';
+  assert.equal(sidebarLine({ status_html: bmw }, 'waiting').text, 'Waiting for CI on backend #600 (Wiz CVE fix)');
+  const mondrio = '<b>🛠 Working on</b>\n• Waiting on CI for #9683\n<b>✅ Done today</b>\n• Merged';
+  assert.equal(sidebarLine({ status_html: mondrio }, 'working').text, 'Waiting on CI for #9683');
+});

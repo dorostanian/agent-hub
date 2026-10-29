@@ -1,4 +1,7 @@
-// CPU and memory of each assistant's machine, as sent by its node every ~30 s.
+// CPU, memory and battery of each assistant's machine, as sent by its node every ~30 s.
+
+/** Laptops only; `secs_left` only while on battery and known. */
+export type Battery = { percent: number; plugged: boolean; secs_left: number | null };
 
 export type SystemStats = {
   cpu: number;
@@ -7,6 +10,7 @@ export type SystemStats = {
   cores: number;
   mem_used_gb: number;
   mem_total_gb: number;
+  battery?: Battery | null;
   at: string;
 };
 
@@ -20,6 +24,19 @@ export function tone(pct: number, stale: boolean): string {
   return pct < 70 ? 'text-idle' : pct < 90 ? 'text-busy' : 'text-danger';
 }
 
+/** Battery color: red at 15 % or less and amber at 30 % or less while unplugged, else green. */
+export function batteryTone(b: Battery, stale: boolean): string {
+  if (stale) return 'text-mute/60';
+  if (!b.plugged && b.percent <= 15) return 'text-danger';
+  if (!b.plugged && b.percent <= 30) return 'text-busy';
+  return 'text-idle';
+}
+
+function batteryLine(b: Battery): string {
+  const left = b.secs_left != null ? `, ${Math.floor(b.secs_left / 3600)}h ${String(Math.floor((b.secs_left % 3600) / 60)).padStart(2, '0')}m left` : '';
+  return `Battery ${b.percent}% ${b.plugged ? 'plugged in' : 'on battery'}${left}`;
+}
+
 export function systemTitle(s: SystemStats, now: number): string {
   const load = s.load.length ? `load ${s.load.map((x) => x.toFixed(2)).join(' ')}` : '';
   const cores = s.cores ? ` (${s.cores} cores)` : '';
@@ -28,6 +45,7 @@ export function systemTitle(s: SystemStats, now: number): string {
   return [
     `CPU ${Math.round(s.cpu)}%${load ? `, ${load}` : ''}${cores}`,
     `Memory ${Math.round(s.mem)}%: ${s.mem_used_gb} of ${s.mem_total_gb} GB`,
+    ...(s.battery ? [batteryLine(s.battery)] : []),
     when,
   ].join('\n');
 }

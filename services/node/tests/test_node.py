@@ -1241,7 +1241,7 @@ def test_system_stats_collected_and_pushed(tmp_path):
 
     sysstat.collect()
     d = sysstat.collect()
-    assert set(d) == {"cpu", "mem", "load", "cores", "mem_used_gb", "mem_total_gb"}
+    assert set(d) - {"battery"} == {"cpu", "mem", "load", "cores", "mem_used_gb", "mem_total_gb"}
     assert 0 <= d["cpu"] <= 100 and 0 < d["mem"] <= 100 and len(d["load"]) == 3
     assert 0 < d["mem_used_gb"] <= d["mem_total_gb"] and d["cores"] >= 1
     seen = []
@@ -1253,3 +1253,27 @@ def test_system_stats_collected_and_pushed(tmp_path):
     asyncio.run(node_with(tmp_path, handler).push_system())
     [(method, path, body)] = seen
     assert (method, path) == ("PUT", "/api/nodes/n1/system") and set(body) == set(d)
+
+
+def test_battery_reported_only_when_present(monkeypatch):
+    from types import SimpleNamespace
+
+    from node import sysstat
+
+    bat = SimpleNamespace(percent=42.6, secsleft=5400, power_plugged=False)
+    monkeypatch.setattr("psutil.sensors_battery", lambda: bat)
+    assert sysstat.collect()["battery"] == {"percent": 43, "plugged": False, "secs_left": 5400}
+    # charging or unknown time left: psutil gives negative sentinels
+    bat.secsleft, bat.power_plugged = -2, True
+    assert sysstat.battery() == {"percent": 43, "plugged": True, "secs_left": None}
+    bat.secsleft = -1
+    assert sysstat.battery()["secs_left"] is None
+    # desktops and servers: no battery, no key
+    monkeypatch.setattr("psutil.sensors_battery", lambda: None)
+    assert "battery" not in sysstat.collect()
+
+    def missing():
+        raise NotImplementedError
+
+    monkeypatch.setattr("psutil.sensors_battery", missing)
+    assert sysstat.battery() is None
