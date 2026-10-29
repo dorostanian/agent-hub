@@ -7,6 +7,7 @@
   import HostHeader from './components/HostHeader.svelte';
   import Messages from './components/Messages.svelte';
   import MobileDrawer from './components/MobileDrawer.svelte';
+  import NeedsYou from './components/NeedsYou.svelte';
   import Palette from './components/Palette.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -41,12 +42,13 @@
         select(h.name);
       }
     } else if (e.key === 'Escape') {
-      if (store.palette || store.help || store.settings || store.agent || store.sidebar) {
+      if (store.palette || store.help || store.settings || store.agent || store.sidebar || store.needs) {
         store.palette = null;
         store.help = false;
         store.settings = false;
         store.agent = null;
         store.sidebar = false;
+        store.needs = null;
       }
     } else if (e.key === '?' && !typing) {
       e.preventDefault();
@@ -82,6 +84,7 @@
 </div>
 
 <AgentPanel />
+<NeedsYou />
 <Settings />
 <Palette />
 <Help />

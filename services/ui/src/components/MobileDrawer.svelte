@@ -18,7 +18,7 @@
     let velocity = 0;
 
     const start = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || store.palette || store.settings || store.agent) return;
+      if (e.touches.length !== 1 || store.palette || store.settings || store.agent || store.needs) return;
       const t = e.touches[0];
       mode = store.sidebar ? 'close' : startsAtEdge(t.clientX, innerWidth) ? 'open' : null;
       if (!mode) return;

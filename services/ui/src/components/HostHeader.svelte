@@ -5,6 +5,7 @@
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone } from '../lib/effort';
   import EffortIcon from './EffortIcon.svelte';
+  import NeedsYouButton from './NeedsYouButton.svelte';
   import StatePill from './StatePill.svelte';
 
   const host = $derived(currentHost());
@@ -37,6 +38,7 @@
         {/if}
       </div>
       <div class="ml-auto flex items-center gap-1">
+        <NeedsYouButton />
         <button
           class="flex items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] text-mute hover:bg-line/40"
           onclick={() => (store.settings = true)}

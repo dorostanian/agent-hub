@@ -7,7 +7,8 @@ Access is limited to your Tailscale tailnet. There is no app-level login; when s
 ## Features
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
-- Pinned status card per assistant (Working on / Waiting on you / Done today)
+- Pinned status card per assistant (Working on / Done today)
+- Needs you: hand icon in the top bar, soft red with a count of open "Waiting on you" items across all assistants (muted at 0, pulses when an item arrives); its popup has a card per item with host, text, deadline, context, tap buttons and a reply box
 - Master state (idle, busy, compacting) with an Interrupt button; an idle master with subagents or background shells still running shows as working, with a count in the sidebar
 - Reasoning effort, hub-wide: one level for the main assistants (default low, so they answer and route fast) and one for the subagents they spawn (default xhigh), picked in settings and shown as a chip in the chat header
 - Active subagents as live chips (elapsed time, last activity) with Stop, Message and transcript view; recently finished agents collapsible
@@ -183,8 +184,9 @@ Add this to the assistant's instructions (next to any Telegram rules):
   `hub-notify "Details" <id> --form '{"fields":[{"name":"qty","type":"number"}]}'`
   (types: text, textarea, number, select, multiselect, date, toggle). Lists:
   `hub-notify "Pick" <id> --select "a|b|c" --multi`. Add `--voice` for a spoken copy.
-- Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Waiting on you</b>\n• ...\n<b>Done today</b>\n• ..."`.
-  Waiting items with tap buttons go in `--waiting '[{"text":"VAT Q3 due 31 Oct","buttons":["Paid","Remind me tomorrow"]}]'` (then leave that section out of the HTML). A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3 due 31 Oct]`, a typed reply (the small input under each item) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3 due 31 Oct]`. One answer per item; resending an item with the same text keeps it answered.
+- Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Done today</b>\n• ..."`.
+  Waiting-on-you items never go in the HTML but in `--waiting '[{"text":"VAT Q3","buttons":["Paid","Remind me tomorrow"],"due":"2026-10-31","context":"accountant mail"}]'`
+  (`due` and `context` optional); the app lists them in its "Needs you" popup. A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3]`, a typed reply (the reply box on each card) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3]`. One answer per item; resending an item with the same text keeps it answered.
 - `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
   send it that message (SendMessage).
 - `[web] [effort] main <level>`: the node already switched this session (`/effort`); no reply.

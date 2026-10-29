@@ -3,9 +3,12 @@
 
 hub-status "<html>" [--waiting '<json>']     html "-" reads stdin
 
-Suggested sections: <b>Working on</b>, <b>Waiting on you</b>, <b>Done today</b>.
---waiting: [{"text": "VAT Q3 due 31 Oct", "buttons": ["Paid", "Remind me tomorrow"]}, ...]
-shows those items with tap buttons under the HTML (leave "Waiting on you" out of the HTML then).
+Sections: <b>Working on</b>, <b>Done today</b>.
+--waiting: [{"text": "VAT Q3 €22,543", "buttons": ["Paid", "Remind me tomorrow"],
+             "due": "2026-10-31", "context": "accountant mail 27 Oct"}, ...]
+shows those items in the app's "Needs you" popup with tap buttons and a reply box (never put
+"Waiting on you" in the HTML). "due" (ISO date, date-time or short text) and "context" (one
+short line) are optional.
 """
 
 import argparse
@@ -22,11 +25,19 @@ def waiting_arg(value: str) -> list[dict]:
         items = json.loads(value)
     except json.JSONDecodeError as e:
         raise argparse.ArgumentTypeError(f"--waiting is not JSON: {e}") from None
-    if not isinstance(items, list) or not all(
-        isinstance(i, dict) and isinstance(i.get("text"), str) for i in items
-    ):
-        raise argparse.ArgumentTypeError('--waiting: a list of {"text": ..., "buttons": [...]}')
+    if not isinstance(items, list) or not all(valid_item(i) for i in items):
+        raise argparse.ArgumentTypeError(
+            '--waiting: a list of {"text": ..., "buttons": [...]}, optional "due" and "context" text'
+        )
     return items
+
+
+def valid_item(item) -> bool:
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("text"), str)
+        and all(isinstance(item.get(k), (str, type(None))) for k in ("due", "context"))
+    )
 
 
 def parse(argv: list[str]) -> dict:

@@ -22,7 +22,7 @@ def test_waiting_items_stored_and_tap_delivered(client):
     client.post(f"{N}/register", json={})
     client.put(f"{N}/status", json={"html": "", "waiting": WAITING})
     items = host(client)["status_waiting"]
-    assert items[1] == {**WAITING[1], "answer": None, "reply": None}
+    assert items[1] == {**WAITING[1], "due": None, "context": None, "answer": None, "reply": None}
     tap = {"item": 1, "label": "Paid", "text": WAITING[1]["text"]}
     m = client.post("/api/hosts/test-node/status/tap", json=tap).json()
     assert m["direction"] == "in" and m["kind"] == "status"
@@ -98,3 +98,34 @@ def test_resent_identical_item_keeps_its_answer(client):
     # a changed item text is a new question
     client.put(f"{N}/status", json={"waiting": [{**WAITING[1], "text": "VAT Q3: paid?"}]})
     assert host(client)["status_waiting"][0]["answer"] is None
+
+
+def test_waiting_due_and_context_optional(client):
+    client.post(f"{N}/register", json={})
+    item = {
+        "text": "VAT Q3 €22,543",
+        "buttons": ["Paid"],
+        "due": " 2026-10-31 ",
+        "context": "from the\naccountant  mail",
+    }
+    assert client.put(f"{N}/status", json={"waiting": [item, WAITING[0]]}).json()["ok"]
+    full, plain = host(client)["status_waiting"]
+    assert full["due"] == "2026-10-31" and full["context"] == "from the accountant mail"
+    assert plain["due"] is None and plain["context"] is None
+    # blank means absent; too long is refused
+    blank = {**item, "due": "  ", "context": ""}
+    client.put(f"{N}/status", json={"waiting": [blank]})
+    assert host(client)["status_waiting"][0]["due"] is None
+    long_due = {**item, "due": "x" * 41}
+    assert client.put(f"{N}/status", json={"waiting": [long_due]}).status_code == 422
+    long_ctx = {**item, "context": "x" * 201}
+    assert client.put(f"{N}/status", json={"waiting": [long_ctx]}).status_code == 422
+    # answered item resent with a new deadline: same text, still answered, new due shown
+    client.put(f"{N}/status", json={"waiting": [item]})
+    tap = {"item": 0, "label": "Paid", "text": item["text"]}
+    assert client.post("/api/hosts/test-node/status/tap", json=tap).status_code == 200
+    client.put(f"{N}/status", json={"waiting": [{**item, "due": "2026-11-07"}]})
+    [w] = host(client)["status_waiting"]
+    assert w["answer"] == "Paid" and w["due"] == "2026-11-07"
+    [d] = client.get(f"{N}/pending").json()
+    assert d["text"] == "Paid [re: VAT Q3 €22,543]"

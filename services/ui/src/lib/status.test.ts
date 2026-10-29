@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buttonState, canReply } from './status.ts';
+import { arrived, buttonState, canReply, dueOf, needsYou, openKeys } from './status.ts';
 
 test('waiting item buttons: idle, then sending/answered marks the choice', () => {
   const item = { text: 'VAT Q3', buttons: ['Paid', 'Later'], answer: null };
@@ -22,4 +22,70 @@ test('typed reply locks the item: buttons dim, no second reply box', () => {
   assert.equal(buttonState(done, 'Paid', null), 'dim');
   assert.equal(canReply({ ...item, answer: 'Paid' }, null, false), false); // tapped
   assert.equal(canReply(item, 'Paid', false), false); // tap in flight
+});
+
+const item = (text: string, extra = {}) => ({ text, buttons: [], answer: null, ...extra });
+const hosts = [
+  { name: 'bmw', online: true, status_at: 't1', status_waiting: [item('Sign timesheet'), item('Old', { answer: 'Done' })] },
+  { name: 'mondrio', online: false, status_at: null },
+  { name: 'personal', online: true, status_at: 't2', status_waiting: [item('VAT Q3', { reply: 'paid' }), item('Rent')] },
+];
+
+test('needs you: every item across hosts, keeps each host index, counts only open ones', () => {
+  const all = needsYou(hosts);
+  assert.deepEqual(
+    all.map((e) => [e.host, e.index, e.item.text, e.key]),
+    [
+      ['bmw', 0, 'Sign timesheet', 'bmw:t1:0'],
+      ['bmw', 1, 'Old', 'bmw:t1:1'],
+      ['personal', 0, 'VAT Q3', 'personal:t2:0'],
+      ['personal', 1, 'Rent', 'personal:t2:1'],
+    ],
+  );
+  assert.deepEqual(openKeys(all), ['bmw\nSign timesheet', 'personal\nRent']);
+  assert.deepEqual(needsYou([]), []);
+});
+
+test('pulse only for a newly opened item, not on first load or when items go away', () => {
+  const before = new Set(['bmw\nSign timesheet']);
+  assert.equal(arrived(null, ['bmw\nSign timesheet']), false); // first load
+  assert.equal(arrived(before, ['bmw\nSign timesheet']), false); // status resent
+  assert.equal(arrived(before, []), false); // answered or removed
+  assert.equal(arrived(before, ['bmw\nSign timesheet', 'personal\nRent']), true);
+  // same text on another host is a different item
+  assert.equal(arrived(before, ['personal\nSign timesheet']), true);
+});
+
+test('deadline written at the end of the text moves into the chip', () => {
+  assert.deepEqual(dueOf(item('VAT Q3 €22,543 by 31 Oct')), { text: 'VAT Q3 €22,543', due: '31 Oct', over: false });
+  assert.deepEqual(dueOf(item('Sign the lease, due Friday 17:00.')), { text: 'Sign the lease', due: 'Friday 17:00', over: false });
+  assert.deepEqual(dueOf(item('Pay rent (before tomorrow)')), { text: 'Pay rent', due: 'tomorrow', over: false });
+  assert.equal(dueOf(item('Approve payment, deadline: 2026-11-02')).due, '2026-11-02');
+  assert.equal(dueOf(item('Call back by 5pm')).due, '5pm');
+  // mid-text: chip shown, text kept whole; text that is only the deadline stays
+  assert.deepEqual(dueOf(item('Reply by Nov 3 to keep the slot')), {
+    text: 'Reply by Nov 3 to keep the slot',
+    due: 'Nov 3',
+    over: false,
+  });
+  assert.deepEqual(dueOf(item('Due today')), { text: 'Due today', due: 'today', over: false });
+});
+
+test('no deadline in ordinary words', () => {
+  for (const t of ['Home bot: move to hub?', 'Grew by 12%', 'Standby mode on', 'Meet a friend', 'Paid by bunq', 'Stop by monitoring'])
+    assert.equal(dueOf(item(t)).due, null, t);
+});
+
+test('due field wins: ISO dates formatted and flagged once past, other text as given', () => {
+  const now = new Date(2026, 9, 29, 12, 0).getTime();
+  const vat = item('VAT Q3 by 31 Oct');
+  assert.deepEqual(dueOf({ ...vat, due: '2026-10-31' }, now), { text: 'VAT Q3 by 31 Oct', due: '31 Oct', over: false });
+  assert.deepEqual(dueOf({ ...vat, due: '2026-10-29' }, now), { text: vat.text, due: '29 Oct', over: false }); // end of today
+  assert.deepEqual(dueOf({ ...vat, due: '2026-10-28' }, now), { text: vat.text, due: '28 Oct', over: true });
+  assert.deepEqual(dueOf({ ...vat, due: '2026-10-29T09:30' }, now), { text: vat.text, due: '29 Oct 09:30', over: true });
+  assert.deepEqual(dueOf({ ...vat, due: '2027-01-05' }, now), { text: vat.text, due: '5 Jan 2027', over: false });
+  assert.deepEqual(dueOf({ ...vat, due: ' Fri ' }, now), { text: vat.text, due: 'Fri', over: false });
+  assert.deepEqual(dueOf({ ...vat, due: '2026-13-45' }, now), { text: vat.text, due: '2026-13-45', over: false });
+  assert.equal(dueOf({ ...vat, due: '2026-10-29T11:00:00Z' }, now).over, new Date('2026-10-29T11:00:00Z').getTime() < now);
+  assert.equal(dueOf({ ...vat, due: '2026-10-29Tnope' }, now).due, '2026-10-29Tnope');
 });

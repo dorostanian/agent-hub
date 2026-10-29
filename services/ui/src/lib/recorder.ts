@@ -40,6 +40,23 @@ export function cancel(s: Rec): [Rec, Action] {
   return [{ ...initial }, s.phase === 'idle' ? null : 'cancel'];
 }
 
+export type Key = { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
+
+/** Keyboard: ⌘/Ctrl+R starts recording (ignored once started, and never reloads the page; ⌘/Ctrl+Shift+R
+ * still does), Enter stops and sends, Escape cancels. `typing` means the key went to another text field,
+ * which keeps its own Enter and Escape. Returns the next state, the action, and whether to swallow the key. */
+export function key(s: Rec, k: Key, typing: boolean, now: number): [Rec, Action, boolean] {
+  const mod = k.metaKey || k.ctrlKey;
+  if (mod && !k.shiftKey && !k.altKey && k.key.toLowerCase() === 'r')
+    return s.phase === 'idle' ? [...press(s, false, now), true] : [s, null, true];
+  if (s.phase === 'idle' || typing) return [s, null, false];
+  if (k.key === 'Enter' && !mod && !k.shiftKey && !k.altKey)
+    // Enter while the mic is still starting is swallowed: nothing to send yet
+    return s.phase === 'recording' ? [...press(s, false, now), true] : [s, null, true];
+  if (k.key === 'Escape') return [...cancel(s), true];
+  return [s, null, false];
+}
+
 /** What to do with a finished recording. */
 export function verdict(durationMs: number, size: number, cancelled: boolean): 'send' | 'cancelled' | 'too-short' | 'empty' {
   if (cancelled) return 'cancelled';

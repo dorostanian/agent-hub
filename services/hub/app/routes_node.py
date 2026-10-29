@@ -256,6 +256,8 @@ async def status(name: str, body: StatusIn, request: Request, s: Session = Depen
         {
             "text": (text := w.text.strip()),
             "buttons": w.buttons,
+            "due": " ".join((w.due or "").split()) or None,
+            "context": " ".join((w.context or "").split()) or None,
             "answer": done.get(text, {}).get("answer"),
             "reply": done.get(text, {}).get("reply"),
         }

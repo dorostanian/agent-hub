@@ -1,4 +1,13 @@
-export type WaitingItem = { text: string; buttons: string[]; answer: string | null; reply?: string | null };
+export type WaitingItem = {
+  text: string;
+  buttons: string[];
+  answer: string | null;
+  reply?: string | null;
+  /** optional deadline: ISO date or date-time, or short text */
+  due?: string | null;
+  /** optional one line of context */
+  context?: string | null;
+};
 
 /** How a "Waiting on you" button looks: the chosen one, dimmed others once answered, or a
  * tap in flight (`pending`, the label being sent) that locks the item until the hub confirms.
@@ -18,3 +27,81 @@ export function buttonState(
 /** The reply box shows only while the item is still open. */
 export const canReply = (item: WaitingItem, pending: string | null, replying: boolean) =>
   !item.answer && !item.reply && !pending && !replying;
+
+export const isOpen = (item: WaitingItem) => !item.answer && !item.reply;
+
+type StatusHost = { name: string; online: boolean; status_at: string | null; status_waiting?: WaitingItem[] };
+
+export type NeedsEntry = {
+  host: string;
+  online: boolean;
+  /** position in that host's status_waiting, as the tap and reply endpoints expect */
+  index: number;
+  item: WaitingItem;
+  /** changes when the host replaces its status, so per-item UI state starts fresh */
+  key: string;
+};
+
+/** Every waiting item across hosts, in host order, then item order. */
+export const needsYou = (hosts: StatusHost[]): NeedsEntry[] =>
+  hosts.flatMap((h) =>
+    (h.status_waiting ?? []).map((item, index) => ({
+      host: h.name,
+      online: h.online,
+      index,
+      item,
+      key: `${h.name}:${h.status_at}:${index}`,
+    })),
+  );
+
+/** Identity of each open item: host plus text (the hub keeps an answer per item text). */
+export const openKeys = (entries: NeedsEntry[]) =>
+  entries.filter((e) => isOpen(e.item)).map((e) => `${e.host}\n${e.item.text}`);
+
+/** True when `next` holds an open item that `prev` did not. `prev` null = first load. */
+export const arrived = (prev: Set<string> | null, next: string[]) =>
+  !!prev && next.some((k) => !prev.has(k));
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH =
+  'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
+const WEEKDAY = 'mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?';
+const TIME = '\\d{1,2}(?::\\d{2})?\\s?(?:am|pm)|\\d{1,2}:\\d{2}';
+const DATE =
+  `\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})|(?:${MONTH})(?:\\s+\\d{1,2}(?:st|nd|rd|th)?)?|(?:next\\s+)?(?:${WEEKDAY})` +
+  '|today|tonight|tomorrow|end of (?:day|week|month)|eod|eow|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?';
+// "by 31 Oct", "due Friday 17:00", "before tomorrow", "deadline: 2026-10-31", "by 5pm"
+const DUE_RE = new RegExp(
+  `\\b(?:by|due(?:\\s+(?:by|on))?|before|until|till|deadline:?|expires(?:\\s+on)?)\\s+` +
+    `((?:${DATE})(?![a-z])(?:,?\\s+(?:at\\s+)?(?:${TIME}))?(?:\\s+\\d{4})?|${TIME})(?![a-z\\d])`,
+  'i',
+);
+
+function isoDue(value: string, now: number): { label: string; over: boolean } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})([T ]\d{2}:\d{2}.*)?$/.exec(value);
+  if (!m) return null;
+  const [y, mo, d] = [+m[1], +m[2] - 1, +m[3]];
+  const day = new Date(y, mo, d, 23, 59, 59); // a date alone is due by the end of that day
+  if (day.getMonth() !== mo || day.getDate() !== d) return null; // 2026-13-45 would roll over
+  const at = m[4] ? new Date(value.replace(' ', 'T')) : day;
+  if (Number.isNaN(at.getTime())) return null;
+  const year = at.getFullYear() !== new Date(now).getFullYear() ? ` ${at.getFullYear()}` : '';
+  const time = m[4] ? ` ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+  return { label: `${at.getDate()} ${MONTHS[at.getMonth()]}${year}${time}`, over: at.getTime() < now };
+}
+
+/** The deadline to show on a card: the item's `due` field, else one written in the text
+ * ("... by 31 Oct"). A deadline at the very end of the text moves into the chip. `over` only
+ * for ISO deadlines that have passed. */
+export function dueOf(item: WaitingItem, now = Date.now()): { text: string; due: string | null; over: boolean } {
+  const given = item.due?.trim();
+  if (given) {
+    const iso = isoDue(given, now);
+    return { text: item.text, due: iso?.label ?? given, over: iso?.over ?? false };
+  }
+  const m = DUE_RE.exec(item.text);
+  if (!m) return { text: item.text, due: null, over: false };
+  const head = item.text.slice(0, m.index).replace(/[\s,;:·(–—-]+$/, '');
+  const atEnd = /^[\s.!)]*$/.test(item.text.slice(m.index + m[0].length));
+  return { text: atEnd && head ? head : item.text, due: m[1], over: false };
+}

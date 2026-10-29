@@ -682,6 +682,12 @@ def test_hub_status_args_and_status_tap_line():
         status.parse(["x", "--waiting", "not json"])
     with pytest.raises(SystemExit):
         status.parse(["x", "--waiting", '{"text": "not a list"}'])
+    # optional deadline and context pass through as given
+    full = [{**items[0], "due": "2026-10-31", "context": "accountant mail"}]
+    assert status.parse(["", "--waiting", json.dumps(full)])["waiting"] == full
+    for bad in ({"due": 31}, {"context": ["x"]}):
+        with pytest.raises(SystemExit):
+            status.parse(["", "--waiting", json.dumps([{**items[0], **bad}])])
     line = format_inbound({"id": 21, "kind": "status", "text": "Paid [re: VAT Q3 due]"})
     assert line == "[#w21] [status] [button] Paid [re: VAT Q3 due]"
     reply = {"id": 22, "kind": "status_reply", "text": "paid via bunq ↵ yesterday [re: VAT Q3 due]"}

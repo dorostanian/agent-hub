@@ -109,6 +109,10 @@ class WaitingItem(BaseModel):
     buttons: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
         default_factory=list, max_length=6
     )
+    # optional, shown on the item's "Needs you" card: a deadline ("2026-10-31",
+    # "2026-10-31T17:00" or short text like "Fri") and one short line of context
+    due: str | None = Field(None, max_length=40)
+    context: str | None = Field(None, max_length=200)
 
 
 class StatusIn(BaseModel):

@@ -7,6 +7,7 @@
     ['⌘/Ctrl + Shift + I', 'Interrupt the master'],
     ['/', 'Command menu in the composer'],
     ['Enter / Shift+Enter', 'Send / new line'],
+    ['⌘/Ctrl + R', 'Record a voice note: Enter sends, Esc cancels'],
     ['Esc', 'Close panels, clear input, cancel reply'],
     ['?', 'This help'],
   ];

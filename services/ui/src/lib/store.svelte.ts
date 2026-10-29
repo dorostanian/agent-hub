@@ -38,6 +38,8 @@ export const store = $state({
   help: false,
   settings: false,
   agent: null as string | null,
+  // "Needs you" popup: open when set, placed under its top-bar button
+  needs: null as null | { top: number; right: number },
   now: Date.now(),
   toast: '',
   muted: [] as string[], // hosts silenced on every device: no push, toast or sound

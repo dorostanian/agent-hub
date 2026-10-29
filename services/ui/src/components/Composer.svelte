@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { ArrowUp, ImagePlus, Mic, Square, X, Zap } from '@lucide/svelte';
   import { currentHost, isTouch, runCommand, send, sendPhotos, sendVoice, store, toast } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
-  import { cancel, initial, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
+  import { cancel, initial, key, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
   import { resumeAudio, suspendAudio } from '../lib/sound';
   import { longpress, plain } from '../lib/util';
   import Icon from './Icon.svelte';
@@ -112,6 +113,7 @@
   }
 
   function onKey(e: KeyboardEvent) {
+    if (rs.phase !== 'idle') return; // Enter and Esc belong to the recorder (onWinKey)
     if (slash.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -238,11 +240,22 @@
     // keyboard activation (Enter/Space) arrives as a click with detail 0
     if (e.detail === 0) run(press(rs, false, Date.now()));
   }
+  // ⌘/Ctrl+R records, Enter stops and sends, Esc cancels (lib/recorder.ts key())
+  function onWinKey(e: KeyboardEvent) {
+    if (!host) return;
+    const el = e.target as HTMLElement;
+    const typing = el !== ta && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+    const [next, action, swallow] = key(rs, e, typing, Date.now());
+    if (!swallow) return;
+    e.preventDefault();
+    run([next, action]);
+    if (action === 'stop' || action === 'cancel') tick().then(() => ta?.focus());
+  }
   const started_ = $derived(rs.startedAt);
   const recTime = $derived(recording ? Math.max(0, Math.floor((store.now - started_) / 1000)) : 0);
 </script>
 
-<svelte:window onpaste={onPaste} />
+<svelte:window onpaste={onPaste} onkeydown={onWinKey} />
 
 <div
   class="safe-bottom composer-pad relative border-t border-line bg-panel/90 px-3 pt-2 backdrop-blur md:px-6"
@@ -335,6 +348,7 @@
             Recording {Math.floor(recTime / 60)}:{String(recTime % 60).padStart(2, '0')}
             <button
               class="ml-auto flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] text-mute hover:text-ink"
+              title="Cancel (Esc)"
               onclick={() => run(cancel(rs))}
             ><X size={12} /> Cancel</button>
           </div>
@@ -351,7 +365,7 @@
           ></textarea>
         {/if}
       </div>
-      {#if text.trim() || photos.length}
+      {#if rs.phase === 'idle' && (text.trim() || photos.length)}
         <button
           class="mb-0.5 rounded-full bg-accent p-2.5 text-panel shadow-sm transition-transform active:scale-95"
           onclick={submit}
@@ -369,7 +383,7 @@
           onclick={micKey}
           oncontextmenu={(e) => e.preventDefault()}
           disabled={!host}
-          title={recording ? 'Stop and send' : isTouch() ? 'Hold to record, or tap to start' : 'Record voice'}
+          title={recording ? 'Stop and send (Enter)' : isTouch() ? 'Hold to record, or tap to start' : 'Record voice (⌘/Ctrl+R)'}
           aria-label="Voice"
         >{#if recording}<Square size={17} />{:else}<Mic size={17} />{/if}</button>
       {/if}
