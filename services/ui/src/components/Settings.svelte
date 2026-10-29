@@ -98,9 +98,9 @@
             <div class="space-y-1.5 rounded-lg border border-line bg-raised p-2.5">
               <div class="flex items-center gap-1.5">
                 <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent"><Icon name={c.icon} /></span>
-                <input class="{field} w-24 shrink-0" list="icon-names" bind:value={c.icon} placeholder="icon" aria-label="Icon" />
+                <input class="w-20 shrink-0 rounded-md border border-line bg-panel px-1.5 py-1 text-[12px] outline-none focus:border-accent/60" list="icon-names" bind:value={c.icon} placeholder="icon" aria-label="Icon" />
                 <span class="text-mute">/</span>
-                <input class="{field} font-mono {/^[a-z0-9_-]{1,32}$/.test(c.name) ? '' : 'border-danger/60'}" bind:value={c.name} placeholder="name" aria-label="Name" />
+                <input class="{field} min-w-0 font-mono {/^[a-z0-9_-]{1,32}$/.test(c.name) ? '' : 'border-danger/60'}" bind:value={c.name} placeholder="name" aria-label="Name" />
                 <button class="rounded p-1 {c.pinned ? 'text-accent' : 'text-mute/60'}" title="Pin as chip" onclick={() => (c.pinned = !c.pinned)}><Pin size={13} /></button>
                 <button class="rounded p-1 {c.confirm ? 'text-busy' : 'text-mute/60'}" title="Ask to confirm" onclick={() => (c.confirm = !c.confirm)}><ShieldAlert size={13} /></button>
                 <button class="rounded p-1 text-mute hover:text-ink" onclick={() => move(i, -1)} aria-label="Up"><ArrowUp size={13} /></button>
@@ -109,13 +109,13 @@
               </div>
               <input class={field} bind:value={c.description} placeholder="Description" />
               <div class="flex gap-1.5">
-                <select class="{field} w-28 shrink-0" bind:value={c.action}>
+                <select class="w-28 shrink-0 rounded-md border border-line bg-panel px-1.5 py-1 text-[12px] outline-none focus:border-accent/60" bind:value={c.action}>
                   <option value={null}>inject text</option>
                   <option value="interrupt">interrupt</option>
                   <option value="compact">compact</option>
                 </select>
                 {#if !c.action}
-                  <input class="{field} font-mono" bind:value={c.text} placeholder="Text sent to the assistant" />
+                  <input class="{field} min-w-0 font-mono" bind:value={c.text} placeholder="Text sent to the assistant" />
                 {/if}
               </div>
               {#if !c.action}

@@ -83,6 +83,12 @@ body {
 }
 /* mobile: header buttons sit a bit lower, clear of the iOS status bar */
 @media (max-width: 767px) {
+  /* composer: keep the mic/send button comfortably away from the screen edges */
+  .safe-bottom.composer-pad {
+    padding-left: calc(12px + env(safe-area-inset-left));
+    padding-right: calc(16px + env(safe-area-inset-right));
+    padding-bottom: max(16px, calc(env(safe-area-inset-bottom) + 8px));
+  }
   .safe-top-gap {
     padding-top: calc(env(safe-area-inset-top) + 20px);
   }

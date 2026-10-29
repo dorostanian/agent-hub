@@ -35,7 +35,9 @@ function audio(): AudioContext | null {
 
 /** iOS only starts audio after a user gesture: create/resume the context on the first tap or key. */
 export function unlockAudio() {
-  const unlock = () => {
+  const unlock = (e: Event) => {
+    // never touch the audio session on the mic button: iOS must give it to getUserMedia
+    if ((e.target as Element | null)?.closest?.('[data-mic]')) return;
     const c = audio();
     if (!c) return;
     c.resume().catch(() => {});
@@ -53,7 +55,26 @@ export function unlockAudio() {
   window.addEventListener('keydown', unlock);
 }
 
+let suspended = false;
+
+/** Pause the blip context while recording (iOS shares one audio session with the mic). */
+export async function suspendAudio() {
+  if (ctx && ctx.state === 'running') {
+    suspended = true;
+    await ctx.suspend().catch(() => {});
+  }
+}
+
+export function resumeAudio() {
+  if (ctx && suspended) {
+    suspended = false;
+    ctx.resume().catch(() => {});
+  }
+}
+
 export function playBlip() {
+  // iOS can leave the context "interrupted" after a call or recording; try to recover
+  if (ctx && (ctx.state as string) === 'interrupted' && !suspended) ctx.resume().catch(() => {});
   const c = audio();
   if (!c || c.state !== 'running') return;
   const t = c.currentTime;

@@ -2,6 +2,8 @@
   import { ArrowUp, ImagePlus, Mic, Square, X, Zap } from '@lucide/svelte';
   import { currentHost, isTouch, runCommand, send, sendPhotos, sendVoice, store, toast } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
+  import { cancel, initial, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
+  import { resumeAudio, suspendAudio } from '../lib/sound';
   import { longpress, plain } from '../lib/util';
   import Icon from './Icon.svelte';
 
@@ -133,84 +135,117 @@
     }
   }
 
-  // voice: click to toggle on desktop; on touch hold to record, or tap to start and tap again to send
+  // voice: one state machine (lib/recorder.ts); this block only runs its side effects
+  let rs = $state<Rec>({ ...initial });
+  const recording = $derived(rs.phase === 'recording');
+  const starting = $derived(rs.phase === 'starting');
+  let stream: MediaStream | null = null;
   let rec: MediaRecorder | null = null;
-  let recording = $state(false);
-  let started = $state(0);
-  let holding = false;
-  let tapMode = false;
-  let downAt = 0;
-  let cancelled = false;
+  let discard = false;
 
-  async function startRec() {
-    if (recording) return;
+  function releaseMic() {
+    stream?.getTracks().forEach((t) => t.stop());
+    stream = null;
+    rec = null;
+    resumeAudio();
+  }
+  function run([next, action]: [Rec, Action]) {
+    rs = next;
+    if (action === 'start') begin();
+    else if (action === 'stop' || action === 'cancel') finish(action === 'cancel');
+  }
+  async function begin() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      rs = { ...initial };
       toast('Voice needs HTTPS and a browser with MediaRecorder');
       return;
     }
+    let gum: Promise<MediaStream> | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      // iOS/macOS Safari: audio/mp4; others: webm/opus
-      const safari = /^((?!chrome|chromium|crios|android).)*safari/i.test(navigator.userAgent);
-      const order = safari
-        ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
-        : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
-      const mime = order.find((t) => MediaRecorder.isTypeSupported?.(t));
-      const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      await suspendAudio(); // iOS: a running AudioContext can hold the audio session and mute the mic
+      // getUserMedia can hang (iOS permission sheet dismissed, mic busy): give up after 10 s
+      gum = navigator.mediaDevices.getUserMedia({ audio: true });
+      const s = await Promise.race([
+        gum,
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the microphone did not start')), 10_000)),
+      ]);
+      if (rs.phase !== 'starting') {
+        // cancelled while the permission prompt or mic start was pending
+        s.getTracks().forEach((t) => t.stop());
+        resumeAudio();
+        return;
+      }
+      stream = s;
+      const mime = pickMime(navigator.userAgent, (t) => MediaRecorder.isTypeSupported?.(t) ?? false);
+      const r = new MediaRecorder(s, mime ? { mimeType: mime } : undefined);
       const chunks: Blob[] = [];
+      const t0 = Date.now();
       r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      r.onstop = () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunks, { type: r.mimeType || 'audio/webm' });
-        if (!cancelled && Date.now() - started > 700 && blob.size) sendVoice(blob);
+      r.onerror = (e) => {
+        toast(`Recording failed: ${(e as unknown as { error?: Error }).error?.message ?? 'unknown error'}`);
+        rs = { ...initial };
+        releaseMic();
       };
+      r.onstop = () => {
+        const blob = new Blob(chunks, { type: r.mimeType || mime || 'audio/webm' });
+        const cancelled = discard;
+        releaseMic();
+        const v = verdict(Date.now() - t0, blob.size, cancelled);
+        if (v === 'send') sendVoice(blob);
+        else if (v === 'too-short') toast('Too short, hold a little longer');
+        else if (v === 'empty') toast('No audio was captured, try again');
+      };
+      // the system can end the mic (call, Siri, another app): stop and keep what we have
+      s.getAudioTracks()[0]?.addEventListener('ended', () => rs.phase === 'recording' && run([{ ...initial }, 'stop']));
       rec = r;
-      cancelled = false;
-      started = Date.now();
+      discard = false;
       r.start();
-      recording = true;
-      if (isTouch() && !holding && !tapMode) stopRec();
+      run(started(rs, Date.now()));
     } catch (e) {
-      toast(`Microphone unavailable: ${e}`);
+      rs = { ...initial };
+      releaseMic();
+      // a mic that shows up after the timeout must still be released
+      gum?.then((late) => late !== stream && late.getTracks().forEach((t) => t.stop())).catch(() => {});
+      const name = (e as Error)?.name;
+      toast(
+        name === 'NotAllowedError'
+          ? 'Microphone permission denied. Allow it in Settings for this app.'
+          : `Microphone unavailable: ${(e as Error)?.message ?? e}`,
+      );
     }
   }
-  function stopRec(cancel = false) {
-    if (!rec || !recording) return;
-    cancelled = cancel;
-    rec.stop();
-    recording = false;
+  function finish(drop: boolean) {
+    if (!rec) return; // still starting: begin() sees the phase change and releases the mic
+    discard = drop;
+    try {
+      if (rec.state !== 'inactive') rec.stop();
+      else releaseMic();
+    } catch {
+      releaseMic();
+    }
   }
   function micDown(e: PointerEvent) {
-    if (e.pointerType !== 'touch') return;
+    if (e.button > 0) return;
     e.preventDefault();
-    if (recording) {
-      tapMode = false;
-      stopRec();
-      return;
-    }
-    holding = true;
-    tapMode = false;
-    downAt = Date.now();
-    startRec();
+    const touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    run(press(rs, touch, Date.now()));
   }
   function micUp(e: PointerEvent) {
-    if (e.pointerType !== 'touch' || !holding) return;
-    holding = false;
-    if (Date.now() - downAt < 400) tapMode = true;
-    else stopRec();
+    if (e.pointerType === 'mouse') return;
+    run(release(rs, Date.now()));
   }
-  function micClick(e: MouseEvent) {
-    if (isTouch() || (e as PointerEvent).pointerType === 'touch') return;
-    if (recording) stopRec();
-    else startRec();
+  function micKey(e: MouseEvent) {
+    // keyboard activation (Enter/Space) arrives as a click with detail 0
+    if (e.detail === 0) run(press(rs, false, Date.now()));
   }
-  const recTime = $derived(recording ? Math.max(0, Math.floor((store.now - started) / 1000)) : 0);
+  const started_ = $derived(rs.startedAt);
+  const recTime = $derived(recording ? Math.max(0, Math.floor((store.now - started_) / 1000)) : 0);
 </script>
 
 <svelte:window onpaste={onPaste} />
 
 <div
-  class="safe-bottom relative border-t border-line bg-panel/90 px-3 pt-2 backdrop-blur md:px-6"
+  class="safe-bottom composer-pad relative border-t border-line bg-panel/90 px-3 pt-2 backdrop-blur md:px-6"
   role="region"
   aria-label="Composer"
   ondragover={onDragOver}
@@ -300,7 +335,7 @@
             Recording {Math.floor(recTime / 60)}:{String(recTime % 60).padStart(2, '0')}
             <button
               class="ml-auto flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] text-mute hover:text-ink"
-              onclick={() => ((tapMode = false), stopRec(true))}
+              onclick={() => run(cancel(rs))}
             ><X size={12} /> Cancel</button>
           </div>
         {:else}
@@ -326,11 +361,12 @@
       {:else}
         <button
           class="mb-0.5 touch-none rounded-full p-2.5 shadow-sm transition-all select-none
-            {recording ? 'scale-110 bg-danger text-panel' : 'bg-accent text-panel'}"
+            {recording ? 'scale-110 bg-danger text-panel' : starting ? 'animate-pulse bg-accent text-panel' : 'bg-accent text-panel'}"
+          data-mic
           onpointerdown={micDown}
           onpointerup={micUp}
-          onpointercancel={() => stopRec(true)}
-          onclick={micClick}
+          onpointercancel={micUp}
+          onclick={micKey}
           oncontextmenu={(e) => e.preventDefault()}
           disabled={!host}
           title={recording ? 'Stop and send' : isTouch() ? 'Hold to record, or tap to start' : 'Record voice'}
