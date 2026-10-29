@@ -31,6 +31,7 @@ from .schemas import (
     ReadIn,
     RunIn,
     SendIn,
+    StatusReplyIn,
     StatusTapIn,
 )
 
@@ -201,24 +202,48 @@ async def run_command(
     return msg_json(user_message(request, s, h, "text", text), h.name)
 
 
+def open_item(h: Host, index: int, text: str) -> tuple[list, dict]:
+    """The waiting item the user saw: still in the current status and not answered yet."""
+    items = list(h.status_waiting or [])
+    item = items[index] if index < len(items) else None
+    if not item or item["text"] != text:
+        raise HTTPException(409, "status changed, reload")
+    if item.get("answer") or item.get("reply"):
+        raise HTTPException(409, "already answered")
+    return items, item
+
+
 @router.post("/hosts/{name}/status/tap")
 async def status_tap(name: str, body: StatusTapIn, request: Request, s: Session = Depends(get_db)):
     """A button on a "Waiting on you" item: sent to the assistant like a message button,
     with the item text so it knows which item the tap is about."""
     h = get_host(s, name)
-    items = list(h.status_waiting or [])
-    item = items[body.item] if body.item < len(items) else None
-    if not item or item["text"] != body.text:
-        raise HTTPException(409, "status changed, reload")
+    items, item = open_item(h, body.item, body.text)
     if body.label not in item["buttons"]:
         raise HTTPException(400, "invalid choice")
-    if item.get("answer"):
-        raise HTTPException(409, "already answered")
     items[body.item] = {**item, "answer": body.label}
     h.status_waiting = items
     s.commit()
     publish_host(request, s, h)
     sent = user_message(request, s, h, "status", f"{body.label} [re: {item['text']}]")
+    return msg_json(sent, h.name)
+
+
+@router.post("/hosts/{name}/status/reply")
+async def status_reply(
+    name: str, body: StatusReplyIn, request: Request, s: Session = Depends(get_db)
+):
+    """A typed reply to a "Waiting on you" item: free text, locks the item like a tap."""
+    h = get_host(s, name)
+    items, item = open_item(h, body.item, body.text)
+    reply = " ".join(body.reply.split())
+    if not reply:
+        raise HTTPException(422, "empty reply")
+    items[body.item] = {**item, "reply": reply}
+    h.status_waiting = items
+    s.commit()
+    publish_host(request, s, h)
+    sent = user_message(request, s, h, "status_reply", f"{reply} [re: {item['text']}]")
     return msg_json(sent, h.name)
 
 

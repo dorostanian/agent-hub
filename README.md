@@ -172,7 +172,7 @@ Add this to the assistant's instructions (next to any Telegram rules):
   (types: text, textarea, number, select, multiselect, date, toggle). Lists:
   `hub-notify "Pick" <id> --select "a|b|c" --multi`. Add `--voice` for a spoken copy.
 - Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Waiting on you</b>\n• ...\n<b>Done today</b>\n• ..."`.
-  Waiting items with tap buttons go in `--waiting '[{"text":"VAT Q3 due 31 Oct","buttons":["Paid","Remind me tomorrow"]}]'` (then leave that section out of the HTML). A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3 due 31 Oct]`.
+  Waiting items with tap buttons go in `--waiting '[{"text":"VAT Q3 due 31 Oct","buttons":["Paid","Remind me tomorrow"]}]'` (then leave that section out of the HTML). A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3 due 31 Oct]`, a typed reply (the small input under each item) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3 due 31 Oct]`. One answer per item; resending an item with the same text keeps it answered.
 - `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
   send it that message (SendMessage).
 - When both Telegram and the web app are in use, send updates to both (notify.sh and hub-notify).

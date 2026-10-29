@@ -529,3 +529,8 @@ def test_hub_status_args_and_status_tap_line():
         status.parse(["x", "--waiting", '{"text": "not a list"}'])
     line = format_inbound({"id": 21, "kind": "status", "text": "Paid [re: VAT Q3 due]"})
     assert line == "[#w21] [status] [button] Paid [re: VAT Q3 due]"
+    reply = {"id": 22, "kind": "status_reply", "text": "paid via bunq ↵ yesterday [re: VAT Q3 due]"}
+    assert (
+        format_inbound(reply)
+        == "[#w22] [status] [reply] paid via bunq ↵ yesterday [re: VAT Q3 due]"
+    )

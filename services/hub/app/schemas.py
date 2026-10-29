@@ -110,3 +110,9 @@ class StatusTapIn(BaseModel):
     item: int = Field(ge=0)
     label: str = Field(min_length=1, max_length=40)
     text: str  # the item text the user saw, so a status replaced meanwhile is not misread
+
+
+class StatusReplyIn(BaseModel):
+    item: int = Field(ge=0)
+    text: str  # the item text the user saw
+    reply: str = Field(min_length=1, max_length=1000)

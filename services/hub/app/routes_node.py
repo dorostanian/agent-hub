@@ -230,11 +230,18 @@ async def status(name: str, body: StatusIn, request: Request, s: Session = Depen
     h = node_host(s, name)
     h.status_html = render(body.html)
     # every hub-status replaces the whole card: HTML only clears the structured items
-    h.status_waiting = (
-        [{"text": w.text.strip(), "buttons": w.buttons, "answer": None} for w in body.waiting]
-        if body.waiting
-        else None
-    )
+    # an item resent with the same text keeps its answer: a tap or reply the assistant has not
+    # handled yet must not unlock it again (that delivered one button twice)
+    done = {w["text"]: w for w in h.status_waiting or [] if w.get("answer") or w.get("reply")}
+    h.status_waiting = [
+        {
+            "text": (text := w.text.strip()),
+            "buttons": w.buttons,
+            "answer": done.get(text, {}).get("answer"),
+            "reply": done.get(text, {}).get("reply"),
+        }
+        for w in body.waiting or []
+    ] or None
     h.status_at = now()
     s.commit()
     publish_host(request, s, h)

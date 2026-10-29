@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ChevronDown, Hourglass, Pin } from '@lucide/svelte';
+  import { ArrowUp, ChevronDown, Hourglass, Pin } from '@lucide/svelte';
   import { api } from '../lib/api';
-  import { buttonState } from '../lib/status';
+  import { buttonState, canReply } from '../lib/status';
   import { currentHost, toast } from '../lib/store.svelte';
   import { clock, enhance } from '../lib/util';
 
@@ -21,6 +21,25 @@
       await api.statusTap(host.name, i, label, waiting[i].text);
     } catch (e) {
       delete pending[key];
+      toast(String(e));
+    }
+  }
+
+  // typed replies: draft and in-flight text per item
+  let drafts = $state<Record<string, string>>({});
+  let replying = $state<Record<string, string>>({});
+
+  async function reply(i: number) {
+    if (!host) return;
+    const key = `${host.status_at}:${i}`;
+    const text = drafts[key]?.trim();
+    if (!text || replying[key]) return;
+    replying[key] = text;
+    try {
+      await api.statusReply(host.name, i, waiting[i].text, text);
+      delete drafts[key];
+    } catch (e) {
+      delete replying[key];
       toast(String(e));
     }
   }
@@ -44,13 +63,15 @@
             <div class="mt-2 mb-1 flex items-center gap-1.5 font-semibold"><Hourglass size={12} class="text-busy" /> Waiting on you</div>
             <ul class="space-y-1.5">
               {#each waiting as w, i (`${host.status_at}:${i}`)}
-                {@const sending = pending[`${host.status_at}:${i}`] ?? null}
+                {@const key = `${host.status_at}:${i}`}
+                {@const sending = pending[key] ?? null}
+                {@const typed = w.reply ?? replying[key] ?? null}
                 <li class="rounded-lg border border-line bg-panel/60 px-2.5 py-1.5">
                   <div class="text-[12px] leading-snug">{w.text}</div>
                   {#if w.buttons.length}
                     <div class="mt-1.5 flex flex-wrap gap-1">
                       {#each w.buttons as b (b)}
-                        {@const st = buttonState(w, b, sending)}
+                        {@const st = buttonState(w, b, sending, !!replying[key])}
                         <button
                           class="rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors
                             {st === 'chosen' ? 'border-accent bg-accent text-panel' : st === 'dim' ? 'border-line text-mute opacity-45' : 'border-line hover:border-accent/60 hover:text-accent'}"
@@ -59,6 +80,36 @@
                         >{b}{st === 'chosen' ? (w.answer ? ' ✓' : ' …') : ''}</button>
                       {/each}
                     </div>
+                  {/if}
+                  {#if typed}
+                    <div class="mt-1.5 flex items-baseline gap-1.5 text-[11.5px]">
+                      <span class="min-w-0 flex-1 truncate text-mute">↩ {typed}</span>
+                      <span class="shrink-0 text-accent">{w.reply ? '✓ sent' : 'sending…'}</span>
+                    </div>
+                  {:else if canReply(w, sending, false)}
+                    <form
+                      class="mt-1.5 flex items-center gap-1"
+                      onsubmit={(e) => {
+                        e.preventDefault();
+                        reply(i);
+                      }}
+                    >
+                      <!-- 16px on phones: smaller inputs make iOS zoom in on focus (same as the composer) -->
+                      <input
+                        class="h-7 min-w-0 flex-1 rounded-full border border-line bg-panel px-2.5 text-[16px] outline-none placeholder:text-mute/70 focus:border-accent/60 md:text-[12px]"
+                        placeholder="Reply…"
+                        maxlength="1000"
+                        enterkeyhint="send"
+                        aria-label="Reply to: {w.text}"
+                        bind:value={drafts[key]}
+                      />
+                      <button
+                        type="submit"
+                        class="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent text-panel disabled:opacity-35"
+                        disabled={!drafts[key]?.trim()}
+                        aria-label="Send reply"
+                      ><ArrowUp size={14} /></button>
+                    </form>
                   {/if}
                 </li>
               {/each}
