@@ -6,6 +6,7 @@
   import Logo from './components/Logo.svelte';
   import HostHeader from './components/HostHeader.svelte';
   import Messages from './components/Messages.svelte';
+  import MobileDrawer from './components/MobileDrawer.svelte';
   import Palette from './components/Palette.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -60,12 +61,7 @@
   <div class="hidden w-64 shrink-0 border-r border-line md:block">
     <Sidebar />
   </div>
-  {#if store.sidebar}
-    <div class="fixed inset-0 z-40 bg-black/25 md:hidden" role="presentation" onclick={() => (store.sidebar = false)}></div>
-    <div class="fixed inset-y-0 left-0 z-50 w-[78%] max-w-xs shadow-2xl md:hidden">
-      <Sidebar />
-    </div>
-  {/if}
+  <MobileDrawer />
 
   <main class="flex min-w-0 flex-1 flex-col">
     {#if store.current}

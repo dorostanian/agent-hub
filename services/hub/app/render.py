@@ -54,3 +54,9 @@ def render(text: str) -> str:
 
 def plain(html_text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", html_text))
+
+
+def push_text(html_text: str) -> str:
+    """Plain text for a push body, without quoted parts (the user's own words)."""
+    text = re.sub(r"<blockquote\b.*?</blockquote>", " ", html_text, flags=re.S | re.I)
+    return " ".join(plain(text).split())

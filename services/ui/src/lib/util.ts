@@ -1,3 +1,5 @@
+import { startsAtEdge } from './drawer.ts';
+
 export const ts = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
 
 export function elapsed(from: string | null, now: number): string {
@@ -107,7 +109,7 @@ export function swipe(node: HTMLElement, opts: { move: (dx: number) => void; end
   let mode: 'idle' | 'pending' | 'h' | 'v' = 'idle';
   node.style.touchAction = 'pan-y';
   const start = (e: TouchEvent) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || startsAtEdge(e.touches[0].clientX, innerWidth)) return; // edge = open drawer
     x0 = e.touches[0].clientX;
     y0 = e.touches[0].clientY;
     mode = 'pending';

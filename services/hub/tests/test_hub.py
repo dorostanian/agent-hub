@@ -245,3 +245,10 @@ def test_links_seeded_and_replaced(client, app):
     bad = client.put("/api/links", json={"links": [{"name": "x", "url": "javascript:alert(1)"}]})
     assert bad.status_code == 422
     assert client.put("/api/links", json={"links": []}).json() == []
+
+
+def test_push_text_drops_quotes():
+    from app.render import push_text
+
+    html = "<blockquote>what is the weather</blockquote>\n☀️ <b>Sunny</b>, 18°C"
+    assert push_text(html) == "☀️ Sunny, 18°C"

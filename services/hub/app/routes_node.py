@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .core import get_db, get_host, msg_json, now, publish_host, publish_msg, sse
 from .models import Delivery, Message
-from .render import plain, render
+from .render import push_text, render
 from .routes_ui import save_media
 from .schemas import AckIn, Commands, NotifyIn, ReactIn, RegisterIn, StateIn, StatusIn, TranscriptIn
 
@@ -162,7 +162,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
     publish_msg(request, m, h)
     publish_host(request, s, h)
     question = bool(m.buttons or m.form or m.select)
-    body_text = " ".join(plain(m.html).split()) or "New message"
+    body_text = push_text(m.html) or "New message"
     request.app.state.pusher.notify(
         h.name,
         "question" if question else "message",
