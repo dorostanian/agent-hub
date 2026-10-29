@@ -61,8 +61,14 @@ export const api = {
       'GET',
       '/api/push/devices',
     ),
-  presence: (device_id: string, host: string | null) =>
-    req('POST', '/api/push/presence', { device_id, host }),
+  // keepalive so the "hidden" report still goes out while iOS backgrounds the app
+  presence: (device_id: string, host: string | null, visible: boolean) =>
+    fetch('/api/push/presence', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_id, host, visible }),
+      keepalive: true,
+    }),
   answer: (id: number, type: string, value: unknown) =>
     req('POST', `/api/messages/${id}/answer`, { type, value }),
 };

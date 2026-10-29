@@ -87,7 +87,7 @@
 <Help />
 
 {#if store.toast}
-  <div class="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex justify-center px-4">
+  <div class="toast-top pointer-events-none fixed inset-x-0 z-[60] flex justify-center px-4">
     <div class="rounded-full bg-ink px-3.5 py-1.5 text-[12px] text-panel shadow-lg">{store.toast}</div>
   </div>
 {/if}

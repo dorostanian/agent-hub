@@ -1,5 +1,6 @@
 import { api } from './api';
 import { deviceId } from './push';
+import { shouldToast } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { plain } from './util';
 import type { AppLink, Command, Host, Msg } from './types';
@@ -72,8 +73,7 @@ function announce(m: Msg) {
   maxSeen = Math.max(maxSeen, m.id);
   const visible = document.visibilityState === 'visible';
   if (shouldPlay({ direction: m.direction, live: true, fresh, visible, enabled: soundOn(m.host) })) playBlip();
-  const here = m.host === store.current && visible;
-  if (fresh && m.direction === 'out' && !here) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
+  if (shouldToast({ direction: m.direction, host: m.host, current: store.current, fresh, visible })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
 }
 
 function upsertMsg(m: Msg) {
@@ -121,9 +121,11 @@ export function select(name: string) {
 }
 
 /** Tell the hub which host this device is looking at, so it skips pushes for it. */
+/** Tell the hub whether this device has the app visible (and which host is open),
+ * so it skips OS pushes for messages that show in-app. */
 export function reportPresence() {
-  const looking = document.visibilityState === 'visible' && document.hasFocus();
-  api.presence(deviceId, looking ? store.current : null).catch(() => {});
+  const visible = document.visibilityState === 'visible';
+  api.presence(deviceId, visible ? store.current : null, visible).catch(() => {});
 }
 
 /** Open a deep link like `/?host=x#m12` (from a notification click). */
@@ -156,6 +158,7 @@ function connect() {
       store.current = hosts[0]?.name ?? null;
     }
     if (store.current) await loadMessages(store.current);
+    reportPresence();
   };
   es.onerror = () => (store.connected = false);
   es.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
@@ -177,8 +180,9 @@ export async function init() {
     reportPresence();
   });
   window.addEventListener('focus', reportPresence);
-  window.addEventListener('blur', reportPresence);
+  window.addEventListener('pagehide', reportPresence);
   setInterval(reportPresence, 30_000);
+  reportPresence();
   navigator.serviceWorker?.addEventListener('message', (e) => e.data?.open && openLink(e.data.open));
   connect();
   if (link) openLink(location.href);

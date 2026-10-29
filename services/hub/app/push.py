@@ -27,7 +27,8 @@ DEFAULTS = {
     "quiet_start": None,
     "quiet_end": None,
 }
-PRESENCE_TTL = 60  # seconds a "viewing host X" report stays valid
+PRESENCE_TTL = 45  # seconds a presence report stays valid (the UI reports every 30 s)
+IN_APP_EVENTS = ("message", "question")  # shown in the open app instead of an OS push
 
 
 def load_vapid(data_dir: Path) -> tuple[str, str]:
@@ -82,12 +83,17 @@ class Pusher:
         self.app = app
         self.private_key, self.public_key = load_vapid(data_dir)
         self.claims = {"sub": vapid_subject(os.getenv("VAPID_SUBJECT", ""))}
-        self.presence: dict[str, tuple[str | None, float]] = {}
+        self.presence: dict[str, tuple[str | None, bool, float]] = {}
         self.tasks: set[asyncio.Task] = set()
 
-    def viewing(self, device_id: str, host: str) -> bool:
-        where, at = self.presence.get(device_id, (None, 0.0))
-        return where == host and time.monotonic() - at < PRESENCE_TTL
+    def suppressed(self, device_id: str, host: str, event: str) -> bool:
+        """Skip the OS push while this device has the app visible: messages show in-app
+        (toast for other hosts, the chat itself for the open one); other events only when
+        that host is the one open."""
+        where, visible, at = self.presence.get(device_id, (None, False, 0.0))
+        if not visible or time.monotonic() - at >= PRESENCE_TTL:
+            return False
+        return event in IN_APP_EVENTS or where == host
 
     def send_one(self, sub: PushSub, payload: dict) -> bool:
         """Blocking send. Returns False when the subscription is gone (404/410)."""
@@ -144,7 +150,7 @@ class Pusher:
         return [
             sub
             for sub in subs
-            if not self.viewing(sub.device_id, host)
+            if not self.suppressed(sub.device_id, host, event)
             and should_push(host_settings(sub, host), event, now, sub.tz)
         ]
 

@@ -96,6 +96,10 @@ body {
     padding-top: calc(env(safe-area-inset-top) + 11px);
   }
 }
+/* in-app toast: top of the screen, below the header buttons */
+.toast-top {
+  top: calc(env(safe-area-inset-top) + 64px);
+}
 .safe-bottom {
   padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
 }

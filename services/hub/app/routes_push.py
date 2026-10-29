@@ -55,6 +55,7 @@ class SettingsIn(BaseModel):
 class PresenceIn(BaseModel):
     device_id: str
     host: str | None = None
+    visible: bool | None = None  # app visible on this device; defaults to "host is set"
 
 
 def device(s: Session, device_id: str) -> PushSub:
@@ -143,5 +144,6 @@ async def devices(s: Session = Depends(get_db)):
 
 @router.post("/presence")
 async def presence(body: PresenceIn, request: Request):
-    request.app.state.pusher.presence[body.device_id] = (body.host, time.monotonic())
+    visible = body.visible if body.visible is not None else body.host is not None
+    request.app.state.pusher.presence[body.device_id] = (body.host, visible, time.monotonic())
     return {"ok": True}

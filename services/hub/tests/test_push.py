@@ -176,3 +176,30 @@ def test_push_test_reports_status_ignores_rules_and_lists_devices(client, monkey
         ("device-bad", "web.push.apple.com"),
     ]
     assert listed[0]["created_at"] and "endpoint" not in listed[0]
+
+
+def test_visible_app_suppresses_message_pushes_for_all_hosts(client, app, sent, monkeypatch):
+    client.post(f"{N}/register", json={})
+    subscribe(client)
+    pusher = app.state.pusher
+    # app open and visible on another host: messages from test-node show as an in-app toast
+    client.post(
+        "/api/push/presence", json={"device_id": "device-0001", "host": "other", "visible": True}
+    )
+    client.post(f"{N}/messages", json={"html": "while open"})
+    time.sleep(0.2)
+    assert sent == []
+    assert pusher.suppressed("device-0001", "test-node", "question")
+    assert not pusher.suppressed("device-0001", "test-node", "alert")  # other host's alert
+    assert pusher.suppressed("device-0001", "other", "alert")  # the open host's alert
+    # app hidden: OS push as before
+    client.post("/api/push/presence", json={"device_id": "device-0001", "visible": False})
+    client.post(f"{N}/messages", json={"html": "while hidden"})
+    assert wait_for(lambda: len(sent) == 1) and '"body": "while hidden"' in sent[0][1]
+    # a stale "visible" report (no heartbeat for 45 s) no longer suppresses
+    client.post(
+        "/api/push/presence", json={"device_id": "device-0001", "host": "other", "visible": True}
+    )
+    now = time.monotonic()
+    monkeypatch.setattr(push.time, "monotonic", lambda: now + push.PRESENCE_TTL + 1)
+    assert not pusher.suppressed("device-0001", "test-node", "message")
