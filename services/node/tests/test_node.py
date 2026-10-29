@@ -577,12 +577,18 @@ def test_finished_limits_per_kind(tmp_path):
 def test_local_api_refuses_other_hosts_and_cross_site(tmp_path):
     from fastapi.testclient import TestClient
 
+    sent = []
+
     def handler(req: httpx.Request):
+        sent.append(json.loads(req.content))
         return httpx.Response(200, json={"id": 1})
 
     api = TestClient(node_with(tmp_path, handler).local_api(), base_url="http://127.0.0.1:8791")
     assert api.get("/health").status_code == 200
     assert api.post("/notify", json={"html": "hi"}).json() == {"id": 1}
+    items = [{"text": "VAT Q3", "buttons": ["Snooze"], "input": True}]
+    assert api.post("/notify", json={"html": "x", "items": items}).json() == {"id": 1}
+    assert sent[-1]["items"] == items and "voice" not in sent[-1]
     assert api.get("/health", headers={"Host": "rebind.example:8791"}).status_code == 403
     cross = {"Sec-Fetch-Site": "cross-site"}
     assert api.post("/notify", json={"html": "x"}, headers=cross).status_code == 403
@@ -714,6 +720,31 @@ def test_hub_status_args_and_status_tap_line():
         format_inbound(reply)
         == "[#w22] [status] [reply] paid via bunq ↵ yesterday [re: VAT Q3 due]"
     )
+
+
+def test_hub_notify_args_with_items_and_item_lines():
+    notify = load_script("hub-notify")
+    assert notify.parse(["hi", "#w12", "Yes|No;Later"]) == {
+        "html": "hi",
+        "voice": False,
+        "reply_to": 12,
+        "buttons": [["Yes", "No"], ["Later"]],
+    }
+    items = [
+        {"text": "VAT Q3 €22,543", "buttons": ["Pay reminder", "Snooze"], "input": True},
+        {"text": "Dentist invoice"},
+    ]
+    body = notify.parse(["📬 <b>Mail</b>", "w3", "--items", json.dumps(items)])
+    assert body["items"] == items and body["reply_to"] == 3
+    for bad in ("not json", '{"text": "x"}', '[{"text": 1}]', '[{"text": "x", "input": "yes"}]'):
+        with pytest.raises(SystemExit):
+            notify.parse(["x", "--items", bad])
+    with pytest.raises(SystemExit):
+        notify.parse(["x", "--items", json.dumps([{"text": "x", "buttons": "Paid"}])])
+    tap = {"id": 31, "kind": "item", "text": "Snooze [re: VAT Q3 €22,543]"}
+    assert format_inbound(tap) == "[#w31] [item] [button] Snooze [re: VAT Q3 €22,543]"
+    reply = {"id": 32, "kind": "item_reply", "text": "paid ↵ via bunq [re: VAT Q3 €22,543]"}
+    assert format_inbound(reply) == "[#w32] [item] [reply] paid ↵ via bunq [re: VAT Q3 €22,543]"
 
 
 def bash_call(use_id: str, command: str, description: str = "", background: bool = True) -> dict:

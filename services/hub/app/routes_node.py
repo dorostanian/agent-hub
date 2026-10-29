@@ -222,6 +222,17 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         buttons=body.buttons or None,
         form=body.form,
         select=body.select,
+        items=[
+            {
+                "text": " ".join(i.text.split()),
+                "buttons": i.buttons,
+                "input": i.input,
+                "answer": None,
+                "reply": None,
+            }
+            for i in body.items or []
+        ]
+        or None,
         reactions=[],
         created_at=now(),
     )
@@ -229,7 +240,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
     s.commit()
     publish_msg(request, m, h)
     publish_host(request, s, h)
-    question = bool(m.buttons or m.form or m.select)
+    question = bool(m.buttons or m.form or m.select or m.items)
     body_text = push_text(m.html) or "New message"
     request.app.state.pusher.notify(
         h.name,

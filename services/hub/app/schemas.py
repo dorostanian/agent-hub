@@ -154,12 +154,23 @@ class StateIn(BaseModel):
     agents: dict | None = None
 
 
+class MessageItem(BaseModel):
+    """One decision inside a message: its own buttons and, with `input`, a small reply box."""
+
+    text: str = Field(min_length=1, max_length=300)
+    buttons: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list, max_length=6
+    )
+    input: bool = False
+
+
 class NotifyIn(BaseModel):
     html: str = ""
     reply_to: int | None = None
     buttons: list[list[str]] | None = None
     form: dict | None = None
     select: dict | None = None
+    items: list[MessageItem] | None = Field(None, max_length=20)
 
 
 class TranscriptIn(BaseModel):
@@ -187,6 +198,7 @@ class StatusIn(BaseModel):
     waiting: list[WaitingItem] | None = Field(None, max_length=20)
 
 
+# also used for the items inside a message (`/api/messages/{id}/items/tap` and `/reply`)
 class StatusTapIn(BaseModel):
     item: int = Field(ge=0)
     label: str = Field(min_length=1, max_length=40)

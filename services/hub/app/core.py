@@ -118,6 +118,7 @@ def msg_json(m: Message, host_name: str) -> dict:
         "form": m.form,
         "select": m.select,
         "answer": m.answer,
+        "items": m.items,
         "reactions": m.reactions or [],
         "audio_url": m.audio_url,
         "images": m.images,

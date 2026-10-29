@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { arrived, buttonState, canReply, dueOf, needsYou, openKeys, workingOnCount } from './status.ts';
+import { arrived, buttonState, canReply, dueOf, itemReplyBox, needsYou, openKeys, workingOnCount } from './status.ts';
 
 test('waiting item buttons: idle, then sending/answered marks the choice', () => {
   const item = { text: 'VAT Q3', buttons: ['Paid', 'Later'], answer: null };
@@ -105,4 +105,17 @@ test('working on: counts bullets under the heading until the next heading', () =
   assert.equal(workingOnCount('✅ <b>Done today</b>\n• shipped X'), 0);
   assert.equal(workingOnCount(''), 0);
   assert.equal(workingOnCount(null), 0);
+});
+
+test('message items: reply box only when asked for, gone once answered', () => {
+  const row = { text: 'VAT Q3', buttons: ['Snooze'], answer: null, reply: null, input: true };
+  assert.equal(itemReplyBox(row, null, false), true);
+  assert.equal(itemReplyBox({ ...row, input: false }, null, false), false);
+  assert.equal(itemReplyBox({ text: 'x', buttons: [], answer: null }, null, false), false);
+  assert.equal(itemReplyBox(row, 'Snooze', false), false); // tap in flight
+  assert.equal(itemReplyBox({ ...row, answer: 'Snooze' }, null, false), false);
+  assert.equal(itemReplyBox({ ...row, reply: 'paid' }, null, false), false);
+  // same button states as the "Needs you" cards
+  assert.equal(buttonState({ ...row, answer: 'Snooze' }, 'Snooze', null), 'chosen');
+  assert.equal(buttonState({ ...row, reply: 'paid' }, 'Snooze', null), 'dim');
 });

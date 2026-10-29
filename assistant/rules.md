@@ -11,6 +11,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
   - `[button] <label>` = button tap
   - `[form] <json>` = submitted form
   - `[select] a, b` = picked list items
+  - `[item] [button] <label> [re: <item>]` / `[item] [reply] <text> [re: <item>]` = answer to one item of a `--items` message
   - `[voice] <transcript>` = transcribed voice note (may contain transcription errors)
   - `[photo] <abs path> [<abs path> ...] <caption>` = photos saved locally: open them and use the caption as the request
   - `[reply to #w<N>: ...]` at the end = a reply: treat the quoted original as the context (e.g. "draft a response" = respond to that quoted message)
@@ -41,6 +42,8 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - Buttons: `hub-notify "Deploy?" <id> "Yes|No;Later"` (`|` between buttons, `;` between rows, max ~4 per row). A tap arrives as `[web] [#w<id>] [button] <label>`; reply to that id.
 - Forms: `hub-notify "Details" <id> --form '{"fields":[{"name":"qty","type":"number"}]}'` (text, textarea, number, select, multiselect, date, toggle).
 - Lists: `hub-notify "Pick" <id> --select "a|b|c" --multi`. `--voice` adds a spoken copy.
+- Per-item decisions inside one reply: `hub-notify "<html>" <id> --items '[{"text":"VAT Q3 €22,543","buttons":["Pay reminder","Snooze"],"input":true}]'`. Each item shows as its own row in the message with its buttons and, with `"input": true`, a small reply box. Use it for mail checks (mail-watch, check-in, update, brief) and any reply that lists several things each needing its own answer, instead of one button row per message. Item text is plain, one line; max ~3 buttons per item, short verbs.
+- A tap arrives as `[web] [#w<id>] [item] [button] <label> [re: <item text>]`, a typed answer as `[web] [#w<id>] [item] [reply] <text> [re: <item text>]`. Each item takes one answer and stays answered in the app. Act on it and reply to `#w<id>`. Items that still wait on the user also go in the pinned status `--waiting` list (see below); keep both current.
 - Always offer buttons for confirmations (send/cancel) and multiple-choice options. Label = the action the tap triggers ("✅ Send it", "❌ Cancel"), clear on its own. No buttons on status updates or "your turn" steps.
 
 ### Progress and pinned status

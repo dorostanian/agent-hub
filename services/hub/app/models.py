@@ -51,6 +51,8 @@ class Message(Base):
     form: Mapped[dict | None] = mapped_column(JSON)
     select: Mapped[dict | None] = mapped_column(JSON)
     answer: Mapped[dict | None] = mapped_column(JSON)
+    # per-item decisions inside the message: [{"text", "buttons", "input", "answer", "reply"}]
+    items: Mapped[list | None] = mapped_column(JSON)
     reactions: Mapped[list] = mapped_column(JSON, default=list)
     audio_url: Mapped[str | None] = mapped_column(String(200))
     images: Mapped[list | None] = mapped_column(JSON)

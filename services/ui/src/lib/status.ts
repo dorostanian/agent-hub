@@ -30,6 +30,13 @@ export const canReply = (item: WaitingItem, pending: string | null, replying: bo
 
 export const isOpen = (item: WaitingItem) => !item.answer && !item.reply;
 
+/** An item inside a message (hub-notify --items): a waiting item with an optional reply box. */
+export type MsgItem = WaitingItem & { input?: boolean };
+
+/** Message items show a reply box only when the assistant asked for one (`input`). */
+export const itemReplyBox = (item: MsgItem, pending: string | null, replying: boolean) =>
+  !!item.input && canReply(item, pending, replying);
+
 type StatusHost = { name: string; online: boolean; status_at: string | null; status_waiting?: WaitingItem[] };
 
 export type NeedsEntry = {

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Send a message to the hub.
 
-  hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]] [--voice]
+  hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]]
+             [--items '<json>'] [--voice]
 
 html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
 Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label": "Qty",
 "type": "text|textarea|number|select|multiselect|date|toggle", "options": [...], "required": true,
 "default": ..., "placeholder": "..."}]}
+Items: [{"text": "VAT Q3 €22,543", "buttons": ["Pay reminder", "Snooze"], "input": true}, ...]
+shows one row per item in the message, with its own buttons and, with "input", a reply box.
 """
 
 import argparse
@@ -17,31 +20,62 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import msg_id, post, text_arg  # noqa: E402
 
-p = argparse.ArgumentParser(
-    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-)
-p.add_argument("html")
-p.add_argument("reply_to", nargs="?", default="")
-p.add_argument("buttons", nargs="?", default="")
-p.add_argument("--form", help="form spec as JSON")
-p.add_argument("--select", help='options separated by "|"')
-p.add_argument("--multi", action="store_true", help="allow several selections")
-p.add_argument("--voice", action="store_true", help="also attach a spoken version (TTS_CMD)")
-a = p.parse_args()
 
-body = {"html": text_arg(a.html), "voice": a.voice}
-if a.reply_to:
-    body["reply_to"] = msg_id(a.reply_to)
-if a.buttons:
-    body["buttons"] = [
-        [b.strip() for b in row.split("|") if b.strip()] for row in a.buttons.split(";")
-    ]
-if a.form:
-    form = json.loads(a.form)
-    body["form"] = form if isinstance(form, dict) and "fields" in form else {"fields": form}
-if a.select:
-    body["select"] = {
-        "options": [o.strip() for o in a.select.split("|") if o.strip()],
-        "multi": a.multi,
-    }
-print(post("/notify", body)["id"])
+def items_arg(value: str) -> list[dict]:
+    try:
+        items = json.loads(value)
+    except json.JSONDecodeError as e:
+        raise argparse.ArgumentTypeError(f"--items is not JSON: {e}") from None
+    if not isinstance(items, list) or not all(valid_item(i) for i in items):
+        raise argparse.ArgumentTypeError(
+            '--items: a list of {"text": ..., "buttons": [...], "input": true|false}'
+        )
+    return items
+
+
+def valid_item(item) -> bool:
+    return (
+        isinstance(item, dict)
+        and isinstance(item.get("text"), str)
+        and isinstance(item.get("buttons", []), list)
+        and all(isinstance(b, str) for b in item.get("buttons", []))
+        and isinstance(item.get("input", False), bool)
+    )
+
+
+def parse(argv: list[str]) -> dict:
+    p = argparse.ArgumentParser(
+        prog="hub-notify", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("html")
+    p.add_argument("reply_to", nargs="?", default="")
+    p.add_argument("buttons", nargs="?", default="")
+    p.add_argument("--form", help="form spec as JSON")
+    p.add_argument("--select", help='options separated by "|"')
+    p.add_argument("--multi", action="store_true", help="allow several selections")
+    p.add_argument("--items", type=items_arg, help="per-item decisions as JSON (see above)")
+    p.add_argument("--voice", action="store_true", help="also attach a spoken version (TTS_CMD)")
+    a = p.parse_args(argv)
+
+    body = {"html": text_arg(a.html), "voice": a.voice}
+    if a.reply_to:
+        body["reply_to"] = msg_id(a.reply_to)
+    if a.buttons:
+        body["buttons"] = [
+            [b.strip() for b in row.split("|") if b.strip()] for row in a.buttons.split(";")
+        ]
+    if a.form:
+        form = json.loads(a.form)
+        body["form"] = form if isinstance(form, dict) and "fields" in form else {"fields": form}
+    if a.select:
+        body["select"] = {
+            "options": [o.strip() for o in a.select.split("|") if o.strip()],
+            "multi": a.multi,
+        }
+    if a.items:
+        body["items"] = a.items
+    return body
+
+
+if __name__ == "__main__":
+    print(post("/notify", parse(sys.argv[1:]))["id"])

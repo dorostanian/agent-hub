@@ -1,5 +1,5 @@
 import type { Capabilities } from './hostinfo';
-import type { WaitingItem } from './status';
+import type { MsgItem, WaitingItem } from './status';
 
 export type Activity = { at: string | null; kind: 'text' | 'tool' | 'result'; text: string };
 
@@ -104,6 +104,8 @@ export type Msg = {
   form: FormSpec | null;
   select: { options: string[]; multi?: boolean } | null;
   answer: { type: string; value: unknown } | null;
+  /** per-item decisions (hub-notify --items), each answered on its own */
+  items?: MsgItem[] | null;
   reactions: string[];
   audio_url: string | null;
   images?: string[] | null;

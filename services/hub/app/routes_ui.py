@@ -257,6 +257,53 @@ async def status_reply(
     return msg_json(sent, h.name)
 
 
+def open_msg_item(s: Session, mid: int, index: int, text: str) -> tuple[Message, list, dict]:
+    """An item inside an assistant message, still open, as the user saw it."""
+    m = s.get(Message, mid)
+    if not m or m.direction != "out":
+        raise HTTPException(404, "message not found")
+    items = list(m.items or [])
+    item = items[index] if index < len(items) else None
+    if not item or item["text"] != text:
+        raise HTTPException(409, "item not found, reload")
+    if item.get("answer") or item.get("reply"):
+        raise HTTPException(409, "already answered")
+    return m, items, item
+
+
+@router.post("/messages/{mid}/items/tap")
+async def item_tap(mid: int, body: StatusTapIn, request: Request, s: Session = Depends(get_db)):
+    """A button on an item inside a message: sent like a status tap, with the item text."""
+    m, items, item = open_msg_item(s, mid, body.item, body.text)
+    if body.label not in item["buttons"]:
+        raise HTTPException(400, "invalid choice")
+    items[body.item] = {**item, "answer": body.label}
+    m.items = items
+    h = s.get(Host, m.host_id)
+    s.commit()
+    publish_msg(request, m, h)
+    sent = user_message(request, s, h, "item", f"{body.label} [re: {item['text']}]")
+    return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
+
+
+@router.post("/messages/{mid}/items/reply")
+async def item_reply(mid: int, body: StatusReplyIn, request: Request, s: Session = Depends(get_db)):
+    """A typed reply to an item with a text box: locks the item like a tap."""
+    m, items, item = open_msg_item(s, mid, body.item, body.text)
+    if not item.get("input"):
+        raise HTTPException(400, "item takes no reply")
+    reply = " ".join(body.reply.split())
+    if not reply:
+        raise HTTPException(422, "empty reply")
+    items[body.item] = {**item, "reply": reply}
+    m.items = items
+    h = s.get(Host, m.host_id)
+    s.commit()
+    publish_msg(request, m, h)
+    sent = user_message(request, s, h, "item_reply", f"{reply} [re: {item['text']}]")
+    return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
+
+
 @router.put("/hosts/{name}/prefs")
 async def put_prefs(name: str, body: PrefsIn, request: Request, s: Session = Depends(get_db)):
     h = get_host(s, name)

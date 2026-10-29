@@ -99,6 +99,10 @@ export const api = {
     req('POST', `/api/hosts/${encodeURIComponent(host)}/status/tap`, { item, label, text }),
   statusReply: (host: string, item: number, text: string, reply: string) =>
     req('POST', `/api/hosts/${encodeURIComponent(host)}/status/reply`, { item, text, reply }),
+  itemTap: (id: number, item: number, label: string, text: string) =>
+    req('POST', `/api/messages/${id}/items/tap`, { item, label, text }),
+  itemReply: (id: number, item: number, text: string, reply: string) =>
+    req('POST', `/api/messages/${id}/items/reply`, { item, text, reply }),
   answer: (id: number, type: string, value: unknown) =>
     req('POST', `/api/messages/${id}/answer`, { type, value }),
 };

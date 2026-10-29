@@ -35,6 +35,7 @@ class NotifyIn(BaseModel):
     buttons: list[list[str]] | None = None
     form: dict | None = None
     select: dict | None = None
+    items: list[dict] | None = None
     voice: bool = False
 
 

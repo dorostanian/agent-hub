@@ -7,6 +7,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 ## Features
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
+- Per-item actions inside a message (`hub-notify --items`): one compact row per item with its own buttons and an optional reply box; each item is answered on its own and stays answered after a reload
 - Message menu: right-click (desktop), long-press (touch) or the ⋯ button on a message for reply, copy text, read aloud, select text (touch), forward to another assistant (prefills that chat, never sends) and copy message id; actions and their order are set hub-wide in settings (`GET/PUT /api/settings/msgmenu`)
 - Settings in two scopes: **Agent-hub** (one value for the whole app: reasoning effort, assistant-to-assistant policy, message menu, apps; `/api/settings/...`) and **Assistants** (per host, picked in the panel: chat options and commands, plus read-only Host, Account with usage, Connectors with live MCP status, Jobs with "Run now" for brief, check-in and mail-watch, Rules with "Reload rules", and Knowledge: the assistant's memory facts to search, open, add, edit or delete, applied only after you confirm in chat; `/api/hosts/{name}/settings/...`)
 - Pinned status card per assistant (Working on / Done today)
@@ -64,6 +65,8 @@ deploy/  launchd template for the node
   [web] [#w13] [button] Yes [reply to #w11: Deploy now?]
   [web] [#w14] [form] {"qty":2,"gift":true}
   [web] [#w15] [select] alpha, gamma
+  [web] [#w18] [item] [button] Snooze [re: VAT Q3 €22,543]
+  [web] [#w19] [item] [reply] paid via bunq [re: Dentist invoice]
   [web] [#w16] [voice] transcript of the voice note
   [web] [#w17] [photo] /abs/path/w17-1.jpg /abs/path/w17-2.png optional caption
   ```
@@ -228,6 +231,11 @@ Add this to the assistant's instructions (next to any Telegram rules):
   `hub-notify "Details" <id> --form '{"fields":[{"name":"qty","type":"number"}]}'`
   (types: text, textarea, number, select, multiselect, date, toggle). Lists:
   `hub-notify "Pick" <id> --select "a|b|c" --multi`. Add `--voice` for a spoken copy.
+- Per-item decisions in one reply (mail checks, lists of things to decide):
+  `hub-notify "📬 <b>Mail</b>" <id> --items '[{"text":"VAT Q3 €22,543","buttons":["Pay reminder","Snooze"],"input":true}]'`
+  (`input` adds a reply box). A tap arrives as `[web] [#w<id>] [item] [button] Snooze [re: VAT Q3 €22,543]`,
+  a typed reply as `[web] [#w<id>] [item] [reply] <text> [re: VAT Q3 €22,543]`. One answer per item.
+  Items still waiting on the user also go in the pinned status `--waiting` list.
 - Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Done today</b>\n• ..."`.
   Waiting-on-you items never go in the HTML but in `--waiting '[{"text":"VAT Q3","buttons":["Paid","Remind me tomorrow"],"due":"2026-10-31","context":"accountant mail"}]'`
   (`due` and `context` optional); the app lists them in its "Needs you" popup. A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3]`, a typed reply (the reply box on each card) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3]`. One answer per item; resending an item with the same text keeps it answered.

@@ -5,6 +5,7 @@
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, longpress, plain, speak, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
+  import MsgItems from './MsgItems.svelte';
 
   let { m, quoted }: { m: Msg; quoted?: Msg } = $props();
   // assistant-to-assistant messages sit on the left in both chats: never the user's own
@@ -71,7 +72,7 @@
     },
   };
 
-  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', status: 'status', status_reply: 'status' };
+  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', status: 'status', status_reply: 'status', item: 'item', item_reply: 'item' };
 
   function reply() {
     store.replyTo = m;
@@ -186,6 +187,7 @@
       {/if}
 
       {#if m.form}<div class="select-text"><FormView {m} /></div>{/if}
+      {#if m.items?.length}<MsgItems {m} />{/if}
     </div>
 
     <div class="mt-0.5 flex items-center gap-1.5 px-1 text-[10.5px] text-mute">

@@ -11,6 +11,8 @@ TAGS = {
     "photo": "[photo] ",
     "status": "[status] [button] ",  # a button on a pinned-status "Waiting on you" item
     "status_reply": "[status] [reply] ",  # typed reply to such an item
+    "item": "[item] [button] ",  # a button on an item inside a message (hub-notify --items)
+    "item_reply": "[item] [reply] ",  # typed reply to such an item
 }
 
 
