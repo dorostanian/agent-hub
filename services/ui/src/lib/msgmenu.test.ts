@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACTIONS, applyPrefs, forwardText, htmlText, menuActions, messageText, moved, msgRef, normalizePrefs, placeMenu } from './msgmenu.ts';
+import { ACTIONS, applyPrefs, forwardText, htmlText, menuActions, messageText, moved, msgRef, peerPreview, normalizePrefs, placeMenu } from './msgmenu.ts';
 import type { Msg } from './types.ts';
 
 const msg = (over: Partial<Msg> = {}): Msg => ({
@@ -120,4 +120,11 @@ test('prefs: saved order wins, unknown and duplicate entries drop, new actions a
 
 test('prefs: everything off leaves an empty menu', () => {
   assert.deepEqual(applyPrefs(['reply', 'copy'], ACTIONS.map((action) => ({ action, on: false }))), []);
+});
+
+test('peerPreview folds the message to one line', () => {
+  assert.equal(peerPreview(msg({ html: 'line one<br>line   two\n<b>three</b>' })), 'line one line two three');
+  assert.equal(peerPreview(msg({ html: '', text: ' raw\n text ' })), 'raw text');
+  assert.equal(peerPreview(msg({ html: '', text: '', images: ['/a.jpg'] })), '(photo)');
+  assert.equal(peerPreview(msg({ html: '', text: '' })), '');
 });

@@ -36,6 +36,11 @@ export function messageText(m: Pick<Msg, 'html' | 'text'>): string {
   return htmlText(m.html ?? '') || (m.text ?? '').trim();
 }
 
+/** One-line preview of an assistant-to-assistant message for its collapsed row. */
+export function peerPreview(m: Pick<Msg, 'html' | 'text' | 'images'>): string {
+  return messageText(m).replace(/\s+/g, ' ') || (m.images?.length ? '(photo)' : '');
+}
+
 /** Id as the assistants see it: `p<id>` for assistant-to-assistant messages, else `w<id>`. */
 export function msgRef(m: Pick<Msg, 'id' | 'kind' | 'peer_ref'>): string {
   return m.kind === 'peer' ? `p${m.peer_ref ?? m.id}` : `w${m.id}`;

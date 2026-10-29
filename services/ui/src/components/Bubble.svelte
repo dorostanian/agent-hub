@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Bell, Bot, Check, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
+  import { peerPreview } from '../lib/msgmenu';
   import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
   import { cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, store } from '../lib/store.svelte';
@@ -15,6 +16,16 @@
   // assistant-to-assistant messages sit on the left in both chats: never the user's own
   const peer = $derived(m.kind === 'peer');
   const mine = $derived(m.direction === 'in' && !peer);
+  // peer messages start as a one-line row; a tap expands, a tap on the bubble folds it again
+  let open = $state(false);
+  const peerWho = $derived(m.direction === 'in' ? `from ${m.peer}` : `to ${m.peer}`);
+  function fold(e: MouseEvent) {
+    if (!peer || selecting) return;
+    if ((e.target as HTMLElement).closest('a, button, audio, img, input, textarea, select, label')) return;
+    const sel = getSelection();
+    if (sel && !sel.isCollapsed && root?.contains(sel.anchorNode)) return;
+    open = false;
+  }
   const chosen = $derived(m.answer?.value);
   // assistant cards: an action (amber edge, bell badge) or an inline question (soft grey,
   // dimmed once answered)
@@ -118,7 +129,22 @@
     class="flex max-w-[88%] min-w-0 flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'} {dragging ? '' : 'transition-transform duration-200'}"
     style={dx ? `transform: translateX(${dx}px)` : undefined}
   >
+    {#if peer && !open}
+      <button
+        class="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-[11px] text-mute transition-colors hover:bg-line/30"
+        title="Show message"
+        aria-expanded="false"
+        onclick={() => (open = true)}
+      >
+        <Bot size={12} class="shrink-0 text-accent/70" />
+        <span class="shrink-0 font-medium text-accent/80">{peerWho}</span>
+        <span class="min-w-0 truncate">{peerPreview(m)}</span>
+        <span class="shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
+      </button>
+    {:else}
     <div
+      role="presentation"
+      onclick={fold}
       class="relative max-w-full min-w-0 rounded-2xl px-3.5 py-2 text-[13px] shadow-[0_1px_1px_rgba(0,0,0,0.03)]
         {mine ? 'rounded-br-md bg-mine' : peer ? 'rounded-bl-md border border-dashed border-accent/40 bg-accent-soft/40' : card === 'question' ? 'rounded-bl-md border border-line/70 bg-line/25' : 'rounded-bl-md border border-line bg-raised'}
         {card === 'action' ? `border-l-[3px] ${done ? 'border-l-busy/40' : 'border-l-busy'}` : ''} {card === 'question' && done ? 'opacity-70' : ''}
@@ -132,11 +158,17 @@
         ><Bell size={9} strokeWidth={2.25} /></span>
       {/if}
       {#if peer}
-        <div class="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-accent">
+        <button
+          class="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-accent"
+          title="Collapse"
+          aria-expanded="true"
+          onclick={() => (open = false)}
+        >
           <Bot size={12} />
-          <span>{m.direction === 'in' ? `from ${m.peer}` : `to ${m.peer}`}</span>
+          <span>{peerWho}</span>
           <span class="font-normal text-mute">· #p{m.peer_ref ?? m.id}</span>
-        </div>
+          <ChevronUp size={11} class="text-mute" />
+        </button>
       {/if}
       {#if m.reply_to}
         <button class="mb-1.5 block w-full rounded-md border-l-2 border-accent bg-line/30 px-2 py-1 text-left text-[11.5px] text-mute" onclick={jump}>
@@ -243,6 +275,7 @@
         </span>
       {/if}
     </div>
+    {/if}
   </div>
 </div>
 
