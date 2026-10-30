@@ -38,7 +38,8 @@
           <span class="absolute top-1 right-1 size-1.5 rounded-full bg-accent"></span>
         {/if}
       </button>
-      <div class="min-w-0">
+      <!-- clips on a narrow phone instead of running under the right-side buttons -->
+      <div class="min-w-0 overflow-hidden">
         <div class="flex items-center gap-2">
           <h1 class="max-w-[40vw] shrink-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
           <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} />
@@ -49,7 +50,7 @@
               title={accountTitle(acct, store.now)}
               aria-label={`Account ${acct.active}`}
             >
-              <UserRound size={10} class="shrink-0" />{acct.active}
+              <UserRound size={10} class="hidden shrink-0 md:block" />{acct.active}
             </span>
           {/if}
           {#if plan && planRows.length}
@@ -59,7 +60,7 @@
               title={usageTitle(plan, planRows, store.now)}
             >
               <Gauge size={11} class={tone(r.used, planStale)} />
-              <span class={tone(r.used, planStale)}>{r.key === 'week' ? 'week ' : ''}{r.left}%</span>
+              <span class={tone(r.used, planStale)}><span class="hidden min-[440px]:inline">{r.key === 'week' ? 'week ' : ''}</span>{r.left}%</span>
               <span class="hidden md:inline">left · resets {r.resets}</span>
             </span>
           {/if}
