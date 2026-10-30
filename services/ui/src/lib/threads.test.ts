@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, hasNew, inView, isAllShortcut, mergeQuestion, mergeTargets, parseView, sortThreads, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -84,12 +84,12 @@ test('mergeTargets: every other thread, in strip order', () => {
   assert.deepEqual(mergeTargets([thread()], 3), []);
 });
 
-test('mergeQuestion names both threads and the message count', () => {
+test('mergeNote names both threads and the message count', () => {
   assert.equal(
-    mergeQuestion(thread({ count: 4 }), { title: 'Car lease' }),
-    'Merge "Tax return" into "Car lease"? Its 4 messages move there and "Tax return" is deleted.',
+    mergeNote(thread({ count: 4 }), { title: 'Car lease' }),
+    '4 messages move from "Tax return" into "Car lease", "Tax return" is removed.',
   );
-  assert.match(mergeQuestion(thread({ count: 1 }), { title: 'Car' }), /Its 1 message move/);
+  assert.match(mergeNote(thread({ count: 1 }), { title: 'Car' }), /^1 message moves from/);
 });
 
 test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {

@@ -32,10 +32,10 @@ export function mergeTargets(threads: Thread[], from: number): Thread[] {
   return threads.filter((t) => t.id !== from);
 }
 
-/** The confirm question before a merge. */
-export function mergeQuestion(from: Pick<Thread, 'title' | 'count'>, into: Pick<Thread, 'title'>): string {
-  const n = from.count === 1 ? '1 message' : `${from.count} messages`;
-  return `Merge "${from.title}" into "${into.title}"? Its ${n} move there and "${from.title}" is deleted.`;
+/** What a merge does, shown above its Merge button. */
+export function mergeNote(from: Pick<Thread, 'title' | 'count'>, into: Pick<Thread, 'title'>): string {
+  const n = from.count === 1 ? '1 message moves' : `${from.count} messages move`;
+  return `${n} from "${from.title}" into "${into.title}", "${from.title}" is removed.`;
 }
 
 /** ⌘/Ctrl + A outside text fields opens the All tab (inside one it still selects all). */

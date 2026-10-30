@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Inbox, Layers, Merge, Plus, Trash2, X } from '@lucide/svelte';
-  import { currentHost, deleteThread, mergeThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
+  import { Inbox, Layers, Merge, Plus, Trash2 } from '@lucide/svelte';
+  import { currentHost, deleteThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
   import { hasNew, mergeTargets } from '../lib/threads';
   import { longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
+  import MergeThreads from './MergeThreads.svelte';
 
   // All · Unsorted · threads (latest first) · +; a dot marks unseen assistant messages
   const host = $derived(currentHost());
@@ -13,11 +14,11 @@
   // the thread being renamed, or 'new' for the "+" box, and its text
   let editing = $state<number | 'new' | null>(null);
   let draft = $state('');
-  // the thread being merged: the strip then lists the threads it can go into
-  let merging = $state<Thread | null>(null);
+  // the merge dialog, open with this thread picked first
+  let merging = $state<number | null>(null);
   let strip: HTMLElement | undefined = $state();
 
-  // another assistant has its own threads: drop a merge in progress
+  // another assistant has its own threads: close the merge dialog
   $effect(() => {
     void host?.name;
     merging = null;
@@ -57,15 +58,10 @@
     if (host) deleteThread(host.name, t);
   }
 
-  function startMerge(t: Thread) {
+  // the open thread first, else the first in the strip
+  function startMerge(t?: Thread) {
     editing = null;
-    merging = t;
-  }
-
-  function mergeInto(into: Thread) {
-    const from = merging;
-    merging = null;
-    if (host && from) mergeThread(host.name, from, into);
+    merging = t?.id ?? (typeof view === 'number' ? view : threads[0]?.id) ?? null;
   }
 
   function onKey(e: KeyboardEvent) {
@@ -99,17 +95,6 @@
     <button class={tab(view === 'unsorted')} aria-current={view === 'unsorted' ? 'page' : undefined} onclick={() => open('unsorted')} title="Messages in no thread yet">
       <Inbox size={11} class="shrink-0" /> Unsorted
     </button>
-    {#if merging}
-      <span class="shrink-0 px-1 text-[11px] text-mute">Merge <span class="text-ink">{merging.title}</span> into</span>
-      {#each mergeTargets(threads, merging.id) as t (t.id)}
-        <button class={tab(false)} onclick={() => mergeInto(t)} title="Move every message of {merging.title} into {t.title}">
-          <span class="max-w-[160px] truncate">{t.title}</span>
-        </button>
-      {/each}
-      <button class="shrink-0 rounded-full p-1 text-mute hover:text-ink" onclick={() => (merging = null)} title="Cancel merge" aria-label="Cancel merge">
-        <X size={12} />
-      </button>
-    {:else}
     {#each threads as t (t.id)}
       {#if editing === t.id}
         <span class="flex shrink-0 items-center gap-0.5">
@@ -154,6 +139,13 @@
         <Plus size={12} />
       </button>
     {/if}
+    {#if threads.length > 1}
+      <button class="shrink-0 rounded-full p-1 text-mute hover:bg-line/40 hover:text-ink" onclick={() => startMerge()} title="Merge threads" aria-label="Merge threads">
+        <Merge size={12} />
+      </button>
     {/if}
   </nav>
+  {#if merging !== null}
+    <MergeThreads host={host.name} {threads} start={merging} onclose={() => (merging = null)} />
+  {/if}
 {/if}

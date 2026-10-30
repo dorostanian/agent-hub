@@ -6,7 +6,7 @@ import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
-import { bumpThread, cleanTitle, inView, mergeQuestion, parseView, sortThreads } from './threads';
+import { bumpThread, cleanTitle, inView, parseView, sortThreads } from './threads';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import type { AppLink, Command, Host, Msg, Thread, View } from './types';
@@ -298,9 +298,9 @@ export async function deleteThread(host: string, t: Thread) {
   }
 }
 
-/** Merge a thread into another: its messages move there and it is deleted; its open tab follows. */
+/** Merge a thread into another (confirmed in the merge dialog): its messages move there and it is
+ * deleted; its open tab follows. */
 export async function mergeThread(host: string, from: Thread, into: Thread) {
-  if (!confirm(mergeQuestion(from, into))) return;
   movingHere = true;
   try {
     const t = await api.mergeThread(from.id, into.id);
