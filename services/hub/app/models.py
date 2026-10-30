@@ -71,6 +71,20 @@ class Message(Base):
     action: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     due: Mapped[datetime | None] = mapped_column(DateTime)
     done_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # the topic it belongs to inside its host's chat; None = Unsorted (no foreign key, like
+    # reply_to: a deleted thread leaves its messages Unsorted)
+    thread_id: Mapped[int | None] = mapped_column(index=True)
+
+
+class Thread(Base):
+    """A topic inside a host's chat. Titles are unique per host, ignoring case."""
+
+    __tablename__ = "threads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id"), index=True)
+    title: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Delivery(Base):

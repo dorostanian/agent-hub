@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { answeredIds } from '../lib/receipts';
   import { repliedIds } from '../lib/status';
-  import { loadMessages, store } from '../lib/store.svelte';
+  import { loadMessages, store, threadTitle, viewOf } from '../lib/store.svelte';
   import Bubble from './Bubble.svelte';
   import StatusCard from './StatusCard.svelte';
 
@@ -11,8 +11,9 @@
   const answered = $derived(answeredIds(list));
   const replied = $derived(repliedIds(list));
   let el: HTMLDivElement | undefined = $state();
+  const view = $derived(store.current ? viewOf(store.current) : 'all');
   let stick = true;
-  let lastHost: string | null = null;
+  let lastTab: string | null = null;
 
   function onScroll() {
     if (el) stick = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
@@ -21,8 +22,10 @@
   $effect(() => {
     void list.length;
     void list[list.length - 1]?.id;
-    const switched = lastHost !== store.current;
-    lastHost = store.current;
+    // another host or tab: start at the bottom
+    const tab = `${store.current}|${view}`;
+    const switched = lastTab !== tab;
+    lastTab = tab;
     if (switched) stick = true;
     if (stick) tick().then(() => el && (el.scrollTop = el.scrollHeight));
   });
@@ -47,7 +50,17 @@
     {#each list as m (m.id)}
       <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
     {:else}
-      <p class="pt-16 text-center text-[12px] text-mute">No messages yet. Say hi, or press / for commands.</p>
+      {#if store.current && !store.loading[store.current]}
+        <p class="pt-16 text-center text-[12px] text-mute">
+          {#if view === 'unsorted'}
+            Nothing unsorted. New messages land here until the assistant sorts them into a thread.
+          {:else if typeof view === 'number'}
+            No messages in {threadTitle(store.current, view) ?? 'this thread'} yet. What you send here lands in this thread.
+          {:else}
+            No messages yet. Say hi, or press / for commands.
+          {/if}
+        </p>
+      {/if}
     {/each}
   </div>
 </div>

@@ -21,23 +21,31 @@ from .core import (
     host_json,
     iso,
     item_key,
+    move_message,
     msg_json,
     now,
+    own_thread,
     publish_host,
     publish_msg,
+    publish_threads,
     queue_effort,
     sse,
+    thread_by_title,
+    thread_json,
+    threads_json,
 )
 from .hostinfo import clean_part, with_knowledge, with_local
-from .models import Delivery, Host, Message, NodeToken
+from .models import Delivery, Host, Message, NodeToken, Thread
 from .peers import allowed, blocked_detail, get_policy
-from .render import push_text, render
+from .render import plain, push_text, render
 from .routes_auth import announce
 from .routes_ui import save_media
 from .schemas import (
     AckIn,
+    AssignIn,
     Commands,
     InfoIn,
+    NodeThreadIn,
     NotifyIn,
     PeerIn,
     ReactIn,
@@ -256,9 +264,21 @@ def utc(dt: datetime | None) -> datetime | None:
 
 @router.post("/messages")
 async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depends(get_db)):
+    """Its thread: `thread_title` (found or created), else `thread`, else the one of the message
+    it replies to. Naming a thread also sorts that message when it is still Unsorted."""
     h = node_host(s, name)
-    if body.reply_to:
-        own_message(s, h, body.reply_to)
+    target = own_message(s, h, body.reply_to) if body.reply_to else None
+    new_thread, moved = False, []
+    if body.thread_title:
+        thread, new_thread = thread_by_title(s, h, body.thread_title)
+    elif body.thread:
+        thread = own_thread(s, h, body.thread)
+    elif target and target.thread_id:
+        thread = s.get(Thread, target.thread_id)
+    else:
+        thread = None
+    if thread and (body.thread_title or body.thread) and target and target.thread_id is None:
+        moved = move_message(s, target, thread.id)
     m = Message(
         host_id=h.id,
         direction="out",
@@ -285,10 +305,15 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         created_at=now(),
         action=body.action,
         due=utc(body.due) if body.action else None,
+        thread_id=thread.id if thread else None,
     )
     s.add(m)
     s.commit()
+    for x in moved:
+        publish_msg(request, x, h)
     publish_msg(request, m, h)
+    if new_thread or moved:
+        publish_threads(request, s, h)
     publish_host(request, s, h)
     question = bool(m.action or m.buttons or m.form or m.select or m.items)
     body_text = push_text(m.html) or "New message"
@@ -300,6 +325,73 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         m.id,
     )
     return msg_json(m, h.name)
+
+
+@router.get("/threads")
+async def threads(name: str, s: Session = Depends(get_db)):
+    h = node_host(s, name)
+    s.commit()
+    return threads_json(s, h)
+
+
+def assign(request: Request, s: Session, h, thread: Thread, ids: list[int]) -> dict:
+    """Sort Unsorted messages into a thread, each with its reply chain. Messages already in a
+    thread (sorted by the user or before) and unknown ids are skipped."""
+    moved: list[Message] = []
+    skipped = []
+    for mid in ids:
+        m = s.get(Message, mid)
+        if m and m.host_id == h.id and m.thread_id is None:
+            moved += move_message(s, m, thread.id)
+        elif not (m and m in moved):
+            skipped.append(mid)
+    s.commit()
+    for m in moved:
+        publish_msg(request, m, h)
+    publish_threads(request, s, h)
+    return {"moved": [m.id for m in moved], "skipped": skipped}
+
+
+@router.post("/threads")
+async def node_thread(
+    name: str, body: NodeThreadIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread new/apply: find or create the thread by title, then sort `ids` into it."""
+    h = node_host(s, name)
+    t, _ = thread_by_title(s, h, body.title)
+    result = assign(request, s, h, t, body.ids)
+    return {**thread_json(s, h, t), **result}
+
+
+@router.post("/threads/{tid}/messages")
+async def node_assign(
+    name: str, tid: int, body: AssignIn, request: Request, s: Session = Depends(get_db)
+):
+    h = node_host(s, name)
+    return assign(request, s, h, own_thread(s, h, tid), body.ids)
+
+
+@router.get("/threads/unsorted")
+async def unsorted(name: str, after: int = 0, limit: int = 200, s: Session = Depends(get_db)):
+    """Unsorted messages, oldest first, as plain text (the history backfill reads these)."""
+    h = node_host(s, name)
+    s.commit()
+    q = select(Message).where(
+        Message.host_id == h.id, Message.thread_id.is_(None), Message.id > after
+    )
+    rows = s.scalars(q.order_by(Message.id).limit(max(1, min(limit, 500))))
+    return [
+        {
+            "id": m.id,
+            "direction": m.direction,
+            "kind": m.kind,
+            "reply_to": m.reply_to,
+            "peer": m.peer,
+            "created_at": iso(m.created_at),
+            "text": " ".join((plain(m.html) or m.text).split())[:300],
+        }
+        for m in rows
+    ]
 
 
 @router.post("/messages/{mid}/transcript")

@@ -1297,3 +1297,111 @@ def test_long_messages_go_to_a_file(tmp_path):
     assert short.startswith("[peer p] [#p7] (long message, ")
     path = tmp_path / "long" / "p7.txt"
     assert str(path) in short and path.read_text() == long
+
+
+TAX = {"id": 3, "title": "Tax return"}
+
+
+def test_format_inbound_thread_tags(tmp_path):
+    assert (
+        format_inbound({"id": 12, "text": "hi", "thread": TAX})
+        == "[#w12] [thread t3: Tax return] hi"
+    )
+    picks = [{"id": 5, "title": "Hub threads"}, TAX]
+    line = format_inbound({"id": 12, "text": "hi", "threads": picks})
+    assert line == "[#w12] [unsorted: t5 Hub threads | t3 Tax return] hi"
+    assert format_inbound({"id": 12, "text": "hi", "threads": []}) == "[#w12] [unsorted] hi"
+    # taps, commands and older hubs: no tag
+    assert format_inbound({"id": 12, "kind": "button", "text": "Yes"}) == "[#w12] [button] Yes"
+    full = {
+        "id": 12,
+        "kind": "voice",
+        "text": "hi",
+        "thread": TAX,
+        "reply_to": 9,
+        "reply_text": "Q?",
+    }
+    assert format_inbound(full) == "[#w12] [thread t3: Tax return] [voice] hi [reply to #w9: Q?]"
+    assert format_photo({"id": 4, "text": "cap", "thread": TAX}, ["/p/a.jpg"]) == (
+        "[#w4] [thread t3: Tax return] [photo] /p/a.jpg cap"
+    )
+    # the delivery check still finds the id right after the prefix
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    long = node.shorten("[web] " + format_inbound({"id": 7, "text": "x" * 2000, "thread": TAX}))
+    assert long.startswith("[web] [#w7] (long message")
+
+
+def test_hub_notify_thread_arg():
+    notify = load_script("hub-notify")
+    for ref in ("t5", "#t5", "5", " t5 "):
+        body = notify.parse(["hi", "w12", "--thread", ref])
+        assert body["thread"] == 5 and "thread_title" not in body
+    body = notify.parse(["hi", "--thread", " Car lease "])
+    assert body["thread_title"] == "Car lease" and "thread" not in body
+    assert "thread" not in notify.parse(["hi"]) and "thread_title" not in notify.parse(["hi"])
+    assert "thread_title" not in notify.parse(["hi", "--thread", " "])
+
+
+def test_hub_thread_args_and_output(tmp_path):
+    ht = load_script("hub-thread")
+    assert ht.parse(["list"]).cmd == "list"
+    a = ht.parse(["new", "Car lease", "w1", "#w2", "3"])
+    assert (a.cmd, a.title, a.ids) == ("new", "Car lease", [1, 2, 3])
+    a = ht.parse(["assign", "#t5", "w7"])
+    assert (a.thread, a.ids) == (5, [7])
+    for bad in (["assign", "Car", "w7"], ["assign", "t5"], ["new"], ["assign", "t5", "wx"]):
+        with pytest.raises(SystemExit):
+            ht.parse(bad)
+    a = ht.parse(["unsorted", "--after", "w40", "--limit", "50"])
+    assert (a.after, a.limit) == (40, 50)
+    assert ht.parse(["unsorted"]).after == 0
+
+    rows = ht.rows([{"id": 5, "title": "Hub threads", "count": 12}, {**TAX, "id": 12, "count": 1}])
+    assert rows == ["t5   Hub threads  (12)", "t12  Tax return  (1)"]
+    msg = {"id": 12, "direction": "in", "kind": "voice", "reply_to": 9, "peer": None}
+    msg |= {"created_at": "2026-10-30T09:00:00Z", "text": "renew it?"}
+    assert ht.line(msg) == "w12 2026-10-30 09:00 user [voice] (reply to w9): renew it?"
+    out = {**msg, "direction": "out", "kind": "text", "reply_to": None, "text": "done"}
+    assert ht.line(out) == "w12 2026-10-30 09:00 assistant: done"
+    peer = {**out, "direction": "in", "kind": "peer", "peer": "bmw"}
+    assert ht.line(peer) == "w12 2026-10-30 09:00 peer bmw: done"
+    assert ht.moved_line({"moved": [1, 2], "skipped": [7]}) == "moved 2, skipped w7"
+
+    plan = [{"title": " Car lease ", "ids": ["w1", 2, "#w3"]}, {"title": "Tax", "ids": []}]
+    assert ht.plan_arg(json.dumps(plan)) == [
+        {"title": "Car lease", "ids": [1, 2, 3]},
+        {"title": "Tax", "ids": []},
+    ]
+    for bad in ("nope", '{"title": "x"}', '[{"title": " ", "ids": []}]', '[{"title": "x"}]'):
+        with pytest.raises(SystemExit):
+            ht.plan_arg(bad)
+    with pytest.raises(SystemExit):
+        ht.plan_arg('[{"title": "x", "ids": ["wx"]}]')
+
+
+def test_local_api_threads(tmp_path):
+    from fastapi.testclient import TestClient
+
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append(
+            (req.method, req.url.path, req.url.query.decode(), json.loads(req.content or b"null"))
+        )
+        return httpx.Response(200, json={"id": 1})
+
+    api = TestClient(node_with(tmp_path, handler).local_api(), base_url="http://127.0.0.1:8791")
+    api.post("/notify", json={"html": "x", "thread": 5})
+    api.post("/notify", json={"html": "x", "thread_title": "Car lease"})
+    assert seen[0][3]["thread"] == 5 and seen[1][3]["thread_title"] == "Car lease"
+    seen.clear()
+    assert api.get("/threads").json() == {"id": 1}
+    api.get("/threads/unsorted", params={"after": 40, "limit": 50})
+    api.post("/threads", json={"title": "Car lease", "ids": [1, 2]})
+    api.post("/threads/5/messages", json={"ids": [7]})
+    assert seen == [
+        ("GET", "/api/nodes/n1/threads", "", None),
+        ("GET", "/api/nodes/n1/threads/unsorted", "after=40&limit=50", None),
+        ("POST", "/api/nodes/n1/threads", "", {"title": "Car lease", "ids": [1, 2]}),
+        ("POST", "/api/nodes/n1/threads/5/messages", "", {"ids": [7]}),
+    ]

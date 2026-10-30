@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { bumpThread, cleanTitle, hasNew, inView, parseView, sortThreads, viewQuery } from './threads.ts';
+import type { Thread } from './types.ts';
+
+const thread = (over: Partial<Thread> = {}): Thread => ({
+  id: 3,
+  title: 'Tax return',
+  created_at: '2026-10-29T10:00:00Z',
+  last_at: '2026-10-29T10:00:00Z',
+  last_id: null,
+  last_out_id: null,
+  count: 0,
+  ...over,
+});
+
+test('inView: All shows everything, Unsorted the messages without a thread, a thread only its own', () => {
+  assert.equal(inView({ thread_id: 3 }, 'all'), true);
+  assert.equal(inView({ thread_id: null }, 'all'), true);
+  assert.equal(inView({ thread_id: null }, 'unsorted'), true);
+  assert.equal(inView({}, 'unsorted'), true);
+  assert.equal(inView({ thread_id: 3 }, 'unsorted'), false);
+  assert.equal(inView({ thread_id: 3 }, 3), true);
+  assert.equal(inView({ thread_id: 4 }, 3), false);
+  assert.equal(inView({ thread_id: null }, 3), false);
+});
+
+test('viewQuery: nothing for All, none for Unsorted, the id for a thread', () => {
+  assert.equal(viewQuery('all'), '');
+  assert.equal(viewQuery('unsorted'), '&thread=none');
+  assert.equal(viewQuery(12), '&thread=12');
+});
+
+test('sortThreads: latest activity first, newer id breaks ties, input untouched', () => {
+  const a = thread({ id: 1, last_at: '2026-10-29T09:00:00Z' });
+  const b = thread({ id: 2, last_at: '2026-10-30T08:00:00Z' });
+  const c = thread({ id: 4, last_at: '2026-10-29T09:00:00Z' });
+  const list = [a, b, c];
+  assert.deepEqual(sortThreads(list).map((t) => t.id), [2, 4, 1]);
+  assert.deepEqual(list.map((t) => t.id), [1, 2, 4]);
+});
+
+test('cleanTitle: one line, brackets become parentheses, at most 60 characters', () => {
+  assert.equal(cleanTitle('  Car \n lease\t2027 '), 'Car lease 2027');
+  assert.equal(cleanTitle('[urgent] VAT]'), '(urgent) VAT)');
+  assert.equal(cleanTitle('x'.repeat(80)).length, 60);
+  assert.equal(cleanTitle('🚗'.repeat(70)), '🚗'.repeat(60));
+  assert.equal(cleanTitle(' \n '), '');
+});
+
+test('hasNew: assistant messages past what this device saw in the tab', () => {
+  assert.equal(hasNew(thread({ last_out_id: 20 }), 15, 30), true);
+  assert.equal(hasNew(thread({ last_out_id: 20 }), 20, 0), false);
+  // never opened here: the host's read marker decides
+  assert.equal(hasNew(thread({ last_out_id: 20 }), undefined, 25), false);
+  assert.equal(hasNew(thread({ last_out_id: 20 }), undefined, 10), true);
+  assert.equal(hasNew(thread(), undefined, 0), false);
+});
+
+test('parseView: saved tab, All when missing or unreadable', () => {
+  assert.equal(parseView(null), 'all');
+  assert.equal(parseView('all'), 'all');
+  assert.equal(parseView('unsorted'), 'unsorted');
+  assert.equal(parseView('7'), 7);
+  assert.equal(parseView('0'), 'all');
+  assert.equal(parseView('x'), 'all');
+});
+
+test('bumpThread: a new message moves the stats, an update or a moved older message does not', () => {
+  const t = thread({ last_id: 10, last_out_id: 9, count: 4 });
+  const out = bumpThread(t, { id: 12, direction: 'out', created_at: '2026-10-30T09:00:00Z' });
+  assert.deepEqual(out, { ...t, last_id: 12, last_out_id: 12, last_at: '2026-10-30T09:00:00Z', count: 5 });
+  const mine = bumpThread(t, { id: 13, direction: 'in', created_at: '2026-10-30T09:01:00Z' });
+  assert.equal(mine.last_out_id, 9);
+  assert.equal(mine.last_id, 13);
+  assert.equal(bumpThread(t, { id: 10, direction: 'out', created_at: '2026-10-30T09:00:00Z' }), t);
+  assert.equal(bumpThread(t, { id: 5, direction: 'out', created_at: '2026-10-28T09:00:00Z' }), t);
+});

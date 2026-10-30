@@ -6,8 +6,9 @@ import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
+import { bumpThread, cleanTitle, inView, parseView, sortThreads } from './threads';
 import { plain } from './util';
-import type { AppLink, Command, Host, Msg } from './types';
+import type { AppLink, Command, Host, Msg, Thread, View } from './types';
 
 const ls = {
   get: (k: string) => {
@@ -31,8 +32,16 @@ export const store = $state({
   links: [] as AppLink[],
   effort: { ...DEFAULT_EFFORT } as Effort,
   current: ls.get('host') as string | null,
+  // the open tab's messages only (see `view`)
   messages: {} as Record<string, Msg[]>,
   hasMore: {} as Record<string, boolean>,
+  // a tab's first page is on its way (no empty-state text meanwhile)
+  loading: {} as Record<string, boolean>,
+  threads: {} as Record<string, Thread[]>,
+  // open tab per host, kept per device; read it with viewOf()
+  view: {} as Record<string, View>,
+  // per host: highest assistant message id this device saw in each thread tab (the tab dot)
+  seen: {} as Record<string, Record<number, number>>,
   replyTo: null as Msg | null,
   connected: false,
   me: null as { login: string | null; name: string | null } | null,
@@ -68,6 +77,41 @@ export function toggleTheme() {
 
 const order = (m: Msg) => (m.id < 0 ? 1e12 - m.id : m.id);
 
+export const viewOf = (host: string): View => store.view[host] ?? parseView(ls.get(`view:${host}`));
+const threadOf = (host: string) => {
+  const v = viewOf(host);
+  return typeof v === 'number' ? v : null;
+};
+export const threadTitle = (host: string, id: number | null | undefined) =>
+  id ? store.threads[host]?.find((t) => t.id === id)?.title : 'Unsorted';
+
+export function seenOf(host: string): Record<number, number> {
+  if (store.seen[host]) return store.seen[host];
+  try {
+    return JSON.parse(ls.get(`seen:${host}`) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** The open tab was looked at up to message `last`: its threads' dots go (All covers every thread). */
+function markSeen(host: string, last: number) {
+  const view = viewOf(host);
+  if (view === 'unsorted' || !last) return;
+  const seen = { ...seenOf(host) };
+  let changed = false;
+  for (const t of store.threads[host] ?? []) {
+    const upto = Math.min(t.last_out_id ?? 0, last);
+    if ((view === 'all' || view === t.id) && upto > (seen[t.id] ?? 0)) {
+      seen[t.id] = upto;
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  store.seen[host] = seen;
+  ls.set(`seen:${host}`, JSON.stringify(seen));
+}
+
 function upsertHost(h: Host) {
   const i = store.hosts.findIndex((x) => x.name === h.name);
   if (i < 0) {
@@ -86,10 +130,37 @@ function announce(m: Msg) {
   if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible, muted })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
 }
 
+// the user's own message the assistant just sorted away, waiting for its new thread's title
+let movedAway: { host: string; thread: number } | null = null;
+// a move or delete from this device: it says so itself, so leaving messages stay quiet
+let movingHere = false;
+const movedHere = () => setTimeout(() => (movingHere = false), 1500);
+
+function movedToast(host: string, thread: number | null | undefined) {
+  const title = threadTitle(host, thread);
+  movedAway = title || !thread ? null : { host, thread };
+  if (title) toast(`Moved to ${title}`);
+}
+
 function upsertMsg(m: Msg) {
+  const threads = store.threads[m.host];
+  const ti = m.thread_id && m.id > 0 && threads ? threads.findIndex((t) => t.id === m.thread_id) : -1;
+  if (threads && ti >= 0) {
+    const next = bumpThread(threads[ti], m);
+    if (next !== threads[ti]) store.threads[m.host] = sortThreads(threads.map((t, j) => (j === ti ? next : t)));
+  }
   const list = store.messages[m.host];
   if (!list) return;
   const i = list.findIndex((x) => x.id === m.id);
+  if (!inView(m, viewOf(m.host))) {
+    // left the open tab: sorted by the assistant, or moved on another device
+    if (i < 0) return;
+    list.splice(i, 1);
+    const own = m.direction === 'in' && m.kind !== 'peer';
+    const recent = Date.now() - new Date(m.created_at).getTime() < 10 * 60_000;
+    if (own && recent && m.host === store.current && !movingHere) movedToast(m.host, m.thread_id);
+    return;
+  }
   if (i >= 0) list[i] = m;
   else {
     list.push(m);
@@ -105,18 +176,108 @@ export function markReadSoon() {
     const h = currentHost();
     if (!h || document.visibilityState !== 'visible') return;
     const last = Math.max(0, ...(store.messages[h.name] ?? []).map((m) => m.id));
+    markSeen(h.name, last);
     if (last > h.last_read_id) api.read(h.name, last).catch(() => {});
   }, 300);
 }
 
+/** The open tab's newest page, or (older) the page before what is loaded. */
 export async function loadMessages(name: string, older = false) {
+  const view = viewOf(name);
   const list = store.messages[name];
   const before = older && list?.length ? list.find((m) => m.id > 0)?.id : undefined;
-  const rows = await api.messages(name, before);
-  store.hasMore[name] = rows.length >= 150;
-  store.messages[name] = older && list ? [...rows, ...list] : rows;
-  maxSeen = Math.max(maxSeen, ...rows.map((m) => m.id));
-  markReadSoon();
+  if (!older) store.loading[name] = true;
+  try {
+    const rows = await api.messages(name, before, view);
+    // another tab was opened meanwhile: its own load fills the list
+    if (viewOf(name) !== view) return;
+    store.hasMore[name] = rows.length >= 150;
+    store.messages[name] = older && list ? [...rows, ...list] : rows;
+    maxSeen = Math.max(maxSeen, ...rows.map((m) => m.id));
+    markReadSoon();
+  } finally {
+    if (viewOf(name) === view) store.loading[name] = false;
+  }
+}
+
+export async function loadThreads(name: string) {
+  const threads = await api.threads(name);
+  setThreads(name, threads);
+}
+
+function setThreads(host: string, threads: Thread[]) {
+  store.threads[host] = threads;
+  const v = viewOf(host);
+  // the open thread was deleted: back to All
+  if (typeof v === 'number' && !threads.some((t) => t.id === v)) setView(host, 'all');
+  if (movedAway?.host === host) movedToast(host, movedAway.thread);
+}
+
+/** Open a tab: what is loaded and belongs there shows at once, then its own page loads. */
+export function setView(host: string, view: View) {
+  if (viewOf(host) === view) return;
+  store.view[host] = view;
+  ls.set(`view:${host}`, String(view));
+  store.messages[host] = (store.messages[host] ?? []).filter((m) => inView(m, view));
+  store.hasMore[host] = false;
+  loadMessages(host).catch((e) => toast(String(e)));
+}
+
+function putThread(host: string, t: Thread) {
+  store.threads[host] = sortThreads([...(store.threads[host] ?? []).filter((x) => x.id !== t.id), t]);
+}
+
+/** A new thread (or the existing one with that title), opened. */
+export async function newThread(title: string, open = true): Promise<Thread | null> {
+  const host = store.current;
+  const clean = cleanTitle(title);
+  if (!host || !clean) return null;
+  try {
+    const t = await api.createThread(host, clean);
+    putThread(host, t);
+    if (open) setView(host, t.id);
+    return t;
+  } catch (e) {
+    toast(String(e));
+    return null;
+  }
+}
+
+export async function renameThread(host: string, t: Thread, title: string) {
+  const clean = cleanTitle(title);
+  if (!clean || clean === t.title) return;
+  try {
+    putThread(host, await api.renameThread(t.id, clean));
+  } catch (e) {
+    toast(String(e).startsWith('409') ? `A thread named ${clean} already exists` : String(e));
+  }
+}
+
+export async function deleteThread(host: string, t: Thread) {
+  if (!confirm(`Delete the thread "${t.title}"? Its messages go back to Unsorted.`)) return;
+  movingHere = true;
+  try {
+    await api.deleteThread(t.id);
+    setThreads(host, (store.threads[host] ?? []).filter((x) => x.id !== t.id));
+  } catch (e) {
+    toast(String(e));
+  } finally {
+    movedHere();
+  }
+}
+
+/** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */
+export async function moveMessage(m: Msg, thread: number | null) {
+  movingHere = true;
+  try {
+    const { moved } = await api.moveMessage(m.id, thread);
+    const n = moved.length;
+    if (n) toast(`Moved ${n > 1 ? `${n} messages ` : ''}to ${threadTitle(m.host, thread) ?? 'thread'}`);
+  } catch (e) {
+    toast(String(e));
+  } finally {
+    movedHere();
+  }
 }
 
 export function select(name: string) {
@@ -127,6 +288,7 @@ export function select(name: string) {
   ls.set('host', name);
   if (!store.messages[name]) loadMessages(name).catch((e) => toast(String(e)));
   else markReadSoon();
+  if (!store.threads[name]) loadThreads(name).catch(() => {});
   reportPresence();
 }
 
@@ -163,6 +325,10 @@ export function openLink(url: string) {
   const host = u.searchParams.get('host');
   if (host) select(host);
   const target = u.hash.slice(1);
+  // a message outside the open tab: show it in All
+  const name = host ?? store.current;
+  const id = Number(/^m(\d+)$/.exec(target)?.[1]);
+  if (name && id && viewOf(name) !== 'all' && !store.messages[name]?.some((m) => m.id === id)) setView(name, 'all');
   if (target) {
     let tries = 0;
     const find = () => {
@@ -194,9 +360,11 @@ function connect() {
     const hosts = await api.hosts();
     store.hosts = hosts;
     store.messages = {};
+    store.threads = {};
     if (!store.current || !hosts.some((h) => h.name === store.current)) {
       store.current = hosts[0]?.name ?? null;
     }
+    if (store.current) loadThreads(store.current).catch(() => {});
     if (store.current) await loadMessages(store.current);
     reportPresence();
   };
@@ -215,6 +383,10 @@ function connect() {
   src.addEventListener('host_info', (e) => onHostInfo(JSON.parse((e as MessageEvent).data)));
   src.addEventListener('peers', (e) => onPeers(JSON.parse((e as MessageEvent).data)));
   src.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('threads', (e) => {
+    const d = JSON.parse((e as MessageEvent).data);
+    setThreads(d.host, d.threads);
+  });
   src.addEventListener('message', (e) => {
     const m = JSON.parse((e as MessageEvent).data);
     announce(m);
@@ -259,6 +431,8 @@ export function stop() {
     links: [],
     messages: {},
     hasMore: {},
+    loading: {},
+    threads: {},
     replyTo: null,
     connected: false,
     me: null,
@@ -293,6 +467,8 @@ function optimistic(host: string, fields: Partial<Msg>): Msg {
     user: null,
     created_at: new Date().toISOString(),
     pending: true,
+    // sent from a thread tab: shows there right away
+    thread_id: threadOf(host),
     ...fields,
   };
   store.messages[host]?.push(m);
@@ -321,7 +497,7 @@ export function send(text: string) {
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
   const t = optimistic(host, { text, html: escape(text), reply_to: reply });
-  settle(host, t.id, api.send(host, text, reply));
+  settle(host, t.id, api.send(host, text, reply, threadOf(host)));
 }
 
 export function sendVoice(blob: Blob) {
@@ -330,7 +506,7 @@ export function sendVoice(blob: Blob) {
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
   const t = optimistic(host, { kind: 'voice', audio_url: URL.createObjectURL(blob), reply_to: reply });
-  settle(host, t.id, api.voice(host, blob, reply));
+  settle(host, t.id, api.voice(host, blob, reply, threadOf(host)));
 }
 
 export function sendPhotos(files: File[], text: string) {
@@ -345,7 +521,7 @@ export function sendPhotos(files: File[], text: string) {
     images: files.map((f) => URL.createObjectURL(f)),
     reply_to: reply,
   });
-  settle(host, t.id, api.photos(host, files, text, reply));
+  settle(host, t.id, api.photos(host, files, text, reply, threadOf(host)));
 }
 
 export async function runCommand(cmd: Command, args?: string) {

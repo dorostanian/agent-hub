@@ -1,5 +1,5 @@
 import { startsAtEdge } from './drawer.ts';
-import { moved } from './msgmenu.ts';
+import { htmlText, moved } from './msgmenu.ts';
 
 export const ts = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
 
@@ -20,10 +20,9 @@ export function clock(iso: string): string {
     : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Text of message HTML for previews and copy; block edges become line breaks, unlike textContent. */
 export function plain(html: string): string {
-  const el = document.createElement('div');
-  el.innerHTML = html;
-  return el.textContent ?? '';
+  return htmlText(html);
 }
 
 export async function copy(text: string): Promise<boolean> {

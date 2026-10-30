@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ArrowLeft, ChevronRight } from '@lucide/svelte';
+  import { ArrowLeft, Check, ChevronRight, Inbox, MessagesSquare, Plus } from '@lucide/svelte';
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
   import { LABELS, forwardText, messageText, msgRef, placeMenu, type MenuAction } from '../lib/msgmenu';
-  import { select, store, toast } from '../lib/store.svelte';
+  import { moveMessage, newThread, select, store, toast } from '../lib/store.svelte';
   import { clock, copy } from '../lib/util';
   import { toggleRead } from '../lib/player.svelte';
 
@@ -11,7 +11,10 @@
   const o = $derived(menu.open);
   const others = $derived(o ? store.hosts.filter((h) => h.name !== o.m.host) : []);
   const items = $derived(o ? itemsFor(o.m, others.length) : []);
-  let step = $state<'main' | 'forward'>('main');
+  const threads = $derived(o ? (store.threads[o.m.host] ?? []) : []);
+  let step = $state<'main' | 'forward' | 'move'>('main');
+  // "New thread…" in the move step: the title being typed (null = not open)
+  let title = $state<string | null>(null);
   let el: HTMLElement | undefined = $state();
   let pos = $state({ left: 0, top: 0 });
 
@@ -19,6 +22,7 @@
   $effect.pre(() => {
     void menu.open;
     step = 'main';
+    title = null;
   });
 
   // place the popover inside the viewport, then focus the first item (arrow keys move on)
@@ -45,11 +49,13 @@
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (step === 'forward') step = 'main';
+      if (title !== null) title = null;
+      else if (step !== 'main') step = 'main';
       else closeMenu();
       return;
     }
-    if (!el?.contains(document.activeElement)) return;
+    // typing a new thread title: keys stay in the box
+    if (!el?.contains(document.activeElement) || document.activeElement?.tagName === 'INPUT') return;
     const list = [...el.querySelectorAll<HTMLElement>('[role=menuitem]')];
     const i = list.indexOf(document.activeElement as HTMLElement);
     const n = list.length;
@@ -61,7 +67,7 @@
     else if (e.key === 'ArrowUp') to(i - 1);
     else if (e.key === 'Home') to(0);
     else if (e.key === 'End') to(n - 1);
-    else if (e.key === 'ArrowLeft' && step === 'forward') step = 'main';
+    else if (e.key === 'ArrowLeft' && step !== 'main' && title === null) step = 'main';
     else if (e.key === 'Tab') {
       e.preventDefault();
       closeMenu();
@@ -72,8 +78,8 @@
     if (!o) return;
     const m = o.m;
     const text = messageText(m);
-    if (a === 'forward') {
-      step = 'forward';
+    if (a === 'forward' || a === 'move') {
+      step = a;
       return;
     }
     closeMenu();
@@ -100,6 +106,21 @@
     closeMenu();
     select(host);
     menu.draft = draft;
+  }
+
+  function moveTo(thread: number | null) {
+    if (!o) return;
+    const m = o.m;
+    closeMenu();
+    if ((m.thread_id ?? null) !== thread) moveMessage(m, thread);
+  }
+
+  async function moveToNew() {
+    if (!o || !title?.trim()) return;
+    const m = o.m;
+    closeMenu();
+    const t = await newThread(title, false);
+    if (t) moveMessage(m, t.id);
   }
 
   const row = $derived(
@@ -135,9 +156,9 @@
       {/if}
     {/if}
     <div class="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1 text-[10.5px] text-mute/80 {o.sheet ? 'px-3' : ''}">
-      {#if step === 'forward'}
+      {#if step !== 'main'}
         <button class="-ml-1 rounded p-0.5 hover:bg-line/50 hover:text-ink" onclick={() => (step = 'main')} aria-label="Back"><ArrowLeft size={12} /></button>
-        <span class="font-medium tracking-wide uppercase">Forward to</span>
+        <span class="font-medium tracking-wide uppercase">{step === 'forward' ? 'Forward to' : 'Move to'}</span>
       {:else}
         <span class="font-mono">#{msgRef(o.m)}</span>
         <span>· {clock(o.m.created_at)}</span>
@@ -150,9 +171,41 @@
         <button role="menuitem" class={row} onclick={() => run(a)}>
           <I size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
           <span class="flex-1">{LABELS[a]}</span>
-          {#if a === 'forward'}<ChevronRight size={size - 2} class="text-mute/70" />{/if}
+          {#if a === 'forward' || a === 'move'}<ChevronRight size={size - 2} class="text-mute/70" />{/if}
         </button>
       {/each}
+    {:else if step === 'move'}
+      <button role="menuitem" class={row} onclick={() => moveTo(null)}>
+        <Inbox size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
+        <span class="flex-1">Unsorted</span>
+        {#if !o.m.thread_id}<Check size={size - 2} class="text-accent" />{/if}
+      </button>
+      {#each threads as t (t.id)}
+        <button role="menuitem" class={row} onclick={() => moveTo(t.id)}>
+          <MessagesSquare size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
+          <span class="min-w-0 flex-1 truncate">{t.title}</span>
+          {#if o.m.thread_id === t.id}<Check size={size - 2} class="text-accent" />{/if}
+        </button>
+      {/each}
+      {#if title === null}
+        <button role="menuitem" class={row} onclick={() => (title = '')}>
+          <Plus size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
+          <span class="flex-1">New thread…</span>
+        </button>
+      {:else}
+        <form class="flex items-center gap-1.5 px-1.5 py-1" onsubmit={(e) => (e.preventDefault(), moveToNew())}>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            bind:value={title}
+            autofocus
+            maxlength="60"
+            placeholder="Thread title"
+            class="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1 text-[16px] outline-none focus:border-accent/50 md:text-[12px]"
+          />
+          <button class="rounded-md bg-accent px-2 py-1 text-[11.5px] text-panel disabled:opacity-40" disabled={!title.trim()}>Move</button>
+        </form>
+      {/if}
+      <p class="px-2.5 pt-1 pb-1.5 text-[10.5px] text-mute/80 {o.sheet ? 'px-3' : ''}">Replies in the same thread move along.</p>
     {:else}
       {#each others as h (h.name)}
         <button role="menuitem" class={row} onclick={() => forward(h.name)}>

@@ -15,6 +15,7 @@
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusLine from './components/StatusLine.svelte';
+  import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
   import { init, interrupt, select, start, stop, store } from './lib/store.svelte';
 
@@ -84,6 +85,7 @@
     <main class="flex min-w-0 flex-1 flex-col">
       {#if store.current}
         <HostHeader />
+        <ThreadTabs />
         <Messages />
         <StatusLine />
         <Composer />

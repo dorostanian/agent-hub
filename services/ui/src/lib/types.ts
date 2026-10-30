@@ -126,9 +126,27 @@ export type Msg = {
   action?: boolean;
   due?: string | null;
   done_at?: string | null;
+  /** the topic it belongs to inside the host's chat; null = Unsorted */
+  thread_id?: number | null;
   pending?: boolean;
   failed?: boolean;
 };
+
+/** A topic inside a host's chat, with its latest activity (ids are null while it is empty). */
+export type Thread = {
+  id: number;
+  title: string;
+  created_at: string;
+  /** latest message's time, else the thread's creation */
+  last_at: string;
+  last_id: number | null;
+  /** latest assistant message, for the unseen dot */
+  last_out_id: number | null;
+  count: number;
+};
+
+/** The open tab of a host's chat: everything, the messages without a thread, or one thread. */
+export type View = 'all' | 'unsorted' | number;
 
 export type PushEvent = 'message' | 'question' | 'agent' | 'alert';
 

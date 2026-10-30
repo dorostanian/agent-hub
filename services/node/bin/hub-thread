@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Sort this host's chat into threads (topics).
+
+  hub-thread list                                  t<id>  title  (messages), newest first
+  hub-thread new "<title>" [w<id> ...]             find or create by title, print t<id>
+  hub-thread assign t<id> w<id> [w<id> ...]        sort Unsorted messages into a thread
+  hub-thread unsorted [--after w<id>] [--limit N]  Unsorted messages, oldest first, one per line
+  hub-thread apply <plan.json|->                   [{"title": "...", "ids": ["w1", ...]}, ...]
+
+A sorted message takes its replies along. Messages already in a thread (placed or moved by the
+user, or sorted before) never move: they are reported as skipped.
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import get, msg_id, post, text_arg, thread_id  # noqa: E402
+
+
+def thread_arg(value: str) -> int:
+    tid = thread_id(value)
+    if tid is None:
+        raise argparse.ArgumentTypeError(f"not a thread id: {value} (use t<id>)")
+    return tid
+
+
+def id_arg(value: str) -> int:
+    try:
+        return msg_id(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a message id: {value} (use w<id>)") from None
+
+
+def plan_arg(text: str) -> list[dict]:
+    """The backfill plan: a list of {"title": "...", "ids": ["w1", 2, ...]}."""
+    try:
+        plan = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"hub-thread: the plan is not JSON: {e}") from None
+    ok = isinstance(plan, list) and all(
+        isinstance(t, dict)
+        and isinstance(t.get("title"), str)
+        and t["title"].strip()
+        and isinstance(t.get("ids"), list)
+        for t in plan
+    )
+    if not ok:
+        raise SystemExit('hub-thread: the plan must be [{"title": "...", "ids": ["w1", ...]}, ...]')
+    try:
+        return [
+            {"title": t["title"].strip(), "ids": [msg_id(str(i)) for i in t["ids"]]} for t in plan
+        ]
+    except ValueError as e:
+        raise SystemExit(f"hub-thread: bad message id in the plan: {e}") from None
+
+
+def rows(threads: list[dict]) -> list[str]:
+    width = max((len(str(t["id"])) for t in threads), default=0) + 1
+    return [f"{'t' + str(t['id']):<{width}}  {t['title']}  ({t['count']})" for t in threads]
+
+
+def line(m: dict) -> str:
+    """`w12 2026-10-30 09:00 user (reply to w9): text`"""
+    who = "user" if m["direction"] == "in" else "assistant"
+    if m.get("peer"):
+        who = f"peer {m['peer']}"
+    kind = f" [{m['kind']}]" if m.get("kind") not in ("text", "peer", None) else ""
+    reply = f" (reply to w{m['reply_to']})" if m.get("reply_to") else ""
+    when = (m.get("created_at") or "")[:16].replace("T", " ")
+    return f"w{m['id']} {when} {who}{kind}{reply}: {m['text']}"
+
+
+def moved_line(r: dict) -> str:
+    skipped = " ".join(f"w{i}" for i in r["skipped"])
+    return f"moved {len(r['moved'])}" + (f", skipped {skipped}" if skipped else "")
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(
+        prog="hub-thread", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list")
+    new = sub.add_parser("new")
+    new.add_argument("title")
+    new.add_argument("ids", nargs="*", type=id_arg)
+    assign = sub.add_parser("assign")
+    assign.add_argument("thread", type=thread_arg)
+    assign.add_argument("ids", nargs="+", type=id_arg)
+    unsorted = sub.add_parser("unsorted")
+    unsorted.add_argument("--after", type=id_arg, default=0)
+    unsorted.add_argument("--limit", type=int, default=200)
+    apply = sub.add_parser("apply")
+    apply.add_argument("plan", help='JSON file, or "-" for stdin')
+    return ap.parse_args(argv)
+
+
+def run(a: argparse.Namespace) -> list[str]:
+    if a.cmd == "list":
+        return rows(get("/threads"))
+    if a.cmd == "new":
+        r = post("/threads", {"title": a.title, "ids": a.ids})
+        return [f"t{r['id']}"] + ([moved_line(r)] if a.ids else [])
+    if a.cmd == "assign":
+        return [moved_line(post(f"/threads/{a.thread}/messages", {"ids": a.ids}))]
+    if a.cmd == "unsorted":
+        msgs = get(f"/threads/unsorted?after={a.after}&limit={a.limit}")
+        out = [line(m) for m in msgs]
+        if len(msgs) == a.limit:
+            out.append(f"(more: hub-thread unsorted --after w{msgs[-1]['id']})")
+        return out
+    text = text_arg(a.plan) if a.plan == "-" else Path(a.plan).read_text()
+    out = []
+    for t in plan_arg(text):
+        r = post("/threads", t)
+        out.append(f"t{r['id']} {r['title']}: {moved_line(r)}")
+    return out
+
+
+if __name__ == "__main__":
+    print("\n".join(run(parse(sys.argv[1:]))))

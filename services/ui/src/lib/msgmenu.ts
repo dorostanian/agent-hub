@@ -1,7 +1,7 @@
 import type { Msg } from './types';
 
 /** Actions of the message context menu (right-click, long-press or the ⋯ button), default order. */
-export const ACTIONS = ['reply', 'copy', 'speak', 'select', 'forward', 'copy-id'] as const;
+export const ACTIONS = ['reply', 'copy', 'speak', 'select', 'forward', 'move', 'copy-id'] as const;
 export type MenuAction = (typeof ACTIONS)[number];
 
 export const LABELS: Record<MenuAction, string> = {
@@ -10,6 +10,7 @@ export const LABELS: Record<MenuAction, string> = {
   speak: 'Read aloud',
   select: 'Select text',
   forward: 'Forward',
+  move: 'Move to thread',
   'copy-id': 'Copy message id',
 };
 
@@ -18,11 +19,17 @@ export type MenuPref = { action: string; on: boolean };
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
-/** Plain text of rendered message HTML: <br> becomes a line break, tags go, entities are decoded. */
+/** Block tags: their edges are line breaks in plain text, so "title</b><table>" or "</blockquote>next" keep their words apart. */
+const BLOCK = /<\/?(?:p|li|tr|table|blockquote|pre|div)\b[^>]*>/gi;
+
+/** Plain text of rendered message HTML: <br> and block edges become line breaks, table cells spaces, tags go, entities are decoded. */
 export function htmlText(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(BLOCK, '\0')
+    .replace(/<\/t[dh]>(?=\s*<t[dh]\b)/gi, ' ')
     .replace(/<[^>]*>/g, '')
+    .replace(/\n?\0[\0\n]*/g, '\n')
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e: string) => {
       if (e[0] !== '#') return NAMED[e.toLowerCase()] ?? all;
       const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
@@ -67,6 +74,7 @@ export function menuActions(m: Msg, env: MenuEnv): MenuAction[] {
   if (text && env.tts && !mine && !m.audio_url) out.push('speak');
   if (text && env.touch) out.push('select');
   if (real && text && env.others > 0) out.push('forward');
+  if (real) out.push('move');
   if (real) out.push('copy-id');
   return out;
 }

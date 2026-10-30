@@ -31,6 +31,14 @@ test('html becomes plain text: tags dropped, br to newline, entities decoded', (
   assert.equal(htmlText('  <i></i>  '), '');
 });
 
+test('html text keeps words of separate blocks apart (reply preview of w1774 read "2 newbunq:")', () => {
+  assert.equal(htmlText('🔎 <b>Check-in: 2 new</b>\n• <b>bunq:</b> <b>€70</b>\n• Meet <a href="https://x.io">link</a>'), '🔎 Check-in: 2 new\n• bunq: €70\n• Meet link');
+  const table = '<b>t</b><table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>x</td><td>1</td></tr></tbody></table>next';
+  assert.equal(htmlText(table), 't\na b\nx 1\nnext');
+  assert.equal(htmlText('<blockquote>q</blockquote>\nanswer<pre>code</pre>end'), 'q\nanswer\ncode\nend');
+  assert.equal(htmlText('a<br><br>b'), 'a\n\nb');
+});
+
 test('message text falls back to the raw text (voice transcript)', () => {
   assert.equal(messageText(msg({ html: '', text: ' spoken words ' })), 'spoken words');
   assert.equal(messageText(msg({ html: '<b>x</b>', text: 'raw' })), 'x');
@@ -44,12 +52,12 @@ test('message ref: w for web messages, p with the shared id for peers', () => {
 });
 
 test('assistant text message: everything but select on desktop', () => {
-  assert.deepEqual(menuActions(msg(), env), ['reply', 'copy', 'speak', 'forward', 'copy-id']);
-  assert.deepEqual(menuActions(msg(), { ...env, touch: true }), ['reply', 'copy', 'speak', 'select', 'forward', 'copy-id']);
+  assert.deepEqual(menuActions(msg(), env), ['reply', 'copy', 'speak', 'forward', 'move', 'copy-id']);
+  assert.deepEqual(menuActions(msg(), { ...env, touch: true }), ['reply', 'copy', 'speak', 'select', 'forward', 'move', 'copy-id']);
 });
 
 test('own message: no read-aloud', () => {
-  assert.deepEqual(menuActions(msg({ direction: 'in' }), env), ['reply', 'copy', 'forward', 'copy-id']);
+  assert.deepEqual(menuActions(msg({ direction: 'in' }), env), ['reply', 'copy', 'forward', 'move', 'copy-id']);
 });
 
 test('peer messages are read aloud like assistant messages, both directions', () => {
@@ -57,17 +65,17 @@ test('peer messages are read aloud like assistant messages, both directions', ()
 });
 
 test('message with its own audio: no read-aloud', () => {
-  assert.deepEqual(menuActions(msg({ audio_url: '/media/a.m4a' }), env), ['reply', 'copy', 'forward', 'copy-id']);
+  assert.deepEqual(menuActions(msg({ audio_url: '/media/a.m4a' }), env), ['reply', 'copy', 'forward', 'move', 'copy-id']);
 });
 
-test('photo without caption: only reply and id', () => {
+test('photo without caption: only reply, move and id', () => {
   const m = msg({ direction: 'in', kind: 'photo', html: '', text: '', images: ['/media/p.jpg'] });
-  assert.deepEqual(menuActions(m, { ...env, touch: true }), ['reply', 'copy-id']);
+  assert.deepEqual(menuActions(m, { ...env, touch: true }), ['reply', 'move', 'copy-id']);
 });
 
 test('voice note still transcribing: nothing to copy yet', () => {
   const m = msg({ direction: 'in', kind: 'voice', html: '', text: '', audio_url: '/media/v.webm' });
-  assert.deepEqual(menuActions(m, env), ['reply', 'copy-id']);
+  assert.deepEqual(menuActions(m, env), ['reply', 'move', 'copy-id']);
 });
 
 test('unsent (optimistic) bubble: text actions only', () => {
@@ -75,7 +83,7 @@ test('unsent (optimistic) bubble: text actions only', () => {
 });
 
 test('no other assistant or no tts: those items drop out', () => {
-  assert.deepEqual(menuActions(msg(), { touch: false, tts: false, others: 0 }), ['reply', 'copy', 'copy-id']);
+  assert.deepEqual(menuActions(msg(), { touch: false, tts: false, others: 0 }), ['reply', 'copy', 'move', 'copy-id']);
 });
 
 test('forward prefill quotes the source and keeps line breaks', () => {
@@ -113,7 +121,7 @@ test('prefs: saved order wins, unknown and duplicate entries drop, new actions a
   ];
   assert.deepEqual(
     normalizePrefs(saved).map((p) => `${p.action}:${p.on}`),
-    ['copy-id:true', 'reply:false', 'copy:true', 'speak:true', 'select:true', 'forward:true'],
+    ['copy-id:true', 'reply:false', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true'],
   );
   assert.deepEqual(applyPrefs(['reply', 'copy', 'forward', 'copy-id'], saved), ['copy-id', 'copy', 'forward']);
 });

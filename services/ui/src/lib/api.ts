@@ -2,7 +2,8 @@ import type { AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
 import type { SecretsStatus, TtsSettings } from './readaloud';
-import type { AppLink, Command, Host, Msg, PushSettings } from './types';
+import { viewQuery } from './threads';
+import type { AppLink, Command, Host, Msg, PushSettings, Thread, View } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData;
@@ -30,24 +31,34 @@ export const api = {
   revokeNode: (id: number) => req('DELETE', `/api/auth/nodes/${id}`),
   me: () => req<{ login: string | null; name: string | null }>('GET', '/api/me'),
   hosts: () => req<Host[]>('GET', '/api/hosts'),
-  messages: (host: string, before?: number) =>
-    req<Msg[]>('GET', `${h(host)}/messages?limit=150${before ? `&before=${before}` : ''}`),
-  send: (host: string, text: string, reply_to?: number | null) =>
-    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to }),
-  voice: (host: string, blob: Blob, reply_to?: number | null) => {
+  messages: (host: string, before?: number, view: View = 'all') =>
+    req<Msg[]>('GET', `${h(host)}/messages?limit=150${before ? `&before=${before}` : ''}${viewQuery(view)}`),
+  // thread_id: sent from a thread tab, the message lands in that thread
+  send: (host: string, text: string, reply_to?: number | null, thread_id?: number | null) =>
+    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to, thread_id }),
+  voice: (host: string, blob: Blob, reply_to?: number | null, thread_id?: number | null) => {
     const fd = new FormData();
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
     fd.append('file', blob, `voice.${ext}`);
     if (reply_to) fd.append('reply_to', String(reply_to));
+    if (thread_id) fd.append('thread_id', String(thread_id));
     return req<Msg>('POST', `${h(host)}/voice`, fd);
   },
-  photos: (host: string, files: File[], text: string, reply_to?: number | null) => {
+  photos: (host: string, files: File[], text: string, reply_to?: number | null, thread_id?: number | null) => {
     const fd = new FormData();
     files.forEach((f) => fd.append('files', f, f.name || 'photo'));
     fd.append('text', text);
     if (reply_to) fd.append('reply_to', String(reply_to));
+    if (thread_id) fd.append('thread_id', String(thread_id));
     return req<Msg>('POST', `${h(host)}/photos`, fd);
   },
+  threads: (host: string) => req<Thread[]>('GET', `${h(host)}/threads`),
+  createThread: (host: string, title: string) => req<Thread>('POST', `${h(host)}/threads`, { title }),
+  renameThread: (id: number, title: string) => req<Thread>('PUT', `/api/threads/${id}`, { title }),
+  deleteThread: (id: number) => req<{ ok: boolean; moved: number }>('DELETE', `/api/threads/${id}`),
+  // null = back to Unsorted; its replies in the same thread move along
+  moveMessage: (id: number, thread_id: number | null) =>
+    req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),
   effort: () => req<Effort>('GET', '/api/settings/effort'),
   putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents'>>) =>
     req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),

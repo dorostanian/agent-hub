@@ -52,6 +52,9 @@ class NotifyIn(BaseModel):
     # an action for the user (hub-notify --action), with an optional ISO deadline
     action: bool = False
     due: str | None = None
+    # hub-notify --thread: a thread id, or a title the hub finds or creates
+    thread: int | None = None
+    thread_title: str | None = None
 
 
 class ReactIn(BaseModel):
@@ -68,6 +71,15 @@ class PeerIn(BaseModel):
     to: str
     text: str
     reply_to: int | None = None
+
+
+class ThreadIn(BaseModel):
+    title: str
+    ids: list[int] = []
+
+
+class IdsIn(BaseModel):
+    ids: list[int]
 
 
 class FactIn(BaseModel):
@@ -707,6 +719,28 @@ class Node:
         @api.post("/peer")
         async def peer(body: PeerIn):
             return await forward("POST", "/peer", body)
+
+        async def fetch(path: str, **params):
+            r = await self.client.get(path, params=params)
+            if r.is_error:
+                raise HTTPException(r.status_code, r.text)
+            return r.json()
+
+        @api.get("/threads")
+        async def threads():
+            return await fetch("/threads")
+
+        @api.get("/threads/unsorted")
+        async def threads_unsorted(after: int = 0, limit: int = 200):
+            return await fetch("/threads/unsorted", after=after, limit=limit)
+
+        @api.post("/threads")
+        async def thread_new(body: ThreadIn):
+            return await forward("POST", "/threads", body)
+
+        @api.post("/threads/{tid}/messages")
+        async def thread_assign(tid: int, body: IdsIn):
+            return await forward("POST", f"/threads/{tid}/messages", body)
 
         k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
 

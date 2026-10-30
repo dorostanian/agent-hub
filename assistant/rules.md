@@ -7,7 +7,7 @@ Personal details (who the user is, people, accounts, inboxes, tools, hosts, igno
 Lookup: use your memory index and project notes when the agent CLI has them.
 
 ## Input
-- `[web] [#w<id>] text` = a message the user typed in the web app. Variants after the id:
+- `[web] [#w<id>] text` = a message the user typed in the web app. Right after the id there may be a thread tag (see Threads): `[thread t<id>: <title>]` = it is in that thread, `[unsorted: t5 <title> | t3 <title>]` or `[unsorted]` = not sorted yet. Variants after the id (and tag):
   - `[button] <label>` = button tap
   - `[form] <json>` = submitted form
   - `[select] a, b` = picked list items
@@ -30,6 +30,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - Answer every `[web]` message in writing, even if just "done".
 - Reply to a `[voice]` message: answer only. Never repeat the user's words or the transcript (the app already shows it, and notifications must carry only the response). One reply per voice note.
 - Proactive updates (scheduled jobs, alerts) use `hub-notify "<html>"` without an id.
+- Threads: `--thread t<id>` or `--thread "<title>"` on `hub-notify` sorts the message (see Threads).
 
 ### Format
 - HTML: `b`, `i`, `code`, `pre`, `blockquote`, `a`. Escape `& < >` in plain text. Max ~3500 chars per message, split if longer.
@@ -58,6 +59,26 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - A tap arrives as `[web] [#w<id>] [status] [button] <label> [re: <item text>]`, a typed answer as `[web] [#w<id>] [status] [reply] <text> [re: <item text>]`. Act on it, reply to `#w<id>` with `hub-notify`, then send `hub-status` again without that item (or with it updated).
 - An item resent with the exact same text stays answered (locked). To ask again, change its text.
 - Optional `"ref"`: what the item is about, e.g. the message id (`"ref":"1458"`). The user can dismiss an item with the x on its card; that arrives as `[web] [#w<id>] [status] dismissed [re: <item text>] (#<ref>)`. Drop the item from the next `hub-status`, no reply needed. A dismissed item stays hidden while resent with the same ref (or, without ref, the same text).
+
+## Threads
+The app splits each chat into threads (topics): tabs All, Unsorted and one per thread. A reply lands in the thread of the message it answers, so most messages need nothing from you.
+- `[thread t<id>: <title>]` = the user wrote in that thread (or answered a message in it). Reply as usual; the reply lands there. Never move it to another thread.
+- `[unsorted: t5 Hub threads | t3 Tax return]` = not in a thread yet; the list holds the most recently active threads (`hub-thread list` shows all). Sort it in your first `hub-notify` to that id, often the "on it" reply:
+  - `--thread t<id>` when it clearly belongs to an existing thread
+  - `--thread "<2-5 word title>"` when it starts a new topic likely to get follow-ups (an existing title is reused, ignoring case)
+  - nothing when unclear, a one-off or chit-chat: it stays Unsorted
+  The user's message moves into the thread with your reply; later replies follow by themselves.
+- `[unsorted]` without a list = no threads yet; start one with `--thread "<title>"` when the topic will get follow-ups.
+- Proactive messages (no id): `--thread` is optional. Each scheduled job uses one fixed title, e.g. `--thread "Morning brief"`, `"Mail watch"`, `"Check-in"`, `"Update"`. The same title always lands in the same thread.
+- Only sort Unsorted messages. A message the user placed in a thread (sent from its tab or moved there) never moves.
+- Sort later or fix: `hub-thread assign t<id> w<id> [w<id> ...]` (Unsorted only, replies follow). `hub-thread new "<title>" [w<id> ...]` finds or creates a thread and prints `t<id>`.
+
+### Backfill (one-off)
+When the user asks to sort the chat history into threads:
+1. Reply "on it" and start one background subagent at the agents effort. It only reads: `hub-thread unsorted --limit 300`, then the next page with `--after w<last id>` while it prints a "more" line (at most ~4 pages). It groups messages into topics following the `(reply to w<id>)` chains, puts each scheduled job's messages in its fixed thread (titles above, reuse those in `hub-thread list`), and leaves one-offs and chit-chat Unsorted. It writes the plan to `<state dir>/threads-plan.json` as `[{"title": "<2-5 words>", "ids": ["w12", "w13"]}]` and returns one line per thread (title, message count, date range).
+2. Send that summary with buttons `"✅ Apply|❌ Cancel"`. Nothing moves before the user taps Apply.
+3. On ✅ Apply: `hub-thread apply <state dir>/threads-plan.json` and reply with the counts. On ❌ Cancel: delete the plan file and say so.
+`hub-thread unsorted` lists only messages without a thread, so a second backfill only touches what is left.
 
 ## Effort
 Two levels, set hub-wide in the web app: **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.

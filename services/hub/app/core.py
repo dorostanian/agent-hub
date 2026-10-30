@@ -3,15 +3,21 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import Delivery, Host, Message, Setting
+from .models import Delivery, Host, Message, Setting, Thread
 from .render import plain, render
 
 ONLINE_WINDOW = timedelta(seconds=45)
 # hub-wide reasoning effort: the main session stays fast, subagents do the real work
 DEFAULT_EFFORT = {"main": "low", "agents": "xhigh"}
+TITLE_MAX = 60
+# threads listed to the assistant with an unsorted message, and their title length there
+SORT_THREADS = 10
+SORT_TITLE = 30
+# messages one move takes along (the message plus its reply chain)
+MOVE_MAX = 500
 
 
 def now() -> datetime:
@@ -162,6 +168,7 @@ def msg_json(m: Message, host_name: str) -> dict:
         "action": bool(m.action),
         "due": iso(m.due),
         "done_at": iso(m.done_at),
+        "thread_id": m.thread_id,
     }
 
 
@@ -180,6 +187,112 @@ def enqueue(request: Request, s: Session, h: Host, payload: dict) -> Delivery:
     s.commit()
     request.app.state.broker.wake(h.name)
     return d
+
+
+def clean_title(title: str) -> str:
+    """One line of at most 60 characters; [ ] become ( ) so the tags the assistant reads hold."""
+    return " ".join(title.split()).replace("[", "(").replace("]", ")")[:TITLE_MAX].strip()
+
+
+def own_thread(s: Session, h: Host, tid: int) -> Thread:
+    t = s.get(Thread, tid)
+    if not t or t.host_id != h.id:
+        raise HTTPException(404, "thread not found")
+    return t
+
+
+def title_taken(s: Session, h: Host, title: str) -> Thread | None:
+    """The host's thread with this title, ignoring case."""
+    key = title.casefold()
+    return next(
+        (
+            t
+            for t in s.scalars(select(Thread).where(Thread.host_id == h.id))
+            if t.title.casefold() == key
+        ),
+        None,
+    )
+
+
+def thread_by_title(s: Session, h: Host, title: str) -> tuple[Thread, bool]:
+    """Find the host's thread with this title or create it; True when it is new."""
+    title = clean_title(title)
+    if not title:
+        raise HTTPException(422, "empty title")
+    if t := title_taken(s, h, title):
+        return t, False
+    t = Thread(host_id=h.id, title=title, created_at=now())
+    s.add(t)
+    s.flush()
+    return t, True
+
+
+def threads_json(s: Session, h: Host) -> list[dict]:
+    """The host's threads, latest message first (an empty one counts from its creation)."""
+    q = (
+        select(
+            Thread,
+            func.max(Message.id),
+            func.max(case((Message.direction == "out", Message.id))),
+            func.count(Message.id),
+            func.max(Message.created_at),
+        )
+        .outerjoin(Message, Message.thread_id == Thread.id)
+        .where(Thread.host_id == h.id)
+        .group_by(Thread.id)
+    )
+    rows = sorted(s.execute(q), key=lambda r: (r[4] or r[0].created_at, r[0].id), reverse=True)
+    return [
+        {
+            "id": t.id,
+            "title": t.title,
+            "created_at": iso(t.created_at),
+            "last_at": iso(last_at or t.created_at),
+            "last_id": last_id,
+            "last_out_id": last_out_id,
+            "count": count,
+        }
+        for t, last_id, last_out_id, count, last_at in rows
+    ]
+
+
+def thread_json(s: Session, h: Host, t: Thread) -> dict:
+    return next(r for r in threads_json(s, h) if r["id"] == t.id)
+
+
+def publish_threads(request: Request, s: Session, h: Host) -> None:
+    request.app.state.broker.publish("threads", {"host": h.name, "threads": threads_json(s, h)})
+
+
+def move_message(s: Session, m: Message, thread_id: int | None) -> list[Message]:
+    """Move a message into a thread (None: Unsorted) with its reply chain: replies to it, replies
+    to those, and so on, as far as they were in the same thread as the message. A question
+    takes its answers and taps along. Returns the moved messages (none when already there)."""
+    old = m.thread_id
+    if old == thread_id:
+        return []
+    m.thread_id = thread_id
+    moved, ids = [m], [m.id]
+    same = Message.thread_id.is_(None) if old is None else Message.thread_id == old
+    while ids and len(moved) < MOVE_MAX:
+        q = select(Message).where(Message.host_id == m.host_id, Message.reply_to.in_(ids), same)
+        replies = list(s.scalars(q.order_by(Message.id).limit(MOVE_MAX - len(moved))))
+        for r in replies:
+            r.thread_id = thread_id
+        moved += replies
+        ids = [r.id for r in replies]
+    return moved
+
+
+def thread_context(s: Session, h: Host, thread: Thread | None, sort: bool) -> dict:
+    """Delivery fields: the thread the message is in, else (when asked to sort) the most
+    recently active threads to pick from."""
+    if thread:
+        return {"thread": {"id": thread.id, "title": thread.title}}
+    if sort:
+        recent = threads_json(s, h)[:SORT_THREADS]
+        return {"threads": [{"id": t["id"], "title": t["title"][:SORT_TITLE]} for t in recent]}
+    return {}
 
 
 def reply_context(s: Session, h: Host, reply_to: int | None) -> dict:
@@ -201,9 +314,20 @@ def user_message(
     reply_to: int | None = None,
     audio_url: str | None = None,
     images: list[str] | None = None,
+    thread_id: int | None = None,
+    sort: bool = False,
 ) -> Message:
-    """Store a user-to-agent message and queue it for the node."""
+    """Store a user-to-agent message and queue it for the node. Its thread: the one given,
+    else the one of the message it replies to, else none (Unsorted). `sort`: an unsorted
+    message asks the assistant to sort it (typed, voice and photo messages only)."""
     ctx = reply_context(s, h, reply_to)
+    target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
+    if thread_id is not None:
+        thread = own_thread(s, h, thread_id)
+    elif target and target.thread_id:
+        thread = s.get(Thread, target.thread_id)
+    else:
+        thread = None
     m = Message(
         host_id=h.id,
         direction="in",
@@ -216,11 +340,12 @@ def user_message(
         images=images,
         user=request.headers.get("tailscale-user-login"),
         created_at=now(),
+        thread_id=thread.id if thread else None,
     )
     s.add(m)
     s.commit()
     publish_msg(request, m, h)
-    target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
+    ctx |= thread_context(s, h, thread, sort)
     if target and target.direction == "out":
         close_action(request, s, target, h)
     if kind == "voice":

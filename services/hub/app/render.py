@@ -30,13 +30,19 @@ TAGS = {
     "td",
 }
 HTML_HINT = re.compile(
-    r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|tg-spoiler|table|tr|td|th)\b[^>]*>", re.I
+    r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|tg-spoiler|table|tr|td|th|ul|ol|li|p)\b[^>]*>",
+    re.I,
 )
 # whitespace between table tags would show as blank lines under `white-space: pre-wrap`
 TABLE_TAG = r"</?(?:table|thead|tbody|tr|th|td)\b"
 TABLE_GAP = re.compile(rf"({TABLE_TAG}[^>]*>)\s+(?={TABLE_TAG})", re.I)
 # a table is a block, so one newline on each side already breaks the line
 TABLE_EDGE = re.compile(r"\n(?=<table\b)|(?<=</table>)\n", re.I)
+# lists and paragraphs are not in TAGS: the sanitizer would drop them and run the text together
+BLOCK_TAG = re.compile(r"\s*<(/?)(ul|ol|li|p)\b[^>]*>\s*", re.I)
+# plain-text views: a block end is a line break and a cell end a space, so words stay apart
+BREAK = re.compile(r"<br\s*/?>|</?(?:p|li|tr|table|blockquote|pre|div)\b[^>]*>", re.I)
+CELL = re.compile(r"</t[dh]>", re.I)
 
 
 def markdownish(text: str) -> str:
@@ -53,9 +59,38 @@ def markdownish(text: str) -> str:
     return out
 
 
+def blocks_to_lines(text: str) -> str:
+    """<ul>/<ol>/<p> as Telegram-style lines ("• a", "1. b", nested ones indented)."""
+    if not BLOCK_TAG.search(text):
+        return text
+    lists: list[int] = []  # per open list: 0 for <ul>, else the next <ol> number
+
+    def tag(m: re.Match) -> str:
+        close, name = m.group(1), m.group(2).lower()
+        if name == "p":
+            return "\n" if close else ""
+        if name == "li":
+            if close:
+                return ""
+            indent = "  " * max(len(lists) - 1, 0)
+            if lists and lists[-1]:
+                n = lists[-1]
+                lists[-1] += 1
+                return f"\n{indent}{n}. "
+            return f"\n{indent}• "
+        if close:
+            if lists:
+                lists.pop()
+            return "" if lists else "\n"
+        lists.append(1 if name == "ol" else 0)
+        return ""
+
+    return BLOCK_TAG.sub(tag, text).strip()
+
+
 def render(text: str) -> str:
     raw = (
-        TABLE_EDGE.sub("", TABLE_GAP.sub(r"\1", text))
+        TABLE_EDGE.sub("", TABLE_GAP.sub(r"\1", blocks_to_lines(text)))
         if HTML_HINT.search(text)
         else markdownish(text)
     )
@@ -76,7 +111,8 @@ def render(text: str) -> str:
 
 
 def plain(html_text: str) -> str:
-    return html.unescape(re.sub(r"<[^>]+>", "", html_text))
+    text = CELL.sub(" ", BREAK.sub("\n", html_text))
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
 def push_text(html_text: str) -> str:

@@ -33,6 +33,7 @@ def test_post_message_and_sse_fanout(client, app):
     )
     m = r.json()
     assert m["html"] == "<b>hi</b>" and m["direction"] == "out"
+    assert m["thread_id"] is None
     events = drain(q)
     assert ("message", m) in events
     host_ev = [d for e, d in events if e == "host"][-1]
@@ -272,6 +273,28 @@ def test_render_keeps_tables_without_gaps():
     assert out == '<table><tbody><tr><th>a</th><td class="best">1</td></tr></tbody></table>'
     out = render("<b>t</b>\n<table><tr><td>1</td></tr></table>\nnext")
     assert out == "<b>t</b><table><tbody><tr><td>1</td></tr></tbody></table>next"
+
+
+def test_render_turns_lists_into_bullet_lines():
+    from app.render import plain, push_text, render
+
+    # check-in w1774: <ul>/<li> were dropped, so title and bullets ran together on one line
+    out = render(
+        "🔎 <b>Check-in: 2 new</b><ul><li><b>bunq:</b> <b>€70</b> debit</li>"
+        '<li>Meet <a href="https://x.test/m">link</a></li>\n<li>No change</li></ul>'
+    )
+    link = '<a href="https://x.test/m" target="_blank" rel="noopener noreferrer nofollow">link</a>'
+    assert (
+        out
+        == f"🔎 <b>Check-in: 2 new</b>\n• <b>bunq:</b> <b>€70</b> debit\n• Meet {link}\n• No change"
+    )
+    assert push_text(out) == "🔎 Check-in: 2 new • bunq: €70 debit • Meet link • No change"
+    nested = render("<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>\nnext")
+    assert nested == "1. a\n  • b\n2. c\nnext"
+    assert render("<p>one</p><p>two</p>") == "one\ntwo"
+    # plain-text views keep words of separate blocks and cells apart
+    blocks = "<b>t</b><br>b<blockquote>q</blockquote><table><tr><td>x</td><td>1</td></tr></table>"
+    assert " ".join(plain(blocks).split()) == "t b q x 1"
 
 
 def test_read_receipts_delivered_on_ack_then_seen(client, app):

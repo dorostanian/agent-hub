@@ -32,6 +32,29 @@ class Links(BaseModel):
 class SendIn(BaseModel):
     text: str = Field(min_length=1)
     reply_to: int | None = None
+    # sent from a thread tab: the message lands in that thread
+    thread_id: int | None = None
+
+
+class ThreadIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class MoveIn(BaseModel):
+    """The user moves a message (and its replies) to a thread; null = Unsorted."""
+
+    thread_id: int | None
+
+
+class NodeThreadIn(BaseModel):
+    """hub-thread new/apply: find or create the thread by title, then sort `ids` into it."""
+
+    title: str = Field(min_length=1, max_length=200)
+    ids: list[int] = Field(default_factory=list, max_length=2000)
+
+
+class AssignIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=2000)
 
 
 class ReadIn(BaseModel):
@@ -199,6 +222,10 @@ class NotifyIn(BaseModel):
     # something the user must do: shows in the "Needs you" bell, optionally until a deadline
     action: bool = False
     due: datetime | None = None
+    # hub-notify --thread: a thread id, or a title (found or created); without either the
+    # message follows the thread of the one it replies to
+    thread: int | None = None
+    thread_title: str | None = Field(None, max_length=200)
 
 
 class TranscriptIn(BaseModel):

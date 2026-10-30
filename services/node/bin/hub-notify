@@ -3,6 +3,7 @@
 
   hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]]
              [--items '<json>'] [--voice] [--action [--due "<ISO datetime>"]]
+             [--thread t<id>|"<title>"]
 
 html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
 Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label": "Qty",
@@ -14,6 +15,9 @@ shows one row per item in the message, with its own buttons and, with "input", a
 until answered, replied to or opened there. --due sets its deadline (no offset = this machine's
 local time); it leaves the bell once the deadline has passed. Without --action, buttons are an
 inline question that never shows in the bell.
+--thread: the thread for this message: t5 (also #t5 or 5) or a title (found or created, ignoring
+case). Naming a thread also sorts the message it replies to when that one is still Unsorted.
+Without it the message lands in the thread of the message it replies to.
 """
 
 import argparse
@@ -23,7 +27,7 @@ import sys
 from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from _hub import msg_id, post, text_arg  # noqa: E402
+from _hub import msg_id, post, text_arg, thread_id  # noqa: E402
 
 
 def items_arg(value: str) -> list[dict]:
@@ -74,6 +78,7 @@ def parse(argv: list[str]) -> dict:
     )
     p.add_argument("--action", action="store_true", help="the user must act: show in the bell")
     p.add_argument("--due", type=due_arg, help="deadline of the --action, ISO datetime")
+    p.add_argument("--thread", help="thread id (t5) or title (found or created)")
     a = p.parse_args(argv)
     if a.due and not a.action:
         p.error("--due needs --action")
@@ -99,6 +104,12 @@ def parse(argv: list[str]) -> dict:
         body["action"] = True
     if a.due:
         body["due"] = a.due
+    if a.thread and a.thread.strip():
+        tid = thread_id(a.thread)
+        if tid is not None:
+            body["thread"] = tid
+        else:
+            body["thread_title"] = a.thread.strip()
     return body
 
 

@@ -29,9 +29,25 @@ def one_line(text: str) -> str:
     return " ↵ ".join(line for line in lines if line)
 
 
+def thread_tag(p: dict) -> str:
+    """`[thread t3: Tax return] ` for a message in a thread; for an unsorted one the assistant
+    should sort, the threads to pick from: `[unsorted: t5 Hub threads | t3 Tax return] `
+    (`[unsorted] ` while there are none). Nothing for taps, commands and older hubs."""
+    if t := p.get("thread"):
+        return f"[thread t{t['id']}: {one_line(t['title'])}] "
+    threads = p.get("threads")
+    if threads is None:
+        return ""
+    if not threads:
+        return "[unsorted] "
+    picks = " | ".join(f"t{t['id']} {one_line(t['title'])}" for t in threads)
+    return f"[unsorted: {picks}] "
+
+
 def format_inbound(p: dict) -> str:
-    """`[#w<id>] [kind] text [reply to #w<N>: ...]` (without the `[web] ` prefix)."""
-    line = f"[#w{p['id']}] {TAGS.get(p.get('kind', 'text'), '')}{one_line(p.get('text') or '')}"
+    """`[#w<id>] [thread ...] [kind] text [reply to #w<N>: ...]` (without the `[web] ` prefix)."""
+    kind = TAGS.get(p.get("kind", "text"), "")
+    line = f"[#w{p['id']}] {thread_tag(p)}{kind}{one_line(p.get('text') or '')}"
     if p.get("reply_to"):
         line += f" [reply to #w{p['reply_to']}: {one_line(p.get('reply_text') or '')[:300]}]"
     return line

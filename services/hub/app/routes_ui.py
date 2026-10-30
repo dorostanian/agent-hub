@@ -6,13 +6,14 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .auth import check_session
 from .core import (
+    clean_title,
     close_action,
     enqueue,
     get_db,
@@ -20,15 +21,22 @@ from .core import (
     get_host,
     host_json,
     iso,
+    move_message,
     msg_json,
     now,
+    own_thread,
     publish_host,
     publish_msg,
+    publish_threads,
     queue_effort,
     sse,
+    thread_by_title,
+    thread_json,
+    threads_json,
+    title_taken,
     user_message,
 )
-from .models import Host, Link, Message, Setting
+from .models import Host, Link, Message, Setting, Thread
 from .schemas import (
     AnswerIn,
     Commands,
@@ -36,6 +44,7 @@ from .schemas import (
     EffortIn,
     Links,
     MessageMenuIn,
+    MoveIn,
     PrefsIn,
     ReadIn,
     RunIn,
@@ -43,6 +52,7 @@ from .schemas import (
     StatusDismissIn,
     StatusReplyIn,
     StatusTapIn,
+    ThreadIn,
 )
 from .tts import TTSError, get_voice
 
@@ -95,20 +105,34 @@ async def hosts(request: Request, s: Session = Depends(get_db)):
 
 @router.get("/hosts/{name}/messages")
 async def messages(
-    name: str, before: int | None = None, limit: int = 100, s: Session = Depends(get_db)
+    name: str,
+    before: int | None = None,
+    limit: int = 100,
+    thread: str | None = Query(None, pattern=r"^(none|\d+)$"),
+    s: Session = Depends(get_db),
 ):
+    """`thread`: one thread's messages, or "none" for the Unsorted ones (left out: all)."""
     h = get_host(s, name)
     q = select(Message).where(Message.host_id == h.id)
     if before:
         q = q.where(Message.id < before)
+    if thread == "none":
+        q = q.where(Message.thread_id.is_(None))
+    elif thread:
+        q = q.where(Message.thread_id == int(thread))
     rows = list(s.scalars(q.order_by(Message.id.desc()).limit(min(limit, 500))))
     return [msg_json(m, h.name) for m in reversed(rows)]
 
 
 @router.post("/hosts/{name}/messages")
 async def send(name: str, body: SendIn, request: Request, s: Session = Depends(get_db)):
+    """A typed message; unsorted, it asks the assistant to sort it (slash commands never)."""
     h = get_host(s, name)
-    return msg_json(user_message(request, s, h, "text", body.text, body.reply_to), h.name)
+    sort = not body.text.startswith("/")
+    m = user_message(
+        request, s, h, "text", body.text, body.reply_to, thread_id=body.thread_id, sort=sort
+    )
+    return msg_json(m, h.name)
 
 
 @router.post("/hosts/{name}/voice")
@@ -117,11 +141,17 @@ async def voice(
     request: Request,
     file: UploadFile = File(...),
     reply_to: int | None = Form(None),
+    thread_id: int | None = Form(None),
     s: Session = Depends(get_db),
 ):
     h = get_host(s, name)
+    if thread_id is not None:
+        own_thread(s, h, thread_id)
     url = save_media(request, file)
-    return msg_json(user_message(request, s, h, "voice", "", reply_to, audio_url=url), h.name)
+    m = user_message(
+        request, s, h, "voice", "", reply_to, audio_url=url, thread_id=thread_id, sort=True
+    )
+    return msg_json(m, h.name)
 
 
 @router.post("/hosts/{name}/photos")
@@ -131,9 +161,12 @@ async def photos(
     files: list[UploadFile] = File(...),
     text: str = Form(""),
     reply_to: int | None = Form(None),
+    thread_id: int | None = Form(None),
     s: Session = Depends(get_db),
 ):
     h = get_host(s, name)
+    if thread_id is not None:
+        own_thread(s, h, thread_id)
     if len(files) > MAX_PHOTOS:
         raise HTTPException(400, f"at most {MAX_PHOTOS} photos per message")
     blobs = []
@@ -151,8 +184,79 @@ async def photos(
         fname = f"{uuid.uuid4().hex}.{ext}"
         (media / fname).write_bytes(data)
         urls.append(f"/media/{fname}")
-    m = user_message(request, s, h, "photo", text.strip(), reply_to, images=urls)
+    m = user_message(
+        request, s, h, "photo", text.strip(), reply_to, images=urls, thread_id=thread_id, sort=True
+    )
     return msg_json(m, h.name)
+
+
+@router.get("/hosts/{name}/threads")
+async def threads(name: str, s: Session = Depends(get_db)):
+    return threads_json(s, get_host(s, name))
+
+
+@router.post("/hosts/{name}/threads")
+async def create_thread(name: str, body: ThreadIn, request: Request, s: Session = Depends(get_db)):
+    """A new thread, or the existing one with this title (ignoring case)."""
+    h = get_host(s, name)
+    t, new = thread_by_title(s, h, body.title)
+    s.commit()
+    if new:
+        publish_threads(request, s, h)
+    return thread_json(s, h, t)
+
+
+@router.put("/threads/{tid}")
+async def rename_thread(tid: int, body: ThreadIn, request: Request, s: Session = Depends(get_db)):
+    t = s.get(Thread, tid)
+    if not t:
+        raise HTTPException(404, "thread not found")
+    h = s.get(Host, t.host_id)
+    title = clean_title(body.title)
+    if not title:
+        raise HTTPException(422, "empty title")
+    other = title_taken(s, h, title)
+    if other and other.id != t.id:
+        raise HTTPException(409, f"a thread named {other.title} already exists")
+    t.title = title
+    s.commit()
+    publish_threads(request, s, h)
+    return thread_json(s, h, t)
+
+
+@router.delete("/threads/{tid}")
+async def delete_thread(tid: int, request: Request, s: Session = Depends(get_db)):
+    """The thread goes; its messages go back to Unsorted."""
+    t = s.get(Thread, tid)
+    if not t:
+        raise HTTPException(404, "thread not found")
+    h = s.get(Host, t.host_id)
+    moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
+    for m in moved:
+        m.thread_id = None
+    s.delete(t)
+    s.commit()
+    for m in moved:
+        publish_msg(request, m, h)
+    publish_threads(request, s, h)
+    return {"ok": True, "moved": len(moved)}
+
+
+@router.put("/messages/{mid}/thread")
+async def move(mid: int, body: MoveIn, request: Request, s: Session = Depends(get_db)):
+    """The user moves a message, sorted or not, with the replies in its thread."""
+    m = s.get(Message, mid)
+    if not m:
+        raise HTTPException(404, "message not found")
+    h = s.get(Host, m.host_id)
+    if body.thread_id is not None:
+        own_thread(s, h, body.thread_id)
+    moved = move_message(s, m, body.thread_id)
+    s.commit()
+    for x in moved:
+        publish_msg(request, x, h)
+    publish_threads(request, s, h)
+    return {"moved": [x.id for x in moved]}
 
 
 @router.post("/hosts/{name}/read")
@@ -322,7 +426,8 @@ async def item_tap(mid: int, body: StatusTapIn, request: Request, s: Session = D
     h = s.get(Host, m.host_id)
     s.commit()
     publish_msg(request, m, h)
-    sent = user_message(request, s, h, "item", f"{body.label} [re: {item['text']}]")
+    text = f"{body.label} [re: {item['text']}]"
+    sent = user_message(request, s, h, "item", text, thread_id=m.thread_id)
     close_when_all_answered(request, s, m, h)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
@@ -341,7 +446,8 @@ async def item_reply(mid: int, body: StatusReplyIn, request: Request, s: Session
     h = s.get(Host, m.host_id)
     s.commit()
     publish_msg(request, m, h)
-    sent = user_message(request, s, h, "item_reply", f"{reply} [re: {item['text']}]")
+    text = f"{reply} [re: {item['text']}]"
+    sent = user_message(request, s, h, "item_reply", text, thread_id=m.thread_id)
     close_when_all_answered(request, s, m, h)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
@@ -380,7 +486,7 @@ async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depend
     m.answer = {"type": body.type, "value": body.value}
     s.commit()
     publish_msg(request, m, h)
-    sent = user_message(request, s, h, body.type, text, reply_to=m.id)
+    sent = user_message(request, s, h, body.type, text, reply_to=m.id, thread_id=m.thread_id)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
 

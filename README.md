@@ -12,6 +12,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Per-item actions inside a message (`hub-notify --items`): one compact row per item with its own buttons and an optional reply box; each item is answered on its own and stays answered after a reload
 - Message menu: right-click (desktop), long-press (touch) or the ⋯ button on a message for reply, copy text, read aloud, select text (touch), forward to another assistant (prefills that chat, never sends) and copy message id; actions and their order are set hub-wide in settings (`GET/PUT /api/settings/msgmenu`)
 - Settings in two scopes: **Agent-hub** (one value for the whole app: reasoning effort, assistant-to-assistant policy, message menu, apps; `/api/settings/...`) and **Assistants** (per host, picked in the panel: chat options and commands, plus read-only Host, Account with usage, Connectors with live MCP status, Jobs with "Run now" for brief, check-in and mail-watch, Rules with "Reload rules", and Knowledge: the assistant's memory facts to search, open, add, edit or delete, applied only after you confirm in chat; `/api/hosts/{name}/settings/...`)
+- Threads: each chat splits into tabs (All, Unsorted, one per topic, newest first, and + for a new one). The assistant sorts new messages into a thread with its reply (`hub-notify --thread`), replies and button taps follow the thread of the message they answer, "Move to thread" in the message menu moves a message with its replies, and a one-off backfill sorts the history after you tap Apply (`hub-thread`). A dot marks tabs with new messages; double-click (desktop) or long-press (touch) a thread tab to rename or delete it. API: `GET/POST /api/hosts/{name}/threads`, `PUT/DELETE /api/threads/{id}`, `PUT /api/messages/{id}/thread`, `GET /api/hosts/{name}/messages?thread=<id>|none`
 - Pinned status card per assistant (Working on / Done today)
 - Needs you: hand icon in the top bar, soft red with a count of open "Waiting on you" items across all assistants (muted at 0, pulses when an item arrives); its popup has a card per item with host, text, deadline, context, tap buttons and a reply box
 - Master state (idle, busy, compacting); Interrupt and Restart session per assistant in Settings, Assistants, Chat (both ask first). Restart relaunches the agent CLI in its tmux pane on the same chat (see Message flow); an idle master with subagents still running shows as working, and one with nothing running but items under "Working on" in its pinned status shows as waiting (muted, hourglass); the sidebar count is real work only (busy master, work subagents)
@@ -55,7 +56,7 @@ flowchart LR
 ```
 services/
   hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
-  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-knowledge, stt-default, tts-default)
+  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-knowledge, stt-default, tts-default)
   ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
 deploy/  launchd template for the node
 ```
@@ -73,13 +74,18 @@ deploy/  launchd template for the node
   [web] [#w19] [item] [reply] paid via bunq [re: Dentist invoice]
   [web] [#w16] [voice] transcript of the voice note
   [web] [#w17] [photo] /abs/path/w17-1.jpg /abs/path/w17-2.png optional caption
+  [web] [#w20] [thread t3: Tax return] [voice] transcript [reply to #w9: ...]
+  [web] [#w21] [unsorted: t5 Hub threads | t3 Tax return] text
+  [web] [#w22] [unsorted] text
   ```
+
+  Threads: a message in a thread carries `[thread t<id>: <title>]` right after its id. A typed, voice or photo message without one carries `[unsorted: ...]` with the 10 most recently active threads (`[unsorted]` while there are none), so the assistant can sort it with `--thread` on its reply. Taps, commands, scheduled jobs and peer messages get no sort tag.
 
   With `INBOX_LOG` set, the node appends `<ISO time>\t[#w12] text` to that file instead, for an existing bridge to pick up.
   Controls: Interrupt sends Escape; Restart session (`restart` command, ignored after 2 min) runs `tmux respawn-pane -k` with the pane's own start command (flags, env prefix and directory kept, the boot prompt and any old `--resume`/`--continue` dropped) plus `--resume <session id>` and a `[web] [restart]` prompt, so the agent comes back on the same chat and says so. The session id is the one the running agent CLI writes in `~/.claude/sessions/<pid>.json`, else the newest transcript; a pane started from a shell uses the process's `ps` arguments; opencode gets `--continue`. A failed restart posts a ⚠️ message; `/compact` is typed as is; subagent actions arrive as `[web] stop agent <id>` and `[web] tell agent <id>: <text>`, a process Stop as `[web] stop process <id>` (the assistant runs TaskStop; the node never kills anything itself).
   Effort: the node types `/effort <main level>` (the agent CLI's in-session command), then sends `[web] [effort] main <level>` and `[web] [effort] agents <level>`.
 - <a id="delivery-confirmation"></a>**Delivery confirmation**: the agent TUI sometimes drops a typed line. After typing a message (`deliver`, `voice`, `photo`, peer) the node waits up to 4 s for its tag (`[web] [#w12]`) in new lines of the session transcript: a user prompt, or a message the CLI queued while busy (`queue-operation` enqueue or `queued_command` attachment; tool results that only mention it do not count). While compacting, the queued line visible above the prompt box counts. Not there: Enter again if the text still sits in the input box, else type it again, at most 2 more times. Then the node reports `POST /api/nodes/<name>/messages/<id>/seen` (👀), or logs a warning and posts "⚠️ #w12 may not have reached the assistant" as a reply to it; either way it acks, so the queue moves on. The hub marks a message delivered (✓) when the node acks it. With `INBOX_LOG`, opencode or no transcript the node types once, as before.
-- **Assistant to user**: `hub-notify`, `hub-react` and `hub-status` call the node's localhost API (127.0.0.1:8791), which forwards to the hub.
+- **Assistant to user**: `hub-notify`, `hub-react`, `hub-status` and `hub-thread` call the node's localhost API (127.0.0.1:8791), which forwards to the hub. `hub-notify --thread t<id>` (or a title, found or created ignoring case) puts the message in that thread and, when the message it replies to is still Unsorted, moves that one (and its replies) along. `hub-thread list|new|assign|unsorted|apply` lists threads, sorts Unsorted messages into one and drives the history backfill; messages the user placed in a thread are never moved by the assistant.
 - **Assistant to assistant**: `hub-send <host> "<text>" [--reply-to p<id>]` messages another host as this node (prints `p<id>`); `hub-hosts` lists the hosts it can reach with online status and `NODE_DESCRIPTION`, marking one-way pairs `[send-only]` or `[receive-only]`. The target gets `[peer <from>] [#p<id>] [reply to #p<orig>] text` (no `[web]`), both chats show the exchange as peer bubbles, and peer messages never push, toast or count as unread.
 - **State**: every 2 s the node reads the tmux pane (busy if a spinner or "esc to interrupt" is visible, compacting if "Compacting"; the spinner text plus the latest tool call become the current activity; background shells from the footer, e.g. `· 1 shell`) and the newest session's transcript (background shells: Bash calls with `run_in_background` or moved there, ended by a `<task-notification>` status, a TaskStop, or missing from the still-running list written after a compaction; footer shells it cannot name show as "other shells") and `subagents/agent-*.meta.json` files (active when `finished` is missing or false), and pushes changes. Every 30 s it also sends CPU %, memory %, load average, memory in GB and, on a laptop, battery % with plugged in and time left (`PUT /api/nodes/<name>/system`, kept in hub memory only). It also reads the effort each session and subagent actually used from the transcripts (`"output_config":{"effort":...}` on every API request), shown on the agent chips and in the effort chip tooltip.
 
@@ -248,6 +254,9 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - Variants: `[button] <label>`, `[form] <json>`, `[select] a, b`, `[voice] <transcript>`,
   `[photo] <abs path> [<abs path> ...] <caption>` (read the image files with the Read tool), and
   `[reply to #w<N>: ...]` for replies.
+- Threads: `[thread t<id>: <title>]` after the id = the message is in that thread; reply as usual.
+  `[unsorted: t5 <title> | ...]` = sort it with `--thread t<id>` (or `--thread "<new title>"`) on
+  your first reply, or leave it when unclear. Never move a message that is already in a thread.
 - Acknowledge with `hub-react <id> 👀`, and `hub-react <id> ✅` when done.
 - Ask with buttons: `hub-notify "Deploy?" <id> "Yes|No;Later"`. Forms:
   `hub-notify "Details" <id> --form '{"fields":[{"name":"qty","type":"number"}]}'`

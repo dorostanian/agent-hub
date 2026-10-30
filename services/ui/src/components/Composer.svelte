@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { ArrowUp, ImagePlus, Mic, Square, X, Zap } from '@lucide/svelte';
-  import { currentHost, isTouch, runCommand, send, sendPhotos, sendVoice, store, toast } from '../lib/store.svelte';
+  import { currentHost, isTouch, runCommand, send, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
   import { cancel, initial, key, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
   import { resumeAudio, suspendAudio } from '../lib/sound';
@@ -10,6 +10,11 @@
   import Icon from './Icon.svelte';
 
   const host = $derived(currentHost());
+  // a thread tab: the placeholder names the thread the message goes to
+  const thread = $derived.by(() => {
+    const v = host ? viewOf(host.name) : 'all';
+    return host && typeof v === 'number' ? threadTitle(host.name, v) : undefined;
+  });
   const cmds = $derived(host?.commands ?? []);
   const pinned = $derived(cmds.filter((c) => c.pinned));
   let text = $state('');
@@ -375,7 +380,7 @@
             bind:value={text}
             onkeydown={onKey}
             rows="1"
-            placeholder={!host ? 'Pick an assistant' : photos.length ? 'Add a caption…' : `Message ${host.name}…`}
+            placeholder={!host ? 'Pick an assistant' : photos.length ? 'Add a caption…' : `Message ${thread ?? host.name}…`}
             disabled={!host}
             class="max-h-[200px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-snug outline-none placeholder:text-mute/70 md:text-[13px]"
           ></textarea>
