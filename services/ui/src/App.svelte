@@ -17,7 +17,8 @@
   import StatusLine from './components/StatusLine.svelte';
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
-  import { init, interrupt, select, setView, start, stop, store } from './lib/store.svelte';
+  import { goHistory, init, interrupt, select, setView, start, stop, store } from './lib/store.svelte';
+  import { historyKey } from './lib/history';
   import { isAllShortcut } from './lib/threads';
 
   onMount(() => {
@@ -44,7 +45,12 @@
     if (auth.state !== 'open') return;
     const mod = e.metaKey || e.ctrlKey;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName);
-    if (mod && e.key.toLowerCase() === 'k') {
+    const dir = historyKey(e);
+    if (dir) {
+      // never a text editing key, so also while typing
+      e.preventDefault();
+      goHistory(dir);
+    } else if (mod && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       store.palette = store.palette ? null : 'all';
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'i') {

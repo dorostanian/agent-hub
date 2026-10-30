@@ -7,6 +7,7 @@ import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, inView, mergeQuestion, parseView, sortThreads } from './threads';
+import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import type { AppLink, Command, Host, Msg, Thread, View } from './types';
 
@@ -213,9 +214,40 @@ function setThreads(host: string, threads: Thread[]) {
   if (movedAway?.host === host) movedToast(host, movedAway.thread);
 }
 
+// back/forward (⌘/Ctrl + [ and ]): every assistant or tab the user opens is a stop
+let nav: Nav = emptyNav();
+let stepping = false;
+function track(to: Place) {
+  if (stepping) return;
+  // where we are first, so the very first switch can be undone too
+  if (store.current) nav = visit(nav, { host: store.current, view: viewOf(store.current) });
+  nav = visit(nav, to);
+}
+
+/** Back (-1) or forward (1) through the assistants and tabs opened, over ones that are gone. */
+export function goHistory(dir: -1 | 1) {
+  const exists = (p: Place) => {
+    if (!store.hosts.some((h) => h.name === p.host)) return false;
+    const threads = store.threads[p.host];
+    return typeof p.view !== 'number' || !threads || threads.some((t) => t.id === p.view);
+  };
+  const next = step(nav, dir, exists);
+  if (!next) return;
+  nav = next;
+  const p = nav.stack[nav.at];
+  stepping = true;
+  try {
+    if (store.current !== p.host) select(p.host);
+    setView(p.host, p.view);
+  } finally {
+    stepping = false;
+  }
+}
+
 /** Open a tab: what is loaded and belongs there shows at once, then its own page loads. */
 export function setView(host: string, view: View) {
   if (viewOf(host) === view) return;
+  if (host === store.current) track({ host, view });
   store.view[host] = view;
   ls.set(`view:${host}`, String(view));
   store.messages[host] = (store.messages[host] ?? []).filter((m) => inView(m, view));
@@ -298,6 +330,7 @@ export async function moveMessage(m: Msg, thread: number | null) {
 }
 
 export function select(name: string) {
+  if (name !== store.current) track({ host: name, view: viewOf(name) });
   store.current = name;
   store.replyTo = null;
   store.agent = null;
