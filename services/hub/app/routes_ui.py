@@ -360,8 +360,8 @@ async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depend
 
 @router.post("/messages/{mid}/done")
 async def action_done(mid: int, request: Request, s: Session = Depends(get_db)):
-    """An action message opened in the "Needs you" bell (alerts without buttons): it leaves
-    the bell on every device."""
+    """An action message opened (alerts without buttons) or dismissed in the "Needs you" bell:
+    it leaves the bell on every device. Its buttons stay answerable in the chat."""
     m = s.get(Message, mid)
     if not m or m.direction != "out" or not m.action:
         raise HTTPException(404, "action not found")

@@ -1,16 +1,21 @@
 <script lang="ts">
-  import { ArrowUp, Bell, CalendarClock, ChevronRight, CircleCheck, Hand, X } from '@lucide/svelte';
+  import { ArrowUp, Bell, CalendarClock, CheckCheck, ChevronRight, CircleCheck, Hand, X } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { bell, bellOpen, buttonState, canReply, dueOf, isOpen, type NeedsEntry } from '../lib/status';
   import { openLink, store, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { plain } from '../lib/util';
 
+  // dismiss: the action leaves the bell on every device (still answerable in the chat)
+  let dismissing = $state<Record<number, boolean>>({});
+
   // "Waiting on you" items and action messages (hub-notify --action) from every host, one card
   // each, soonest deadline first; answered waiting items dimmed until the assistant drops them
   // from its status, actions leave once done or past their deadline
-  const entries = $derived(bell(store.hosts, store.now));
+  // dismissed actions hide at once, before the hub's update arrives
+  const entries = $derived(bell(store.hosts, store.now).filter((e) => e.kind !== 'action' || !dismissing[e.msg.id]));
   const open = $derived(entries.filter(bellOpen).length);
+  const actionIds = $derived(entries.flatMap((e) => (e.kind === 'action' ? [e.msg.id] : [])));
   const close = () => (store.needs = null);
 
   const flat = (m: Msg) => (m.buttons ?? []).flat();
@@ -21,6 +26,18 @@
     close();
     openLink(`/?host=${encodeURIComponent(m.host)}#m${m.id}`);
     if (alertOnly(m)) api.actionDone(m.id).catch((err) => toast(String(err)));
+  }
+
+  async function dismiss(ids: number[]) {
+    ids = ids.filter((id) => !dismissing[id]);
+    ids.forEach((id) => (dismissing[id] = true));
+    const res = await Promise.allSettled(ids.map((id) => api.actionDone(id)));
+    res.forEach((r, i) => {
+      if (r.status === 'rejected') {
+        delete dismissing[ids[i]];
+        toast(String(r.reason));
+      }
+    });
   }
 
   async function choose(key: string, m: Msg, label: string) {
@@ -75,7 +92,14 @@
       <Hand size={13} strokeWidth={1.75} class="text-danger" />
       <span class="text-[11px] font-medium tracking-wide text-mute uppercase">Needs you</span>
       <span class="text-[10.5px] text-mute/70">{open ? `${open} open` : 'all clear'}</span>
-      <button class="-mr-1 ml-auto rounded-md p-1 text-mute hover:bg-line/50" onclick={close} aria-label="Close"><X size={14} /></button>
+      {#if actionIds.length > 1}
+        <button
+          class="ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-mute hover:bg-line/50 hover:text-ink"
+          title="Dismiss every action message"
+          onclick={() => dismiss(actionIds)}
+        ><CheckCheck size={12} /> Dismiss all</button>
+      {/if}
+      <button class="-mr-1 {actionIds.length > 1 ? '' : 'ml-auto'} rounded-md p-1 text-mute hover:bg-line/50" onclick={close} aria-label="Close"><X size={14} /></button>
     </div>
 
     <div class="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2.5">
@@ -96,6 +120,12 @@
                 <CalendarClock size={10} class="shrink-0" /><span class="truncate">{d.due}</span>
               </span>
             {/if}
+            <button
+              class="-my-0.5 -mr-1 shrink-0 rounded p-0.5 text-mute/70 hover:bg-line/50 hover:text-ink {d.due ? '' : 'ml-auto'}"
+              title="Dismiss"
+              aria-label="Dismiss"
+              onclick={() => dismiss([m.id])}
+            ><X size={12} /></button>
           </div>
           <button
             class="flex w-full items-start gap-1 text-left text-[12.5px] leading-snug break-words hover:text-accent"

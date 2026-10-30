@@ -122,7 +122,7 @@ def open_actions(s: Session, h: Host) -> list[Message]:
 
 
 def close_action(request: Request, s: Session, m: Message, h: Host) -> None:
-    """An action message leaves the bell: answered, replied to, or opened there."""
+    """An action message leaves the bell: answered, replied to, opened or dismissed there."""
     if not m.action or m.done_at:
         return
     m.done_at = now()

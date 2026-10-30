@@ -72,3 +72,16 @@ def test_done_marks_alert_seen(client):
     assert client.post(f"/api/messages/{m['id']}/done").status_code == 200
     plain = notify(client)
     assert client.post(f"/api/messages/{plain['id']}/done").status_code == 404
+
+
+def test_dismiss_action_with_buttons(client, app):
+    m = notify(client, action=True, buttons=[["Restart", "Ignore"]])
+    other = notify(client, action=True)
+    q = app.state.broker.subscribe()
+    assert client.post(f"/api/messages/{m['id']}/done").status_code == 200
+    assert bell(client) == [other["id"]]
+    hosts = [d for e, d in drain(q) if e == "host"]
+    assert hosts and [a["id"] for a in hosts[-1]["actions"]] == [other["id"]]
+    # still answerable in the chat after leaving the bell
+    r = client.post(f"/api/messages/{m['id']}/answer", json={"type": "button", "value": "Ignore"})
+    assert r.status_code == 200 and bell(client) == [other["id"]]
