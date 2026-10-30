@@ -77,8 +77,21 @@ class BatteryIn(BaseModel):
     secs_left: int | None = Field(None, ge=0)
 
 
+class UsageWindowIn(BaseModel):
+    used_percentage: float = Field(ge=0, le=100)
+    resets_at: int = Field(ge=0)
+
+
+class UsageIn(BaseModel):
+    """Plan usage from the node's status line wrapper; `at` and `resets_at` are epoch seconds."""
+
+    five_hour: UsageWindowIn | None = None
+    seven_day: UsageWindowIn | None = None
+    at: int = Field(ge=0)
+
+
 class SystemIn(BaseModel):
-    """CPU, memory and (laptops) battery of a node's machine."""
+    """CPU, memory and (laptops) battery of a node's machine, plus its plan usage."""
 
     cpu: float = Field(ge=0, le=100)
     mem: float = Field(ge=0, le=100)
@@ -87,6 +100,7 @@ class SystemIn(BaseModel):
     mem_used_gb: float = Field(0, ge=0)
     mem_total_gb: float = Field(0, ge=0)
     battery: BatteryIn | None = None
+    usage: UsageIn | None = None
 
 
 class RunIn(BaseModel):

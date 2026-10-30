@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Gauge, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun } from '@lucide/svelte';
   import { currentHost, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, processCounts } from '../lib/effort';
   import { workingOnTitle } from '../lib/status';
+  import { tone } from '../lib/system';
+  import { usageRows, usageStale, usageTitle } from '../lib/usage';
   import EffortIcon from './EffortIcon.svelte';
   import NeedsYouButton from './NeedsYouButton.svelte';
   import Processes from './Processes.svelte';
@@ -18,6 +20,9 @@
   const done = $derived(splitFinished(finished, store.now));
   const schedRuns = $derived(groupRuns(finished.filter((a) => a.kind === 'scheduled')));
   const procs = $derived(host ? processCounts(host).total : 0);
+  const plan = $derived(host?.system?.usage);
+  const planRows = $derived(usageRows(plan, store.now));
+  const planStale = $derived(!!plan && usageStale(plan, store.now));
   let showDone = $state(false);
   let showSched = $state(false);
   let showProcs = $state(false);
@@ -36,6 +41,17 @@
         <div class="flex items-center gap-2">
           <h1 class="max-w-[40vw] shrink-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
           <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} />
+          {#if plan && planRows.length}
+            {@const r = planRows[0]}
+            <span
+              class="flex shrink-0 items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] tabular-nums {planStale ? 'text-mute/60' : 'text-mute'}"
+              title={usageTitle(plan, planRows, store.now)}
+            >
+              <Gauge size={11} class={tone(r.used, planStale)} />
+              <span class={tone(r.used, planStale)}>{r.key === 'week' ? 'week ' : ''}{r.left}%</span>
+              <span class="hidden md:inline">left · resets {r.resets}</span>
+            </span>
+          {/if}
         </div>
         {#if !host.online && host.last_seen}
           <div class="text-[10.5px] text-mute">last seen {clock(host.last_seen)}</div>

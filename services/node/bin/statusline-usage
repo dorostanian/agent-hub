@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Status line wrapper: saves the plan usage for the node, then runs your own status line.
+
+statusline-usage [<command> [args ...]]
+
+The CLI status line gets the session as JSON on stdin. When it has `rate_limits`, the 5-hour
+and weekly windows (used %, reset time) go to USAGE_FILE (default ~/.agent-hub/usage.json)
+with the time seen. The same stdin then goes to <command> (exec), so the status line looks as
+before; without one it prints nothing. A bad payload never breaks the status line.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+
+
+def save(raw: bytes, path: str) -> None:
+    limits = json.loads(raw).get("rate_limits") or {}
+    out = {k: limits[k] for k in ("five_hour", "seven_day") if limits.get(k)}
+    if not out:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        json.dump({**out, "at": int(time.time())}, f)
+    os.replace(tmp, path)
+
+
+def main() -> None:
+    raw = sys.stdin.buffer.read()
+    try:
+        save(raw, os.path.expanduser(os.getenv("USAGE_FILE", "~/.agent-hub/usage.json")))
+    except Exception:  # noqa: BLE001
+        pass
+    if len(sys.argv) > 1:
+        stdin = tempfile.TemporaryFile()
+        stdin.write(raw)
+        stdin.seek(0)
+        os.dup2(stdin.fileno(), 0)
+        os.execvp(sys.argv[1], sys.argv[1:])
+
+
+if __name__ == "__main__":
+    main()

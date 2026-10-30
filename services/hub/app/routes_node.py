@@ -219,7 +219,7 @@ async def heartbeat(name: str, request: Request, s: Session = Depends(get_db)):
 
 @router.put("/system")
 async def system(name: str, body: SystemIn, request: Request, s: Session = Depends(get_db)):
-    """Latest CPU and memory of the node's machine, kept in memory and sent with the host."""
+    """Latest CPU, memory and plan usage of the node, kept in memory and sent with the host."""
     h = node_host(s, name)
     s.commit()
     request.app.state.broker.system[h.name] = {**body.model_dump(), "at": iso(now())}

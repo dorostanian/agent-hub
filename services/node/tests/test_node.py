@@ -1264,6 +1264,57 @@ def test_system_stats_collected_and_pushed(tmp_path):
     assert (method, path) == ("PUT", "/api/nodes/n1/system") and set(body) == set(d)
 
 
+def test_plan_usage_read_and_pushed(tmp_path):
+    from node import sysstat
+
+    path = tmp_path / "usage.json"
+    assert sysstat.plan_usage(path) is None
+    five = {"used_percentage": 38.4, "resets_at": 1761843600}
+    path.write_text(json.dumps({"five_hour": five, "seven_day": None, "at": 1761830000}))
+    assert sysstat.plan_usage(path) == {"five_hour": five, "at": 1761830000}
+    path.write_text(json.dumps({"seven_day": {"used_percentage": 140, "resets_at": 1}, "at": 2}))
+    assert sysstat.plan_usage(path)["seven_day"]["used_percentage"] == 100
+    for bad in ("{", "[]", '{"at": 1}', '{"five_hour": {"used_percentage": 5}, "at": 1}'):
+        path.write_text(bad)
+        assert sysstat.plan_usage(path) is None
+    path.write_text(json.dumps({"five_hour": five, "at": 1761830000}))
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"ok": True})
+
+    node = node_with(tmp_path, handler)
+    asyncio.run(node.push_system())
+    node.cfg.usage_file = path
+    asyncio.run(node.push_system())
+    assert "usage" not in seen[0] and seen[1]["usage"] == {"five_hour": five, "at": 1761830000}
+
+
+def test_statusline_wrapper_saves_usage_and_passes_stdin_on(tmp_path):
+    script = Path(__file__).parent.parent / "bin" / "statusline-usage"
+    path = tmp_path / "state" / "usage.json"
+    env = {**os.environ, "USAGE_FILE": str(path)}
+
+    def run(stdin: str, *inner: str) -> str:
+        r = subprocess.run([script, *inner], input=stdin, env=env, capture_output=True, text=True)
+        assert r.returncode == 0
+        return r.stdout
+
+    five = {"used_percentage": 38, "resets_at": 1761843600}
+    week = {"used_percentage": 12.5, "resets_at": 1762300000}
+    payload = json.dumps({"model": {}, "rate_limits": {"five_hour": five, "seven_day": week}})
+    t0 = int(time.time())
+    assert run(payload, "cat") == payload
+    saved = json.loads(path.read_text())
+    assert saved.pop("at") >= t0 and saved == {"five_hour": five, "seven_day": week}
+    # no rate limits (API key, before the first reply) or a bad payload: file kept, output unchanged
+    path.write_text('{"kept": 1}')
+    assert run('{"model": {}}', "sh", "-c", "cat; echo end") == '{"model": {}}end\n'
+    assert run("not json", "cat") == "not json" and path.read_text() == '{"kept": 1}'
+    assert run(payload) == ""
+
+
 def test_battery_reported_only_when_present(monkeypatch):
     from types import SimpleNamespace
 

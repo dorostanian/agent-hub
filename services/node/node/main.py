@@ -617,8 +617,10 @@ class Node:
         }
 
     async def push_system(self) -> None:
-        """CPU and memory for the sidebar; an older hub (404) is ignored."""
+        """CPU, memory and plan usage for the hub; an older hub (404) is ignored."""
         data = await asyncio.to_thread(sysstat.collect)
+        if self.cfg.usage_file and (usage := sysstat.plan_usage(self.cfg.usage_file)):
+            data["usage"] = usage
         r = await self.client.put("/system", json=data)
         if r.is_error and r.status_code != 404:
             log.debug("system push: %s", r.status_code)

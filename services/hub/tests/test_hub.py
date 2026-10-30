@@ -350,3 +350,15 @@ def test_node_system_stats_sent_with_the_host(client, app):
     assert client.get("/api/hosts").json()[0]["system"]["battery"] == bat
     bad = {**body, "battery": {**bat, "percent": 120}}
     assert client.put(f"{N}/system", json=bad).status_code == 422
+
+
+def test_node_plan_usage_sent_with_the_system_stats(client):
+    client.post(f"{N}/register", json={})
+    body = {"cpu": 1.0, "mem": 2.0}
+    assert client.put(f"{N}/system", json=body).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["usage"] is None
+    usage = {"five_hour": {"used_percentage": 38.5, "resets_at": 1761843600}, "at": 1761830000}
+    assert client.put(f"{N}/system", json={**body, "usage": usage}).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["usage"] == {**usage, "seven_day": None}
+    bad = {**usage, "five_hour": {"used_percentage": 120, "resets_at": 1761843600}}
+    assert client.put(f"{N}/system", json={**body, "usage": bad}).status_code == 422

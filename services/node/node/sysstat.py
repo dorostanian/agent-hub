@@ -1,6 +1,9 @@
-"""CPU, memory and battery of this machine for the hub's sidebar (macOS and Linux)."""
+"""CPU, memory and battery of this machine for the hub's sidebar (macOS and Linux), plus the
+plan usage the status line wrapper saved."""
 
+import json
 import os
+from pathlib import Path
 
 import psutil
 
@@ -36,3 +39,21 @@ def collect() -> dict:
     if bat := battery():
         out["battery"] = bat
     return out
+
+
+def plan_usage(path: Path) -> dict | None:
+    """Used % and reset time (epoch s) of the 5-hour and weekly windows that bin/statusline-usage
+    saved, with `at` (when the status line saw them); None without a readable file."""
+    try:
+        d = json.loads(path.read_text())
+        out = {
+            k: {
+                "used_percentage": min(max(float(w["used_percentage"]), 0), 100),
+                "resets_at": int(w["resets_at"]),
+            }
+            for k in ("five_hour", "seven_day")
+            if isinstance(w := d.get(k), dict)
+        }
+        return {**out, "at": int(d["at"])} if out else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None

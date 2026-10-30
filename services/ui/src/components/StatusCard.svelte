@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { ChevronDown, Pin } from '@lucide/svelte';
+  import { ChevronDown, Gauge, Pin } from '@lucide/svelte';
   import { hostState } from '../lib/effort';
   import { markWorkingOnStale, workingOnStale } from '../lib/status';
   import { currentHost, store } from '../lib/store.svelte';
   import { clock, enhance } from '../lib/util';
+  import { usageLine, usageRows, usageStale, usageTitle } from '../lib/usage';
 
   // Working on / Done today; "Waiting on you" items live in the Needs you popup
   let { bare = false }: { bare?: boolean } = $props();
@@ -13,6 +14,9 @@
   const html = $derived(
     host && workingOnStale(host, hostState(host), store.now) ? markWorkingOnStale(host.status_html) : host?.status_html,
   );
+  // plan usage of this assistant, greyed once the status line has not reported for 15 min
+  const plan = $derived(host?.system?.usage);
+  const planRows = $derived(usageRows(plan, store.now));
 </script>
 
 {#if host?.status_html}
@@ -27,6 +31,15 @@
       {#if open}
         <div class="max-h-[38vh] overflow-y-auto px-3.5 pb-3 text-[12.5px]">
           <div class="rich" use:enhance>{@html html}</div>
+          {#if plan && planRows.length}
+            <div
+              class="mt-2 flex items-center gap-1.5 border-t border-line/60 pt-2 text-[11px] tabular-nums {usageStale(plan, store.now) ? 'text-mute/60' : 'text-mute'}"
+              title={usageTitle(plan, planRows, store.now)}
+            >
+              <Gauge size={11} class="shrink-0" />
+              <span>{usageLine(planRows)}</span>
+            </div>
+          {/if}
         </div>
       {/if}
     </div>

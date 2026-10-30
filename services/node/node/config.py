@@ -48,6 +48,8 @@ class Config:
     # the agent CLI's `<pid>.json` files naming each running process's session; None: newest
     # transcript only (tests)
     claude_sessions: Path | None = None
+    # plan usage saved by bin/statusline-usage, sent with the system stats; None: none (tests)
+    usage_file: Path | None = None
 
 
 def load() -> Config:
@@ -107,4 +109,5 @@ def load() -> Config:
             os.path.expanduser(os.getenv("NODE_TOKEN_FILE", ROOT / "data" / "hub-token"))
         ),
         claude_sessions=Path.home() / ".claude" / "sessions",
+        usage_file=Path(os.path.expanduser(os.getenv("USAGE_FILE", "~/.agent-hub/usage.json"))),
     )
