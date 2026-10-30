@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bell, Bot, Check, ChevronUp, Copy, Ellipsis, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Copy, Download, Ellipsis, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
@@ -7,7 +7,7 @@
   import { cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { clock, copy, enhance, longpress, plain, swipe } from '../lib/util';
+  import { clock, copy, enhance, fileSize, longpress, plain, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
   import MsgItems from './MsgItems.svelte';
 
@@ -94,7 +94,7 @@
     },
   };
 
-  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', status: 'status', status_reply: 'status', item: 'item', item_reply: 'item', dismiss: 'status' };
+  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', file: 'file', status: 'status', status_reply: 'status', item: 'item', item_reply: 'item', dismiss: 'status' };
 
   function reply() {
     store.replyTo = m;
@@ -172,7 +172,7 @@
       {/if}
       {#if m.reply_to}
         <button class="mb-1.5 block w-full rounded-md border-l-2 border-accent bg-line/30 px-2 py-1 text-left text-[11.5px] text-mute" onclick={jump}>
-          <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || (quoted.images?.length ? '(photo)' : '(voice)') : `#w${m.reply_to}`}</span>
+          <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || (quoted.images?.length ? '(photo)' : quoted.files?.length ? quoted.files.map((f) => f.name).join(', ') : '(voice)') : `#w${m.reply_to}`}</span>
         </button>
       {/if}
       {#if mine && tag[m.kind]}
@@ -184,6 +184,23 @@
             <button class="block overflow-hidden rounded-lg" onclick={() => (viewing = src)} aria-label="View photo">
               <img {src} alt="" loading="lazy" class="max-h-64 w-full object-cover {m.images.length > 1 ? 'aspect-square' : ''}" />
             </button>
+          {/each}
+        </div>
+      {/if}
+      {#if m.files?.length}
+        <div class="mb-1 flex flex-col gap-1" data-files>
+          {#each m.files as f (f.url)}
+            <a
+              href={f.url}
+              download={f.name}
+              class="flex max-w-72 min-w-0 items-center gap-2 rounded-lg border border-line/80 bg-panel/60 px-2.5 py-1.5 text-[12px] text-ink no-underline transition-colors hover:border-accent/50"
+              title="Download {f.name}"
+            >
+              <FileText size={16} strokeWidth={1.75} class="shrink-0 text-accent/80" />
+              <span class="min-w-0 flex-1 truncate">{f.name}</span>
+              <span class="shrink-0 text-[10.5px] text-mute">{fileSize(f.size)}</span>
+              <Download size={13} class="shrink-0 text-mute" />
+            </a>
           {/each}
         </div>
       {/if}

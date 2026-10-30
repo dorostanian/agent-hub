@@ -159,6 +159,7 @@ def msg_json(m: Message, host_name: str) -> dict:
         "reactions": m.reactions or [],
         "audio_url": m.audio_url,
         "images": m.images,
+        "files": m.files,
         "peer": m.peer,
         "peer_ref": m.peer_ref,
         "user": m.user,
@@ -264,6 +265,23 @@ def publish_threads(request: Request, s: Session, h: Host) -> None:
     request.app.state.broker.publish("threads", {"host": h.name, "threads": threads_json(s, h)})
 
 
+def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) -> dict:
+    """Merge thread `t` into thread `into` of the same host: all its messages move there and `t`
+    is deleted. Returns the target thread with the number of moved messages."""
+    if into == t.id:
+        raise HTTPException(400, "cannot merge a thread into itself")
+    target = own_thread(s, h, into)
+    moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
+    for m in moved:
+        m.thread_id = target.id
+    s.delete(t)
+    s.commit()
+    for m in moved:
+        publish_msg(request, m, h)
+    publish_threads(request, s, h)
+    return {**thread_json(s, h, target), "moved": len(moved)}
+
+
 def move_message(s: Session, m: Message, thread_id: int | None) -> list[Message]:
     """Move a message into a thread (None: Unsorted) with its reply chain: replies to it, replies
     to those, and so on, as far as they were in the same thread as the message. A question
@@ -316,10 +334,11 @@ def user_message(
     images: list[str] | None = None,
     thread_id: int | None = None,
     sort: bool = False,
+    files: list[dict] | None = None,
 ) -> Message:
     """Store a user-to-agent message and queue it for the node. Its thread: the one given,
     else the one of the message it replies to, else none (Unsorted). `sort`: an unsorted
-    message asks the assistant to sort it (typed, voice and photo messages only)."""
+    message asks the assistant to sort it (typed, voice, photo and file messages only)."""
     ctx = reply_context(s, h, reply_to)
     target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
     if thread_id is not None:
@@ -338,6 +357,7 @@ def user_message(
         reactions=[],
         audio_url=audio_url,
         images=images,
+        files=files,
         user=request.headers.get("tailscale-user-login"),
         created_at=now(),
         thread_id=thread.id if thread else None,
@@ -352,6 +372,9 @@ def user_message(
         enqueue(request, s, h, {"cmd": "voice", "id": m.id, "audio_url": audio_url, **ctx})
     elif kind == "photo":
         payload = {"cmd": "photo", "id": m.id, "images": images, "text": text, **ctx}
+        enqueue(request, s, h, payload)
+    elif kind == "file":
+        payload = {"cmd": "file", "id": m.id, "files": files, "text": text, **ctx}
         enqueue(request, s, h, payload)
     else:
         enqueue(request, s, h, {"cmd": "deliver", "id": m.id, "kind": kind, "text": text, **ctx})

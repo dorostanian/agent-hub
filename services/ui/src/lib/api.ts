@@ -52,10 +52,21 @@ export const api = {
     if (thread_id) fd.append('thread_id', String(thread_id));
     return req<Msg>('POST', `${h(host)}/photos`, fd);
   },
+  files: (host: string, files: File[], text: string, reply_to?: number | null, thread_id?: number | null) => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append('files', f, f.name || 'file'));
+    fd.append('text', text);
+    if (reply_to) fd.append('reply_to', String(reply_to));
+    if (thread_id) fd.append('thread_id', String(thread_id));
+    return req<Msg>('POST', `${h(host)}/files`, fd);
+  },
   threads: (host: string) => req<Thread[]>('GET', `${h(host)}/threads`),
   createThread: (host: string, title: string) => req<Thread>('POST', `${h(host)}/threads`, { title }),
   renameThread: (id: number, title: string) => req<Thread>('PUT', `/api/threads/${id}`, { title }),
   deleteThread: (id: number) => req<{ ok: boolean; moved: number }>('DELETE', `/api/threads/${id}`),
+  // every message of thread `id` moves to `into`, then `id` is deleted; returns the target
+  mergeThread: (id: number, into: number) =>
+    req<Thread & { moved: number }>('POST', `/api/threads/${id}/merge`, { into }),
   // null = back to Unsorted; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),

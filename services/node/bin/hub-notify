@@ -3,7 +3,7 @@
 
   hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]]
              [--items '<json>'] [--voice] [--action [--due "<ISO datetime>"]]
-             [--thread t<id>|"<title>"]
+             [--thread t<id>|"<title>"] [--file PATH ...]
 
 html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
 Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label": "Qty",
@@ -18,6 +18,8 @@ inline question that never shows in the bell.
 --thread: the thread for this message: t5 (also #t5 or 5) or a title (found or created, ignoring
 case). Naming a thread also sorts the message it replies to when that one is still Unsorted.
 Without it the message lands in the thread of the message it replies to.
+--file: attach a file (PDF, document, image, any type, max 25 MB); repeat for more (max 10).
+The user can open or download it in the app.
 """
 
 import argparse
@@ -50,6 +52,13 @@ def due_arg(value: str) -> str:
     return due.astimezone().isoformat(timespec="seconds")
 
 
+def file_arg(value: str) -> str:
+    path = os.path.abspath(os.path.expanduser(value))
+    if not os.path.isfile(path):
+        raise argparse.ArgumentTypeError(f"--file: no such file: {value}")
+    return path
+
+
 def valid_item(item) -> bool:
     return (
         isinstance(item, dict)
@@ -79,6 +88,9 @@ def parse(argv: list[str]) -> dict:
     p.add_argument("--action", action="store_true", help="the user must act: show in the bell")
     p.add_argument("--due", type=due_arg, help="deadline of the --action, ISO datetime")
     p.add_argument("--thread", help="thread id (t5) or title (found or created)")
+    p.add_argument(
+        "--file", type=file_arg, action="append", help="attach a file (repeatable, max 25 MB)"
+    )
     a = p.parse_args(argv)
     if a.due and not a.action:
         p.error("--due needs --action")
@@ -110,8 +122,12 @@ def parse(argv: list[str]) -> dict:
             body["thread"] = tid
         else:
             body["thread_title"] = a.thread.strip()
+    if a.file:
+        body["files"] = a.file
     return body
 
 
 if __name__ == "__main__":
-    print(post("/notify", parse(sys.argv[1:]))["id"])
+    body = parse(sys.argv[1:])
+    # uploads can take a while on a slow link
+    print(post("/notify", body, timeout=300 if body.get("files") else 30)["id"])

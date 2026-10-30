@@ -235,6 +235,48 @@ def test_delete_thread_unsorts_its_messages(client, app):
     assert client.delete(f"/api/threads/{tax['id']}").status_code == 404
 
 
+def test_merge_thread_moves_messages_and_deletes_it(client, app):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    a = send(client, "q", thread_id=tax["id"])
+    b = notify(client, "answer", reply_to=a["id"])
+    c = send(client, "lease", thread_id=car["id"])
+    q = app.state.broker.subscribe()
+    r = client.post(f"/api/threads/{tax['id']}/merge", json={"into": car["id"]}).json()
+    assert (r["id"], r["title"], r["count"], r["moved"]) == (car["id"], "Car lease", 3, 2)
+    events = drain(q)
+    moved = [d["id"] for e, d in events if e == "message" and d["thread_id"] == car["id"]]
+    assert moved == [a["id"], b["id"]]
+    assert [t["id"] for t in events[-1][1]["threads"]] == [car["id"]]
+    listed = client.get(f"{H}/messages", params={"thread": car["id"]}).json()
+    assert [m["id"] for m in listed] == [a["id"], b["id"], c["id"]]
+    assert (
+        client.post(f"/api/threads/{tax['id']}/merge", json={"into": car["id"]}).status_code == 404
+    )
+    self_merge = client.post(f"/api/threads/{car['id']}/merge", json={"into": car["id"]})
+    assert self_merge.status_code == 400
+    # another host's thread is never a target
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    r = client.post(f"/api/threads/{car['id']}/merge", json={"into": theirs["id"]})
+    assert r.status_code == 404
+
+
+def test_node_merges_threads(client):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    send(client, "q", thread_id=tax["id"])
+    r = client.post(f"{N}/threads/{tax['id']}/merge", json={"into": car["id"]}).json()
+    assert (r["id"], r["count"], r["moved"]) == (car["id"], 1, 1)
+    assert [t["id"] for t in client.get(f"{N}/threads").json()] == [car["id"]]
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    assert (
+        client.post(f"{N}/threads/{theirs['id']}/merge", json={"into": car["id"]}).status_code
+        == 404
+    )
+
+
 def test_node_threads_assign_and_unsorted(client):
     setup(client)
     a = send(client, "<b>first</b>\n  line")

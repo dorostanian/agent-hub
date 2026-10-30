@@ -21,6 +21,7 @@ from .core import (
     host_json,
     iso,
     item_key,
+    merge_thread,
     move_message,
     msg_json,
     now,
@@ -39,12 +40,13 @@ from .models import Delivery, Host, Message, NodeToken, Thread
 from .peers import allowed, blocked_detail, get_policy
 from .render import plain, push_text, render
 from .routes_auth import announce
-from .routes_ui import save_media
+from .routes_ui import MAX_FILES, read_file, save_file, save_media
 from .schemas import (
     AckIn,
     AssignIn,
     Commands,
     InfoIn,
+    MergeIn,
     NodeThreadIn,
     NotifyIn,
     PeerIn,
@@ -177,7 +179,7 @@ async def stream(name: str, request: Request):
     )
 
 
-MESSAGE_CMDS = ("deliver", "voice", "photo")
+MESSAGE_CMDS = ("deliver", "voice", "photo", "file")
 
 
 @router.post("/ack")
@@ -371,6 +373,15 @@ async def node_assign(
     return assign(request, s, h, own_thread(s, h, tid), body.ids)
 
 
+@router.post("/threads/{tid}/merge")
+async def node_merge(
+    name: str, tid: int, body: MergeIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread merge: every message of the thread moves to thread `into`; the thread goes."""
+    h = node_host(s, name)
+    return merge_thread(request, s, h, own_thread(s, h, tid), body.into)
+
+
 @router.get("/threads/unsorted")
 async def unsorted(name: str, after: int = 0, limit: int = 200, s: Session = Depends(get_db)):
     """Unsorted messages, oldest first, as plain text (the history backfill reads these)."""
@@ -418,6 +429,25 @@ async def audio(
     h = node_host(s, name)
     m = own_message(s, h, mid)
     m.audio_url = save_media(request, file)
+    s.commit()
+    publish_msg(request, m, h)
+    return msg_json(m, h.name)
+
+
+@router.post("/messages/{mid}/files")
+async def attach_file(
+    name: str,
+    mid: int,
+    request: Request,
+    file: UploadFile = File(...),
+    s: Session = Depends(get_db),
+):
+    """hub-notify --file: one more file on the node's own message."""
+    h = node_host(s, name)
+    m = own_message(s, h, mid)
+    if len(m.files or []) >= MAX_FILES:
+        raise HTTPException(400, f"at most {MAX_FILES} files per message")
+    m.files = [*(m.files or []), save_file(request, file, read_file(file))]
     s.commit()
     publish_msg(request, m, h)
     return msg_json(m, h.name)

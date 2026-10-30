@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Inbox, Layers, Plus, Trash2 } from '@lucide/svelte';
-  import { currentHost, deleteThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
-  import { hasNew } from '../lib/threads';
+  import { Inbox, Layers, Merge, Plus, Trash2, X } from '@lucide/svelte';
+  import { currentHost, deleteThread, mergeThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
+  import { hasNew, mergeTargets } from '../lib/threads';
   import { longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
 
@@ -13,7 +13,15 @@
   // the thread being renamed, or 'new' for the "+" box, and its text
   let editing = $state<number | 'new' | null>(null);
   let draft = $state('');
+  // the thread being merged: the strip then lists the threads it can go into
+  let merging = $state<Thread | null>(null);
   let strip: HTMLElement | undefined = $state();
+
+  // another assistant has its own threads: drop a merge in progress
+  $effect(() => {
+    void host?.name;
+    merging = null;
+  });
 
   // the open tab stays in sight
   $effect(() => {
@@ -49,6 +57,17 @@
     if (host) deleteThread(host.name, t);
   }
 
+  function startMerge(t: Thread) {
+    editing = null;
+    merging = t;
+  }
+
+  function mergeInto(into: Thread) {
+    const from = merging;
+    merging = null;
+    if (host && from) mergeThread(host.name, from, into);
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -80,10 +99,30 @@
     <button class={tab(view === 'unsorted')} aria-current={view === 'unsorted' ? 'page' : undefined} onclick={() => open('unsorted')} title="Messages in no thread yet">
       <Inbox size={11} class="shrink-0" /> Unsorted
     </button>
+    {#if merging}
+      <span class="shrink-0 px-1 text-[11px] text-mute">Merge <span class="text-ink">{merging.title}</span> into</span>
+      {#each mergeTargets(threads, merging.id) as t (t.id)}
+        <button class={tab(false)} onclick={() => mergeInto(t)} title="Move every message of {merging.title} into {t.title}">
+          <span class="max-w-[160px] truncate">{t.title}</span>
+        </button>
+      {/each}
+      <button class="shrink-0 rounded-full p-1 text-mute hover:text-ink" onclick={() => (merging = null)} title="Cancel merge" aria-label="Cancel merge">
+        <X size={12} />
+      </button>
+    {:else}
     {#each threads as t (t.id)}
       {#if editing === t.id}
         <span class="flex shrink-0 items-center gap-0.5">
           <input use:focus bind:value={draft} onkeydown={onKey} onblur={save} maxlength="60" class={box} aria-label="Thread title" />
+          {#if mergeTargets(threads, t.id).length}
+            <button
+              class="rounded-full p-1 text-mute hover:text-accent"
+              onmousedown={(e) => e.preventDefault()}
+              onclick={() => startMerge(t)}
+              title="Merge into another thread"
+              aria-label="Merge into another thread"
+            ><Merge size={12} /></button>
+          {/if}
           <button
             class="rounded-full p-1 text-mute hover:text-danger"
             onmousedown={(e) => e.preventDefault()}
@@ -99,7 +138,7 @@
           onclick={() => open(t.id)}
           ondblclick={() => edit(t)}
           use:longpress={() => edit(t)}
-          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'} (double-click or hold to rename)`}
+          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'} (double-click or hold to rename, merge or delete)`}
         >
           <span class="max-w-[160px] truncate">{t.title}</span>
           {#if view !== t.id && hasNew(t, seen[t.id], host.last_read_id)}
@@ -114,6 +153,7 @@
       <button class="shrink-0 rounded-full border border-dashed border-line/70 p-1 text-mute hover:bg-line/40 hover:text-ink" onclick={startNew} title="New thread" aria-label="New thread">
         <Plus size={12} />
       </button>
+    {/if}
     {/if}
   </nav>
 {/if}

@@ -4,6 +4,7 @@ import asyncio
 import html
 import json
 import logging
+import mimetypes
 import os
 import re
 import secrets
@@ -39,6 +40,8 @@ TAG = re.compile(r"\[#[wp]\d+\]")
 LONG_CHARS = 1000
 # CPU and memory of this machine go to the hub this often
 SYSTEM_SECONDS = 30
+# hub-notify --file: the hub's limit, checked here before anything is sent
+MAX_FILE_BYTES = 25 * 1024 * 1024
 
 
 class NotifyIn(BaseModel):
@@ -55,6 +58,8 @@ class NotifyIn(BaseModel):
     # hub-notify --thread: a thread id, or a title the hub finds or creates
     thread: int | None = None
     thread_title: str | None = None
+    # hub-notify --file: absolute paths on this machine, uploaded to the message
+    files: list[str] = []
 
 
 class ReactIn(BaseModel):
@@ -80,6 +85,10 @@ class ThreadIn(BaseModel):
 
 class IdsIn(BaseModel):
     ids: list[int]
+
+
+class MergeIn(BaseModel):
+    into: int
 
 
 class FactIn(BaseModel):
@@ -347,6 +356,23 @@ class Node:
             paths.append(str(path))
         return paths
 
+    async def save_files(self, mid: int, files: list[dict]) -> list[str]:
+        """Download the message's files into files/w<id>/ next to PHOTO_DIR under their own
+        names (spaces become _, so each path stays one word) and return the absolute paths."""
+        folder = (self.cfg.photo_dir.parent / "files" / f"w{mid}").resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        paths: list[str] = []
+        for i, f in enumerate(files, 1):
+            r = await self.client.get(f"{self.cfg.hub_url}{f['url']}", timeout=120)
+            r.raise_for_status()
+            name = "_".join(Path(f.get("name") or "").name.split()).lstrip(".") or f"file-{i}"
+            path = folder / name
+            if str(path) in paths:
+                path = folder / f"{i}-{name}"
+            path.write_bytes(r.content)
+            paths.append(str(path))
+        return paths
+
     async def handle(self, p: dict) -> None:
         cmd, target = p.get("cmd"), self.cfg.tmux_target
         if expired(p):
@@ -363,6 +389,9 @@ class Node:
         elif cmd == "photo":
             paths = await self.save_photos(p["id"], p.get("images") or [])
             await self.deliver(p["id"], format_photo(p, paths))
+        elif cmd == "file":
+            paths = await self.save_files(p["id"], p.get("files") or [])
+            await self.deliver(p["id"], format_photo(p, paths, kind="file"))
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
         elif cmd == "restart":
@@ -651,10 +680,25 @@ class Node:
     # outbound: hub-* scripts -> hub
 
     async def notify(self, body: NotifyIn) -> dict:
-        r = await self.client.post("/messages", json=body.model_dump(exclude={"voice"}))
+        paths = [Path(f) for f in body.files]
+        for path in paths:
+            if not path.is_file():
+                raise HTTPException(400, f"not a file: {path}")
+            if path.stat().st_size > MAX_FILE_BYTES:
+                raise HTTPException(413, f"{path.name} is larger than 25 MB")
+        r = await self.client.post("/messages", json=body.model_dump(exclude={"voice", "files"}))
         if r.is_error:
             raise HTTPException(r.status_code, r.text)
         m = r.json()
+        for path in paths:
+            ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            with path.open("rb") as f:
+                r = await self.client.post(
+                    f"/messages/{m['id']}/files", files={"file": (path.name, f, ctype)}, timeout=120
+                )
+            if r.is_error:
+                raise HTTPException(r.status_code, r.text)
+            m = r.json()
         if body.voice or self.prefs.get("voice_replies"):
             self.spawn(self.speak(m["id"], body.html))
         return m
@@ -743,6 +787,10 @@ class Node:
         @api.post("/threads/{tid}/messages")
         async def thread_assign(tid: int, body: IdsIn):
             return await forward("POST", f"/threads/{tid}/messages", body)
+
+        @api.post("/threads/{tid}/merge")
+        async def thread_merge(tid: int, body: MergeIn):
+            return await forward("POST", f"/threads/{tid}/merge", body)
 
         k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
 

@@ -17,7 +17,8 @@
   import StatusLine from './components/StatusLine.svelte';
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
-  import { init, interrupt, select, start, stop, store } from './lib/store.svelte';
+  import { init, interrupt, select, setView, start, stop, store } from './lib/store.svelte';
+  import { isAllShortcut } from './lib/threads';
 
   onMount(() => {
     watch401();
@@ -49,6 +50,11 @@
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'i') {
       e.preventDefault();
       interrupt();
+    } else if (isAllShortcut(e, typing || (e.target as HTMLElement).isContentEditable)) {
+      if (store.current) {
+        e.preventDefault();
+        setView(store.current, 'all');
+      }
     } else if (mod && /^[1-9]$/.test(e.key)) {
       const h = store.hosts[Number(e.key) - 1];
       if (h) {

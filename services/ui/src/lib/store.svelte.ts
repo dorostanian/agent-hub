@@ -6,7 +6,7 @@ import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
-import { bumpThread, cleanTitle, inView, parseView, sortThreads } from './threads';
+import { bumpThread, cleanTitle, inView, mergeQuestion, parseView, sortThreads } from './threads';
 import { plain } from './util';
 import type { AppLink, Command, Host, Msg, Thread, View } from './types';
 
@@ -259,6 +259,23 @@ export async function deleteThread(host: string, t: Thread) {
   try {
     await api.deleteThread(t.id);
     setThreads(host, (store.threads[host] ?? []).filter((x) => x.id !== t.id));
+  } catch (e) {
+    toast(String(e));
+  } finally {
+    movedHere();
+  }
+}
+
+/** Merge a thread into another: its messages move there and it is deleted; its open tab follows. */
+export async function mergeThread(host: string, from: Thread, into: Thread) {
+  if (!confirm(mergeQuestion(from, into))) return;
+  movingHere = true;
+  try {
+    const t = await api.mergeThread(from.id, into.id);
+    if (viewOf(host) === from.id) setView(host, t.id);
+    putThread(host, t);
+    setThreads(host, (store.threads[host] ?? []).filter((x) => x.id !== from.id));
+    toast(`Merged into ${t.title}`);
   } catch (e) {
     toast(String(e));
   } finally {
@@ -522,6 +539,21 @@ export function sendPhotos(files: File[], text: string) {
     reply_to: reply,
   });
   settle(host, t.id, api.photos(host, files, text, reply, threadOf(host)));
+}
+
+export function sendFiles(files: File[], text: string) {
+  const host = store.current;
+  if (!host || !files.length) return;
+  const reply = store.replyTo?.id ?? null;
+  store.replyTo = null;
+  const t = optimistic(host, {
+    kind: 'file',
+    text,
+    html: escape(text),
+    files: files.map((f) => ({ url: URL.createObjectURL(f), name: f.name, size: f.size, type: f.type })),
+    reply_to: reply,
+  });
+  settle(host, t.id, api.files(host, files, text, reply, threadOf(host)));
 }
 
 export async function runCommand(cmd: Command, args?: string) {

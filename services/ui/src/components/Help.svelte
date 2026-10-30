@@ -4,6 +4,7 @@
   const rows = [
     ['⌘/Ctrl + K', 'Command palette: commands, assistants, agents'],
     ['⌘/Ctrl + 1..9', 'Switch assistant'],
+    ['⌘/Ctrl + A', 'Show the All thread (outside text fields)'],
     ['⌘/Ctrl + Shift + I', 'Interrupt the master'],
     ['/', 'Command menu in the composer'],
     ['Enter / Shift+Enter', 'Send / new line'],

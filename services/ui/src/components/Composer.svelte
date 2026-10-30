@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ArrowUp, ImagePlus, Mic, Square, X, Zap } from '@lucide/svelte';
-  import { currentHost, isTouch, runCommand, send, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
+  import { ArrowUp, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
+  import { currentHost, isTouch, runCommand, send, sendFiles, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
   import { cancel, initial, key, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
   import { resumeAudio, suspendAudio } from '../lib/sound';
-  import { longpress, plain } from '../lib/util';
+  import { fileSize, longpress, plain } from '../lib/util';
   import { menu } from '../lib/menu.svelte';
   import Icon from './Icon.svelte';
 
@@ -88,17 +88,40 @@
     URL.revokeObjectURL(photos[i].url);
     photos.splice(i, 1);
   }
+  // files of any type: the paperclip, or a paste or drop that is not an image
+  const MAX_FILE_BYTES = 25 * 1024 * 1024;
+  let docs = $state<File[]>([]);
+  let docPicker: HTMLInputElement | undefined = $state();
+
+  function addFiles(files: Iterable<File>) {
+    for (const f of files) {
+      if (f.size > MAX_FILE_BYTES) {
+        toast(`${f.name || 'File'} is larger than 25 MB`);
+        continue;
+      }
+      if (docs.length >= 10) {
+        toast('At most 10 files per message');
+        break;
+      }
+      docs.push(f);
+    }
+  }
+  function addAny(files: Iterable<File>) {
+    const all = [...files];
+    addPhotos(all.filter((f) => f.type.startsWith('image/')));
+    addFiles(all.filter((f) => !f.type.startsWith('image/')));
+  }
   function onPaste(e: ClipboardEvent) {
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const files = [...(e.clipboardData?.files ?? [])];
     if (!files.length) return;
     e.preventDefault();
-    addPhotos(files);
+    addAny(files);
   }
   function onDrop(e: DragEvent) {
     dragging = false;
     if (!e.dataTransfer?.files.length) return;
     e.preventDefault();
-    addPhotos(e.dataTransfer.files);
+    addAny(e.dataTransfer.files);
   }
   function onDragOver(e: DragEvent) {
     if (!e.dataTransfer?.types.includes('Files')) return;
@@ -110,12 +133,20 @@
     addPhotos(input.files ?? []);
     input.value = '';
   }
+  function onPickFiles(e: Event) {
+    const input = e.target as HTMLInputElement;
+    addFiles(input.files ?? []);
+    input.value = '';
+  }
 
   function submit() {
     const t = text.trim();
-    if (photos.length) {
-      sendPhotos(photos.map((p) => p.file), t);
+    if (photos.length || docs.length) {
+      // photos and files go as two messages; the caption goes with the photos
+      if (photos.length) sendPhotos(photos.map((p) => p.file), t);
+      if (docs.length) sendFiles(docs, photos.length ? '' : t);
       photos = [];
+      docs = [];
       text = '';
       return;
     }
@@ -288,7 +319,7 @@
 >
   {#if dragging}
     <div class="pointer-events-none absolute inset-1 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-accent/60 bg-accent-soft/80 text-[12px] text-accent">
-      Drop photos to attach
+      Drop photos or files to attach
     </div>
   {/if}
   <div class="relative mx-auto max-w-3xl">
@@ -328,7 +359,7 @@
     {#if store.replyTo}
       <div class="mb-1.5 flex items-center gap-2 rounded-lg border-l-2 border-accent bg-accent-soft/60 px-2.5 py-1 text-[11.5px]">
         <span class="text-accent">Reply</span>
-        <span class="min-w-0 flex-1 truncate text-mute">{plain(store.replyTo.html) || store.replyTo.text || 'voice note'}</span>
+        <span class="min-w-0 flex-1 truncate text-mute">{plain(store.replyTo.html) || store.replyTo.text || store.replyTo.files?.[0]?.name || 'voice note'}</span>
         <button class="text-mute hover:text-ink" onclick={() => (store.replyTo = null)} aria-label="Cancel reply"><X size={13} /></button>
       </div>
     {/if}
@@ -348,6 +379,19 @@
       </div>
     {/if}
 
+    {#if docs.length}
+      <div class="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
+        {#each docs as f, i (f)}
+          <div class="flex max-w-56 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-raised py-1 pr-1 pl-2 text-[11.5px]">
+            <FileText size={13} class="shrink-0 text-accent/80" />
+            <span class="min-w-0 truncate">{f.name}</span>
+            <span class="shrink-0 text-[10.5px] text-mute">{fileSize(f.size)}</span>
+            <button class="rounded-full p-0.5 text-mute hover:text-danger" onclick={() => docs.splice(i, 1)} aria-label="Remove file"><X size={12} /></button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     <div class="flex items-end gap-1">
       <button
         class="mb-0.5 rounded-full p-2 text-mute hover:bg-line/50 hover:text-accent"
@@ -362,6 +406,14 @@
         onclick={() => picker?.click()}
       ><ImagePlus size={17} /></button>
       <input bind:this={picker} type="file" accept="image/*" multiple class="hidden" onchange={onPick} />
+      <button
+        class="mb-0.5 rounded-full p-2 text-mute hover:bg-line/50 hover:text-accent disabled:opacity-40"
+        title="Attach files (PDF, documents, any type, max 25 MB)"
+        aria-label="Attach files"
+        disabled={!host}
+        onclick={() => docPicker?.click()}
+      ><Paperclip size={17} /></button>
+      <input bind:this={docPicker} type="file" multiple class="hidden" onchange={onPickFiles} />
       <div class="flex min-h-10 flex-1 items-center rounded-2xl border border-line bg-raised px-3.5 focus-within:border-accent/50">
         {#if recording}
           <div class="flex flex-1 items-center gap-2 py-2.5 text-[13px] text-danger">
@@ -380,13 +432,13 @@
             bind:value={text}
             onkeydown={onKey}
             rows="1"
-            placeholder={!host ? 'Pick an assistant' : photos.length ? 'Add a caption…' : `Message ${thread ?? host.name}…`}
+            placeholder={!host ? 'Pick an assistant' : photos.length || docs.length ? 'Add a caption…' : `Message ${thread ?? host.name}…`}
             disabled={!host}
             class="max-h-[200px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-snug outline-none placeholder:text-mute/70 md:text-[13px]"
           ></textarea>
         {/if}
       </div>
-      {#if rs.phase === 'idle' && (text.trim() || photos.length)}
+      {#if rs.phase === 'idle' && (text.trim() || photos.length || docs.length)}
         <button
           class="mb-0.5 rounded-full bg-accent p-2.5 text-panel shadow-sm transition-transform active:scale-95"
           onclick={submit}

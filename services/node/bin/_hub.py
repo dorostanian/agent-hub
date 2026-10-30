@@ -25,11 +25,12 @@ def text_arg(value: str) -> str:
     return sys.stdin.read() if value == "-" else value
 
 
-def post(path: str, body: dict) -> dict:
+def post(path: str, body: dict, timeout: float = 30) -> dict:
     return call(
         urllib.request.Request(
             NODE_URL + path, json.dumps(body).encode(), {"Content-Type": "application/json"}
-        )
+        ),
+        timeout,
     )
 
 
@@ -37,9 +38,9 @@ def get(path: str):
     return call(urllib.request.Request(NODE_URL + path))
 
 
-def call(req: urllib.request.Request):
+def call(req: urllib.request.Request, timeout: float = 30):
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         sys.exit(f"agent-hub: {e.code} {e.read().decode()[:300]}")

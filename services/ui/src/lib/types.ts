@@ -97,6 +97,9 @@ export type FormField = {
 
 export type FormSpec = { title?: string; submit?: string; fields: FormField[] };
 
+/** A file on a message: served at `url`, downloaded under its original `name`. */
+export type MsgFile = { url: string; name: string; size: number; type: string };
+
 export type Msg = {
   id: number;
   host: string;
@@ -114,6 +117,8 @@ export type Msg = {
   reactions: string[];
   audio_url: string | null;
   images?: string[] | null;
+  /** attachments (hub-notify --file, or the composer's file button) */
+  files?: MsgFile[] | null;
   user: string | null;
   /** kind "peer": the other assistant, and the shared #p id */
   peer?: string | null;

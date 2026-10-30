@@ -443,6 +443,71 @@ def test_photo_saved_and_injected(tmp_path):
     assert line == f"[#w9] [photo] {a} {b} hi"
 
 
+def test_file_saved_under_its_name_and_injected(tmp_path):
+    def handler(req: httpx.Request):
+        return httpx.Response(200, content=req.url.path.encode())
+
+    node = node_with(tmp_path, handler)
+    node.cfg.photo_dir = tmp_path / "photos"
+    files = [
+        {"url": "/media/a.pdf", "name": "Lease contract.pdf"},
+        {"url": "/media/b.pdf", "name": "Lease contract.pdf"},
+        {"url": "/media/c.bin", "name": ".."},
+    ]
+    asyncio.run(node.handle({"cmd": "file", "id": 9, "files": files, "text": "sign"}))
+    folder = (tmp_path / "files" / "w9").resolve()
+    a, b, c = folder / "Lease_contract.pdf", folder / "2-Lease_contract.pdf", folder / "file-3"
+    assert a.read_bytes() == b"/media/a.pdf" and b.read_bytes() == b"/media/b.pdf"
+    assert c.read_bytes() == b"/media/c.bin"
+    line = (tmp_path / "inbox.log").read_text().rstrip("\n").split("\t")[1]
+    assert line == f"[#w9] [file] {a} {b} {c} sign"
+
+
+def test_notify_uploads_files_after_the_message(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
+    from node.main import NotifyIn
+
+    sent = []
+
+    def handler(req: httpx.Request):
+        sent.append((req.url.path, req.content))
+        files = [{"name": "r.pdf"}] if req.url.path.endswith("/files") else None
+        return httpx.Response(200, json={"id": 4, "files": files})
+
+    doc = tmp_path / "r.pdf"
+    doc.write_bytes(b"%PDF-1.7")
+    node = node_with(tmp_path, handler)
+    m = asyncio.run(node.notify(NotifyIn(html="report", files=[str(doc)])))
+    assert m == {"id": 4, "files": [{"name": "r.pdf"}]}
+    assert [path for path, _ in sent] == [
+        "/api/nodes/n1/messages",
+        "/api/nodes/n1/messages/4/files",
+    ]
+    assert "files" not in json.loads(sent[0][1])
+    assert b'filename="r.pdf"' in sent[1][1] and b"application/pdf" in sent[1][1]
+    assert b"%PDF-1.7" in sent[1][1]
+    sent.clear()
+    monkeypatch.setattr("node.main.MAX_FILE_BYTES", 4)
+    for path, status in ((doc, 413), (tmp_path / "missing.pdf", 400)):
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(node.notify(NotifyIn(html="x", files=[str(path)])))
+        assert e.value.status_code == status
+    assert sent == []  # nothing sent when a file is missing or too large
+
+
+def test_hub_notify_file_arg(tmp_path, monkeypatch):
+    notify = load_script("hub-notify")
+    (tmp_path / "a.pdf").write_bytes(b"x")
+    (tmp_path / "b.txt").write_bytes(b"y")
+    monkeypatch.chdir(tmp_path)
+    body = notify.parse(["report", "w3", "--file", "a.pdf", "--file", str(tmp_path / "b.txt")])
+    assert body["files"] == [str(tmp_path / "a.pdf"), str(tmp_path / "b.txt")]
+    assert "files" not in notify.parse(["report"])
+    with pytest.raises(SystemExit):
+        notify.parse(["report", "--file", "missing.pdf"])
+
+
 STT = Path(__file__).resolve().parent.parent / "bin" / "stt-default"
 
 
@@ -1405,6 +1470,16 @@ def test_hub_thread_args_and_output(tmp_path):
             ht.parse(bad)
     a = ht.parse(["unsorted", "--after", "w40", "--limit", "50"])
     assert (a.after, a.limit) == (40, 50)
+    a = ht.parse(["merge", "t5", "#t9"])
+    assert (a.cmd, a.thread, a.into) == ("merge", 5, 9)
+    for bad in (["merge", "t5"], ["merge", "t5", "Car lease"]):
+        with pytest.raises(SystemExit):
+            ht.parse(bad)
+    calls = []
+    merged = {"id": 9, "title": "Car lease", "moved": 3}
+    ht.post = lambda path, body: calls.append((path, body)) or merged
+    assert ht.run(ht.parse(["merge", "t5", "t9"])) == ["merged t5 into t9 Car lease: moved 3"]
+    assert calls == [("/threads/5/merge", {"into": 9})]
     assert ht.parse(["unsorted"]).after == 0
 
     rows = ht.rows([{"id": 5, "title": "Hub threads", "count": 12}, {**TAX, "id": 12, "count": 1}])
@@ -1450,9 +1525,11 @@ def test_local_api_threads(tmp_path):
     api.get("/threads/unsorted", params={"after": 40, "limit": 50})
     api.post("/threads", json={"title": "Car lease", "ids": [1, 2]})
     api.post("/threads/5/messages", json={"ids": [7]})
+    api.post("/threads/5/merge", json={"into": 9})
     assert seen == [
         ("GET", "/api/nodes/n1/threads", "", None),
         ("GET", "/api/nodes/n1/threads/unsorted", "after=40&limit=50", None),
         ("POST", "/api/nodes/n1/threads", "", {"title": "Car lease", "ids": [1, 2]}),
         ("POST", "/api/nodes/n1/threads/5/messages", "", {"ids": [7]}),
+        ("POST", "/api/nodes/n1/threads/5/merge", "", {"into": 9}),
     ]

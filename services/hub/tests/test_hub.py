@@ -187,6 +187,58 @@ def test_voice_upload_transcript_and_prefs(client):
     assert a["audio_url"].endswith(".m4a")
 
 
+def test_node_attaches_files_to_its_message(client, app, monkeypatch):
+    client.post(f"{N}/register", json={})
+    out = client.post(f"{N}/messages", json={"html": "report"}).json()
+    assert out["files"] is None
+    q = app.state.broker.subscribe()
+    pdf = {"file": ("Q3 report.pdf", b"%PDF-1.4 x", "application/pdf")}
+    m = client.post(f"{N}/messages/{out['id']}/files", files=pdf).json()
+    [f] = m["files"]
+    assert (f["name"], f["size"], f["type"]) == ("Q3 report.pdf", 10, "application/pdf")
+    assert f["url"].startswith("/media/") and f["url"].endswith(".pdf")
+    got = client.get(f["url"])
+    assert got.content == b"%PDF-1.4 x" and got.headers["content-type"] == "application/pdf"
+    assert [d for e, d in drain(q) if e == "message"][-1]["files"] == m["files"]
+    # a page or script is kept as .bin (download only), under its plain name
+    page = {"file": ("../x.html", b"<script>", "text/html")}
+    m = client.post(f"{N}/messages/{out['id']}/files", files=page).json()
+    assert m["files"][1]["name"] == "x.html" and m["files"][1]["url"].endswith(".bin")
+    assert client.get("/api/hosts/test-node/messages").json()[-1]["files"] == m["files"]
+    monkeypatch.setattr("app.routes_ui.MAX_FILE_BYTES", 4)
+    big = {"file": ("a.pdf", b"12345", "application/pdf")}
+    r = client.post(f"{N}/messages/{out['id']}/files", files=big)
+    assert r.status_code == 413 and r.json()["detail"] == "a.pdf is larger than 25 MB"
+    monkeypatch.setattr("app.routes_node.MAX_FILES", 2)
+    txt = {"file": ("a.txt", b"a", "text/plain")}
+    assert client.post(f"{N}/messages/{out['id']}/files", files=txt).status_code == 400
+    theirs = client.post("/api/nodes/other/messages", json={"html": "x"}).json()
+    r = client.post(f"{N}/messages/{theirs['id']}/files", files=pdf)
+    assert r.status_code == 404
+
+
+def test_file_upload_from_composer_queued(client, monkeypatch):
+    client.post(f"{N}/register", json={})
+    files = [
+        ("files", ("Lease contract.pdf", b"%PDF-1.7", "application/pdf")),
+        ("files", ("notes.txt", b"hello", "text/plain")),
+    ]
+    m = client.post("/api/hosts/test-node/files", files=files, data={"text": " sign "}).json()
+    assert m["kind"] == "file" and m["text"] == "sign"
+    names = [(f["name"], f["size"]) for f in m["files"]]
+    assert names == [("Lease contract.pdf", 8), ("notes.txt", 5)]
+    assert client.get(m["files"][0]["url"]).content == b"%PDF-1.7"
+    [d] = pending(client)
+    assert d["cmd"] == "file" and d["files"] == m["files"] and d["text"] == "sign"
+    client.post(f"{N}/ack", json={"ids": [d["delivery"]]})
+    assert client.get("/api/hosts/test-node/messages").json()[-1]["delivered_at"]
+    monkeypatch.setattr("app.routes_ui.MAX_FILE_BYTES", 4)
+    big = [("files", ("a.zip", b"12345", "application/zip"))]
+    r = client.post("/api/hosts/test-node/files", files=big)
+    assert r.status_code == 413 and "a.zip" in r.json()["detail"]
+    assert pending(client) == []
+
+
 def test_markdownish_and_identity(client):
     client.post(f"{N}/register", json={})
     m = client.post(

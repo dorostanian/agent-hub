@@ -21,6 +21,7 @@ from .core import (
     get_host,
     host_json,
     iso,
+    merge_thread,
     move_message,
     msg_json,
     now,
@@ -43,6 +44,7 @@ from .schemas import (
     ControlIn,
     EffortIn,
     Links,
+    MergeIn,
     MessageMenuIn,
     MoveIn,
     PrefsIn,
@@ -76,6 +78,15 @@ IMAGE_EXT = {
 }
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
 MAX_PHOTOS = 10
+# hub-notify --file and the composer's file button. Only these extensions are kept on disk (a
+# PDF then opens in the browser); anything else (html, svg, scripts) is stored as .bin and only
+# downloads
+MAX_FILE_BYTES = 25 * 1024 * 1024
+MAX_FILES = 10
+FILE_EXT = set(
+    "pdf txt csv md json rtf ics eml zip doc docx xls xlsx ppt pptx odt ods odp"
+    " png jpg jpeg gif webp heic mp3 m4a wav mp4 mov".split()
+)
 SESSION_RECHECK = 15  # seconds between session checks on an open event stream
 
 
@@ -87,6 +98,29 @@ def save_media(request: Request, upload: UploadFile) -> str:
     media: Path = request.app.state.media_dir
     (media / name).write_bytes(upload.file.read())
     return f"/media/{name}"
+
+
+def file_name(upload: UploadFile) -> str:
+    """The original name without any folder, on one line."""
+    return " ".join(Path(upload.filename or "").name.split())[:200] or "file"
+
+
+def read_file(upload: UploadFile) -> bytes:
+    data = upload.file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(413, f"{file_name(upload)} is larger than 25 MB")
+    return data
+
+
+def save_file(request: Request, upload: UploadFile, data: bytes) -> dict:
+    """Store under a random name; the message keeps the original name, type and size."""
+    name = file_name(upload)
+    ext = Path(name).suffix.lstrip(".").lower()
+    target = f"{uuid.uuid4().hex}.{ext if ext in FILE_EXT else 'bin'}"
+    media: Path = request.app.state.media_dir
+    (media / target).write_bytes(data)
+    ctype = (upload.content_type or "").split(";")[0].strip()[:100] or "application/octet-stream"
+    return {"url": f"/media/{target}", "name": name, "size": len(data), "type": ctype}
 
 
 @router.get("/me")
@@ -190,6 +224,30 @@ async def photos(
     return msg_json(m, h.name)
 
 
+@router.post("/hosts/{name}/files")
+async def attach_files(
+    name: str,
+    request: Request,
+    files: list[UploadFile] = File(...),
+    text: str = Form(""),
+    reply_to: int | None = Form(None),
+    thread_id: int | None = Form(None),
+    s: Session = Depends(get_db),
+):
+    """Files from the composer (any type); the node saves them for the assistant."""
+    h = get_host(s, name)
+    if thread_id is not None:
+        own_thread(s, h, thread_id)
+    if len(files) > MAX_FILES:
+        raise HTTPException(400, f"at most {MAX_FILES} files per message")
+    blobs = [(f, read_file(f)) for f in files]
+    saved = [save_file(request, f, data) for f, data in blobs]
+    m = user_message(
+        request, s, h, "file", text.strip(), reply_to, files=saved, thread_id=thread_id, sort=True
+    )
+    return msg_json(m, h.name)
+
+
 @router.get("/hosts/{name}/threads")
 async def threads(name: str, s: Session = Depends(get_db)):
     return threads_json(s, get_host(s, name))
@@ -240,6 +298,15 @@ async def delete_thread(tid: int, request: Request, s: Session = Depends(get_db)
         publish_msg(request, m, h)
     publish_threads(request, s, h)
     return {"ok": True, "moved": len(moved)}
+
+
+@router.post("/threads/{tid}/merge")
+async def merge(tid: int, body: MergeIn, request: Request, s: Session = Depends(get_db)):
+    """Every message of the thread moves to thread `into`; the thread goes."""
+    t = s.get(Thread, tid)
+    if not t:
+        raise HTTPException(404, "thread not found")
+    return merge_thread(request, s, s.get(Host, t.host_id), t, body.into)
 
 
 @router.put("/messages/{mid}/thread")

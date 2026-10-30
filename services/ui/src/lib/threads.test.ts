@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, hasNew, inView, parseView, sortThreads, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, hasNew, inView, isAllShortcut, mergeQuestion, mergeTargets, parseView, sortThreads, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -76,4 +76,28 @@ test('bumpThread: a new message moves the stats, an update or a moved older mess
   assert.equal(mine.last_id, 13);
   assert.equal(bumpThread(t, { id: 10, direction: 'out', created_at: '2026-10-30T09:00:00Z' }), t);
   assert.equal(bumpThread(t, { id: 5, direction: 'out', created_at: '2026-10-28T09:00:00Z' }), t);
+});
+
+test('mergeTargets: every other thread, in strip order', () => {
+  const list = [thread({ id: 5, title: 'Hub' }), thread(), thread({ id: 9, title: 'Car' })];
+  assert.deepEqual(mergeTargets(list, 3).map((t) => t.id), [5, 9]);
+  assert.deepEqual(mergeTargets([thread()], 3), []);
+});
+
+test('mergeQuestion names both threads and the message count', () => {
+  assert.equal(
+    mergeQuestion(thread({ count: 4 }), { title: 'Car lease' }),
+    'Merge "Tax return" into "Car lease"? Its 4 messages move there and "Tax return" is deleted.',
+  );
+  assert.match(mergeQuestion(thread({ count: 1 }), { title: 'Car' }), /Its 1 message move/);
+});
+
+test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {
+  const key = (over: Partial<KeyboardEvent> = {}) => ({ key: 'a', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...over });
+  assert.equal(isAllShortcut(key({ metaKey: true }), false), true);
+  assert.equal(isAllShortcut(key({ ctrlKey: true, key: 'A' }), false), true);
+  assert.equal(isAllShortcut(key({ metaKey: true }), true), false);
+  assert.equal(isAllShortcut(key(), false), false);
+  assert.equal(isAllShortcut(key({ metaKey: true, shiftKey: true }), false), false);
+  assert.equal(isAllShortcut(key({ metaKey: true, key: 'k' }), false), false);
 });

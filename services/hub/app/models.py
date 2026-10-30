@@ -57,6 +57,8 @@ class Message(Base):
     reactions: Mapped[list] = mapped_column(JSON, default=list)
     audio_url: Mapped[str | None] = mapped_column(String(200))
     images: Mapped[list | None] = mapped_column(JSON)
+    # hub-notify --file attachments: [{"url", "name", "size", "type"}] (original name and type)
+    files: Mapped[list | None] = mapped_column(JSON)
     # peer messages (kind "peer"): the other assistant, and the shared #p id of the exchange
     peer: Mapped[str | None] = mapped_column(String(100))
     peer_ref: Mapped[int | None] = mapped_column()

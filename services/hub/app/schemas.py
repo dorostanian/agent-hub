@@ -46,6 +46,12 @@ class MoveIn(BaseModel):
     thread_id: int | None
 
 
+class MergeIn(BaseModel):
+    """Merge a thread into this one of the same host."""
+
+    into: int
+
+
 class NodeThreadIn(BaseModel):
     """hub-thread new/apply: find or create the thread by title, then sort `ids` into it."""
 

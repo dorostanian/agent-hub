@@ -14,6 +14,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
   - `[item] [button] <label> [re: <item>]` / `[item] [reply] <text> [re: <item>]` = answer to one item of a `--items` message
   - `[voice] <transcript>` = transcribed voice note (may contain transcription errors)
   - `[photo] <abs path> [<abs path> ...] <caption>` = photos saved locally: open them and use the caption as the request
+  - `[file] <abs path> [<abs path> ...] <caption>` = files the user attached (PDF, documents, any type), saved locally: read them and use the caption as the request
   - `[reply to #w<N>: ...]` at the end = a reply: treat the quoted original as the context (e.g. "draft a response" = respond to that quoted message)
 - `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send that agent the message.
 - `[web] stop process <id>` = stop that background shell (dev server, tunnel, watcher) with TaskStop.
@@ -31,6 +32,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - Reply to a `[voice]` message: answer only. Never repeat the user's words or the transcript (the app already shows it, and notifications must carry only the response). One reply per voice note.
 - Proactive updates (scheduled jobs, alerts) use `hub-notify "<html>"` without an id.
 - Threads: `--thread t<id>` or `--thread "<title>"` on `hub-notify` sorts the message (see Threads).
+- Files: `hub-notify "📎 <b>Report</b>" <id> --file /abs/path/report.pdf` attaches a file (PDF, document, image, any type, max 25 MB); repeat `--file` for more (max 10). The user opens or downloads it in the app.
 
 ### Format
 - HTML: `b`, `i`, `code`, `pre`, `blockquote`, `a`. Escape `& < >` in plain text. Max ~3500 chars per message, split if longer.
@@ -72,6 +74,7 @@ The app splits each chat into threads (topics): tabs All, Unsorted and one per t
 - Proactive messages (no id): `--thread` is optional. Each scheduled job uses one fixed title, e.g. `--thread "Morning brief"`, `"Mail watch"`, `"Check-in"`, `"Update"`. The same title always lands in the same thread.
 - Only sort Unsorted messages. A message the user placed in a thread (sent from its tab or moved there) never moves.
 - Sort later or fix: `hub-thread assign t<id> w<id> [w<id> ...]` (Unsorted only, replies follow). `hub-thread new "<title>" [w<id> ...]` finds or creates a thread and prints `t<id>`.
+- Merge (only when the user asks): `hub-thread merge t<a> t<b>` moves every message of t<a> into t<b> and deletes t<a>.
 
 ### Backfill (one-off)
 When the user asks to sort the chat history into threads:

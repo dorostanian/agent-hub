@@ -9,6 +9,7 @@ TAGS = {
     "select": "[select] ",
     "voice": "[voice] ",
     "photo": "[photo] ",
+    "file": "[file] ",
     "status": "[status] [button] ",  # a button on a pinned-status "Waiting on you" item
     "status_reply": "[status] [reply] ",  # typed reply to such an item
     "item": "[item] [button] ",  # a button on an item inside a message (hub-notify --items)
@@ -53,9 +54,10 @@ def format_inbound(p: dict) -> str:
     return line
 
 
-def format_photo(p: dict, paths: list[str]) -> str:
-    """`[#w<id>] [photo] <abs path> [<abs path> ...] <caption>`: paths first, caption last."""
-    return format_inbound({**p, "kind": "photo", "text": " ".join([*paths, p.get("text") or ""])})
+def format_photo(p: dict, paths: list[str], kind: str = "photo") -> str:
+    """`[#w<id>] [photo] <abs path> [<abs path> ...] <caption>`: paths first, caption last.
+    Files from the composer use the same line with `[file]`."""
+    return format_inbound({**p, "kind": kind, "text": " ".join([*paths, p.get("text") or ""])})
 
 
 def speakable(text: str, limit: int = 3000) -> str:

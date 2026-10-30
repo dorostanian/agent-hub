@@ -27,6 +27,25 @@ export function cleanTitle(title: string): string {
   return Array.from(one).slice(0, TITLE_MAX).join('').trim();
 }
 
+/** Threads a thread can be merged into: every other one, in strip order. */
+export function mergeTargets(threads: Thread[], from: number): Thread[] {
+  return threads.filter((t) => t.id !== from);
+}
+
+/** The confirm question before a merge. */
+export function mergeQuestion(from: Pick<Thread, 'title' | 'count'>, into: Pick<Thread, 'title'>): string {
+  const n = from.count === 1 ? '1 message' : `${from.count} messages`;
+  return `Merge "${from.title}" into "${into.title}"? Its ${n} move there and "${from.title}" is deleted.`;
+}
+
+/** ⌘/Ctrl + A outside text fields opens the All tab (inside one it still selects all). */
+export function isAllShortcut(
+  e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>,
+  editing: boolean,
+): boolean {
+  return !editing && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a';
+}
+
 /** Unseen assistant messages in a thread: newer than what this device saw in its tab; a tab never
  * opened here falls back to the host's read marker. */
 export function hasNew(t: Pick<Thread, 'last_out_id'>, seenId: number | undefined, lastReadId: number): boolean {
