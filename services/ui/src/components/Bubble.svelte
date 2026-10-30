@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { Bell, Bot, Check, ChevronUp, Copy, Ellipsis, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Copy, Ellipsis, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
   import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
   import { cardKind, dueOf, msgAnswered } from '../lib/status';
-  import { answer, isTouch, store } from '../lib/store.svelte';
+  import { answer, isTouch, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, longpress, plain, swipe } from '../lib/util';
   import FormView from './FormView.svelte';
@@ -251,6 +251,11 @@
       {#if m.pending && !m.failed}<LoaderCircle size={10} class="animate-spin" />{/if}
       {#if m.failed}<TriangleAlert size={11} class="text-danger" /> failed{/if}
       <span>{clock(m.created_at)}</span>
+      {#if m.thread_id && viewOf(m.host) === 'all'}
+        <button class="flex max-w-[10rem] items-center gap-0.5 rounded px-1 opacity-80 hover:text-ink hover:opacity-100" title="Open thread" onclick={() => setView(m.host, m.thread_id!)} data-thread-chip>
+          <Hash size={10} class="shrink-0" /><span class="truncate">{threadTitle(m.host, m.thread_id) ?? 'thread'}</span>
+        </button>
+      {/if}
       {#if rc}
         <span class="flex items-center text-[11px] leading-none {rc === 'delivered' ? 'text-mute' : ''}" title={RECEIPTS[rc].label} aria-label={RECEIPTS[rc].label} data-receipt={rc}>
           {#if rc === 'delivered'}<Check size={12} strokeWidth={2.25} />{:else}{RECEIPTS[rc].icon}{/if}
