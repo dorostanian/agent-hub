@@ -22,8 +22,19 @@ TAGS = {
     "br",
     "span",
     "tg-spoiler",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
 }
-HTML_HINT = re.compile(r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|tg-spoiler)\b[^>]*>", re.I)
+HTML_HINT = re.compile(
+    r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|tg-spoiler|table|tr|td|th)\b[^>]*>", re.I
+)
+# whitespace between table tags would show as blank lines under `white-space: pre-wrap`
+TABLE_TAG = r"</?(?:table|thead|tbody|tr|th|td)\b"
+TABLE_GAP = re.compile(rf"({TABLE_TAG}[^>]*>)\s+(?={TABLE_TAG})", re.I)
 
 
 def markdownish(text: str) -> str:
@@ -41,11 +52,17 @@ def markdownish(text: str) -> str:
 
 
 def render(text: str) -> str:
-    raw = text if HTML_HINT.search(text) else markdownish(text)
+    raw = TABLE_GAP.sub(r"\1", text) if HTML_HINT.search(text) else markdownish(text)
     return nh3.clean(
         raw,
         tags=TAGS,
-        attributes={"a": {"href"}, "code": {"class"}, "span": {"class"}},
+        attributes={
+            "a": {"href"},
+            "code": {"class"},
+            "span": {"class"},
+            "td": {"class"},
+            "th": {"class"},
+        },
         url_schemes={"http", "https", "mailto"},
         link_rel="noopener noreferrer nofollow",
         set_tag_attribute_values={"a": {"target": "_blank"}},

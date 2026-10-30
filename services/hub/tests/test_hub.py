@@ -265,6 +265,13 @@ def test_push_text_drops_quotes():
     assert push_text(html) == "☀️ Sunny, 18°C"
 
 
+def test_render_keeps_tables_without_gaps():
+    from app.render import render
+
+    out = render('<table>\n <tr><th>a</th><td class="best" onclick="x()">1</td></tr>\n</table>')
+    assert out == '<table><tbody><tr><th>a</th><td class="best">1</td></tr></tbody></table>'
+
+
 def test_read_receipts_delivered_on_ack_then_seen(client, app):
     client.post(f"{N}/register", json={})
     sent = client.post("/api/hosts/test-node/messages", json={"text": "hi"}).json()
