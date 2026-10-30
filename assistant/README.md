@@ -108,7 +108,7 @@ A launchd job calls `bin/assistant-prompt "[scheduled] <job>"`. That types the l
 
 Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, copy a plist, change the label, schedule and prompt, and describe the job in the rules. A shortcut command in the web app can send the same `[scheduled] ...` text on demand.
 
-`assistant-compact` runs every 5 min. When the session is idle and its context is past `COMPACT_AT`, it types `/compact`, so automatic compaction never starts mid-task. If "Compacting" stays on screen for 15+ min it posts an alert to the hub.
+`assistant-compact` runs every 5 min. When the session is idle and its context is past `COMPACT_AT`, it types `/compact` with a hint to keep one line per active thread, so automatic compaction never starts mid-task. If "Compacting" stays on screen for 15+ min it posts an alert to the hub.
 
 ## Guidelines (summary)
 

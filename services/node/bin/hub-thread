@@ -8,6 +8,8 @@
   hub-thread apply <plan.json|->                   [{"title": "...", "ids": ["w1", ...]}, ...]
   hub-thread merge t<a> t<b>                       move every message of t<a> into t<b>,
                                                    then delete t<a> (only on the user's ask)
+  hub-thread note t<id> ["<text>"|-]               print the thread's note, or replace it
+                                                   (max 600 chars, "" clears it)
 
 A sorted message takes its replies along. Messages already in a thread (placed or moved by the
 user, or sorted before) never move: they are reported as skipped.
@@ -21,6 +23,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import get, msg_id, post, text_arg, thread_id  # noqa: E402
+
+# the hub's limit for a thread note
+NOTE_MAX = 600
 
 
 def thread_arg(value: str) -> int:
@@ -101,6 +106,9 @@ def parse(argv: list[str]) -> argparse.Namespace:
     merge = sub.add_parser("merge")
     merge.add_argument("thread", type=thread_arg)
     merge.add_argument("into", type=thread_arg)
+    note = sub.add_parser("note")
+    note.add_argument("thread", type=thread_arg)
+    note.add_argument("text", nargs="?", help='the new note, "-" for stdin')
     return ap.parse_args(argv)
 
 
@@ -121,6 +129,14 @@ def run(a: argparse.Namespace) -> list[str]:
     if a.cmd == "merge":
         r = post(f"/threads/{a.thread}/merge", {"into": a.into})
         return [f"merged t{a.thread} into t{r['id']} {r['title']}: moved {r['moved']}"]
+    if a.cmd == "note":
+        if a.text is None:
+            return [get(f"/threads/{a.thread}/context?limit=0")["note"] or "(no note)"]
+        text = text_arg(a.text).strip()
+        if len(text) > NOTE_MAX:
+            raise SystemExit(f"hub-thread: the note has {len(text)} chars, max {NOTE_MAX}")
+        r = post(f"/threads/{a.thread}/note", {"note": text})
+        return [f"t{r['id']} {r['title']}: note {'set' if r['note'] else 'cleared'}"]
     text = text_arg(a.plan) if a.plan == "-" else Path(a.plan).read_text()
     out = []
     for t in plan_arg(text):

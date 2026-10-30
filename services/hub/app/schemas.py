@@ -59,6 +59,12 @@ class NodeThreadIn(BaseModel):
     ids: list[int] = Field(default_factory=list, max_length=2000)
 
 
+class NoteIn(BaseModel):
+    """hub-thread note: replaces the thread's note; "" clears it."""
+
+    note: str = Field(max_length=600)
+
+
 class AssignIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=2000)
 

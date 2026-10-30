@@ -333,3 +333,38 @@ def test_message_filters(client):
     assert listed(thread=tax["id"], before=ids[6], limit=10) == ["t0", "t1", "t2"]
     assert len(listed()) == 8
     assert client.get(f"{H}/messages", params={"thread": "x"}).status_code == 422
+
+
+def test_node_thread_note_and_context(client):
+    setup(client)
+    tax = new_thread(client, "Tax return")
+    first = send(client, "<b>file</b> the\n  VAT one", thread_id=tax["id"])
+    notify(client, "on it " + "y" * 300, reply_to=first["id"])
+    send(client, "elsewhere")
+    last = send(client, "and the car?", thread_id=tax["id"])
+
+    ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"before": last["id"]}).json()
+    assert (ctx["id"], ctx["title"], ctx["note"]) == (tax["id"], "Tax return", "")
+    msgs = ctx["messages"]
+    assert [(m["direction"], m["text"][:12]) for m in msgs] == [
+        ("in", "file the VAT"),
+        ("out", "on it yyyyyy"),
+    ]
+    assert msgs[0]["created_at"] == first["created_at"] and msgs[0]["kind"] == "text"
+    assert len(msgs[1]["text"]) == 200 and msgs[1]["text"].endswith("…")
+    # latest first by limit, still oldest first; 0 = up to the newest
+    ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 2}).json()
+    assert [m["text"] for m in ctx["messages"]][1] == "and the car?"
+
+    r = client.put(f"{N}/threads/{tax['id']}/note", json={"note": "  Decided: file in May. "})
+    assert r.json() == {"id": tax["id"], "title": "Tax return", "note": "Decided: file in May."}
+    ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 0}).json()
+    assert ctx["note"] == "Decided: file in May." and ctx["messages"] == []
+    assert client.put(f"{N}/threads/{tax['id']}/note", json={"note": "x" * 601}).status_code == 422
+    client.put(f"{N}/threads/{tax['id']}/note", json={"note": ""})
+    assert client.get(f"{N}/threads/{tax['id']}/context").json()["note"] == ""
+
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    assert client.get(f"{N}/threads/{theirs['id']}/context").status_code == 404
+    assert client.put(f"{N}/threads/{theirs['id']}/note", json={"note": "x"}).status_code == 404

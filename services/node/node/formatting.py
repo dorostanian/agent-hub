@@ -2,6 +2,7 @@
 
 import html
 import re
+from datetime import date, datetime
 
 TAGS = {
     "button": "[button] ",
@@ -19,6 +20,12 @@ TAGS = {
 
 
 CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
+# thread context (2026-10-30): at most this many characters of note plus messages
+CONTEXT_CHARS = 1500
+# typed after /compact (node and assistant-compact), so the summary keeps the threads apart
+COMPACT_HINT = (
+    "Keep one line per active hub thread: t<id> <title>: decisions, open items, next step."
+)
 
 
 def one_line(text: str) -> str:
@@ -45,10 +52,42 @@ def thread_tag(p: dict) -> str:
     return f"[unsorted: {picks}] "
 
 
+def stamp(at: str | None, today: date | None = None) -> str:
+    """`09:58` today, `10-28 09:58` before (local time) for a hub UTC time."""
+    try:
+        t = datetime.fromisoformat((at or "").replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return "?"
+    return t.strftime("%H:%M" if t.date() == (today or date.today()) else "%m-%d %H:%M")
+
+
+def context_lines(ctx: dict, today: date | None = None) -> list[str]:
+    """`note: ...`, then `me|you hh:mm: text` per message, oldest first (me = the user, you = the
+    assistant). The oldest messages are left out while the lines exceed CONTEXT_CHARS."""
+    note = [f"note: {one_line(ctx['note'])}"] if ctx.get("note") else []
+    msgs = []
+    for m in ctx.get("messages") or []:
+        who = "me" if m.get("direction") == "in" else "you"
+        if m.get("peer"):
+            who = f"peer {m['peer']}"
+        kind = f"[{m['kind']}] " if m.get("kind") not in ("text", "peer", None) else ""
+        msgs.append(f"{who} {stamp(m.get('created_at'), today)}: {kind}{one_line(m['text'])}")
+    while msgs and sum(len(x) + 3 for x in note + msgs) > CONTEXT_CHARS:
+        msgs.pop(0)
+    return note + msgs
+
+
+def context_tag(tid: int, body: str) -> str:
+    """`[context t3: note: ... ↵ me 09:58: ...] `, or with a file: `[context t3: read <path>] `."""
+    return f"[context t{tid}: {body}] "
+
+
 def format_inbound(p: dict) -> str:
-    """`[#w<id>] [thread ...] [kind] text [reply to #w<N>: ...]` (without the `[web] ` prefix)."""
+    """`[#w<id>] [thread ...] [context ...] [kind] text [reply to #w<N>: ...]` (without the
+    `[web] ` prefix). `context`: the thread's context tag, when the node added one."""
     kind = TAGS.get(p.get("kind", "text"), "")
-    line = f"[#w{p['id']}] {thread_tag(p)}{kind}{one_line(p.get('text') or '')}"
+    text = one_line(p.get("text") or "")
+    line = f"[#w{p['id']}] {thread_tag(p)}{p.get('context') or ''}{kind}{text}"
     if p.get("reply_to"):
         line += f" [reply to #w{p['reply_to']}: {one_line(p.get('reply_text') or '')[:300]}]"
     return line

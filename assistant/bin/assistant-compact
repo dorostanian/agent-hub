@@ -46,5 +46,7 @@ for line in sys.stdin:
     u = m.get('usage') if isinstance(m, dict) else None
     if u: n = u.get('input_tokens', 0) + u.get('cache_creation_input_tokens', 0) + u.get('cache_read_input_tokens', 0)
 print(n)")
-[ "${ctx:-0}" -ge "$COMPACT_AT" ] && "$(dirname "$0")/assistant-prompt" "/compact"
+# Same text as COMPACT_HINT in services/node/node/formatting.py: the summary keeps the threads apart.
+hint="Keep one line per active hub thread: t<id> <title>: decisions, open items, next step."
+[ "${ctx:-0}" -ge "$COMPACT_AT" ] && "$(dirname "$0")/assistant-prompt" "/compact $hint"
 exit 0

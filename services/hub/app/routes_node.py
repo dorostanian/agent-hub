@@ -48,6 +48,7 @@ from .schemas import (
     InfoIn,
     MergeIn,
     NodeThreadIn,
+    NoteIn,
     NotifyIn,
     PeerIn,
     ReactIn,
@@ -61,6 +62,12 @@ from .tts import TTSError, get_voice
 
 router = APIRouter(prefix="/api/nodes/{name}")
 NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+# thread context: characters kept per message (pasted and voice text stays short)
+CONTEXT_TEXT = 200
+
+
+def clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def node_host(s: Session, name: str):
@@ -380,6 +387,48 @@ async def node_merge(
     """hub-thread merge: every message of the thread moves to thread `into`; the thread goes."""
     h = node_host(s, name)
     return merge_thread(request, s, h, own_thread(s, h, tid), body.into)
+
+
+@router.put("/threads/{tid}/note")
+async def node_note(name: str, tid: int, body: NoteIn, s: Session = Depends(get_db)):
+    """hub-thread note: replace the thread's note ("" clears it)."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    t.note = body.note.strip()
+    s.commit()
+    return {"id": t.id, "title": t.title, "note": t.note}
+
+
+@router.get("/threads/{tid}/context")
+async def node_context(
+    name: str, tid: int, before: int = 0, limit: int = 6, s: Session = Depends(get_db)
+):
+    """The thread's note and its latest `limit` messages before message `before` (0: up to the
+    newest), oldest first, as short plain text. The node puts them in front of a message when
+    the assistant comes back to the thread (2026-10-30)."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    s.commit()
+    q = select(Message).where(Message.thread_id == t.id)
+    if before:
+        q = q.where(Message.id < before)
+    rows = list(s.scalars(q.order_by(Message.id.desc()).limit(max(0, min(limit, 50)))))
+    return {
+        "id": t.id,
+        "title": t.title,
+        "note": t.note,
+        "messages": [
+            {
+                "id": m.id,
+                "direction": m.direction,
+                "kind": m.kind,
+                "peer": m.peer,
+                "created_at": iso(m.created_at),
+                "text": clip(" ".join((plain(m.html) or m.text).split()), CONTEXT_TEXT),
+            }
+            for m in reversed(rows)
+        ],
+    }
 
 
 @router.get("/threads/unsorted")

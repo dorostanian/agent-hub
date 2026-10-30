@@ -1541,3 +1541,163 @@ def test_local_api_threads(tmp_path):
         ("POST", "/api/nodes/n1/threads/5/messages", "", {"ids": [7]}),
         ("POST", "/api/nodes/n1/threads/5/merge", "", {"into": 9}),
     ]
+    seen.clear()
+    api.get("/threads/5/context", params={"limit": 0})
+    api.post("/threads/5/note", json={"note": "next: pay"})
+    assert seen == [
+        ("GET", "/api/nodes/n1/threads/5/context", "before=0&limit=0", None),
+        ("PUT", "/api/nodes/n1/threads/5/note", "", {"note": "next: pay"}),
+    ]
+
+
+def local(at: str, fmt: str = "%H:%M") -> str:
+    from datetime import datetime
+
+    return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone().strftime(fmt)
+
+
+def test_context_lines():
+    from datetime import date, datetime
+
+    from node.formatting import CONTEXT_CHARS, context_lines, stamp
+
+    at, old = "2026-10-30T09:58:00Z", "2026-10-28T14:02:00Z"
+    today = datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone().date()
+    assert stamp(at, today) == local(at) and stamp(old, today) == local(old, "%m-%d %H:%M")
+    assert stamp("nope") == "?" and stamp(None, date.today()) == "?"
+    msgs = [
+        {"direction": "in", "kind": "voice", "created_at": at, "text": "file it\x1b now"},
+        {"direction": "out", "kind": "text", "created_at": at, "text": "done"},
+        {"direction": "in", "kind": "peer", "peer": "bmw", "created_at": old, "text": "hi"},
+    ]
+    assert context_lines({"note": "next:\n pay", "messages": msgs}, today) == [
+        "note: next: ↵ pay",
+        f"me {local(at)}: [voice] file it now",
+        f"you {local(at)}: done",
+        f"peer bmw {local(old, '%m-%d %H:%M')}: hi",
+    ]
+    assert context_lines({"note": "", "messages": []}) == [] and context_lines({}) == []
+    # over the limit: the oldest messages go, the note stays
+    many = [{"direction": "in", "created_at": at, "text": f"{i} " + "x" * 200} for i in range(9)]
+    lines = context_lines({"note": "n" * 600, "messages": many}, today)
+    assert lines[0] == "note: " + "n" * 600 and lines[-1].startswith(f"me {local(at)}: 8 x")
+    assert sum(len(x) + 3 for x in lines) <= CONTEXT_CHARS and len(lines) == 5
+
+
+def context_node(tmp_path, ctx: dict | None = None):
+    """A node with an inbox log whose hub answers thread context requests with `ctx`."""
+    asked = []
+
+    def handler(req: httpx.Request):
+        if req.url.path.endswith("/context"):
+            asked.append((req.url.path, dict(req.url.params)))
+            if ctx is None:
+                return httpx.Response(500)
+            return httpx.Response(200, json=ctx)
+        return httpx.Response(200, json={})
+
+    node = node_with(tmp_path, handler)
+    node.cfg.photo_dir = tmp_path / "photos"
+    return node, asked
+
+
+def inbox(tmp_path) -> list[str]:
+    return [r.split("\t", 1)[1] for r in (tmp_path / "inbox.log").read_text().splitlines()]
+
+
+def test_thread_context_on_switch_and_after_a_quiet_spell(tmp_path):
+    at = "2026-10-30T09:58:00Z"
+    msgs = [{"direction": "in", "kind": "text", "created_at": at, "text": "VAT?"}]
+    node, asked = context_node(tmp_path, {"note": "next: pay", "messages": msgs})
+    car = {"id": 5, "title": "Car lease"}
+
+    def send(mid, thread=None, **extra):
+        p = {"cmd": "deliver", "id": mid, "kind": "text", "text": f"m{mid}", **extra}
+        asyncio.run(node.handle({**p, "thread": thread} if thread else p))
+
+    send(1, TAX)
+    send(2, TAX)
+    send(3, car)
+    send(4, TAX)
+    send(5)
+    send(6, TAX)
+    ctx = f"[context t3: note: next: pay ↵ me {local(at)}: VAT?] "
+    assert inbox(tmp_path) == [
+        f"[#w1] [thread t3: Tax return] {ctx}m1",
+        "[#w2] [thread t3: Tax return] m2",
+        f"[#w3] [thread t5: Car lease] {ctx.replace('t3', 't5')}m3",
+        f"[#w4] [thread t3: Tax return] {ctx}m4",
+        "[#w5] m5",
+        f"[#w6] [thread t3: Tax return] {ctx}m6",
+    ]
+    assert asked[0] == ("/api/nodes/n1/threads/3/context", {"before": "1", "limit": "6"})
+    assert [a[0].split("/")[-2] for a in asked] == ["3", "5", "3", "3"]
+
+    from node.main import CONTEXT_GAP
+
+    node = context_node(tmp_path)[0]
+    assert node.context_due(3, 0.0) and not node.context_due(3, 10.0)
+    assert not node.context_due(3, 10.0 + CONTEXT_GAP) and node.context_due(
+        3, 11.0 + 2 * CONTEXT_GAP
+    )
+    assert not node.context_due(None, 0.0) and node.context_due(3, 0.0)
+
+
+def test_thread_context_long_goes_to_a_file_and_errors_skip_it(tmp_path):
+    at = "2026-10-30T09:58:00Z"
+    msgs = [{"direction": "out", "kind": "text", "created_at": at, "text": "y" * 200}] * 6
+    node, _ = context_node(tmp_path, {"note": "next: pay", "messages": msgs})
+    voice = {"cmd": "deliver", "id": 8, "kind": "voice", "text": "go", "thread": TAX}
+    asyncio.run(node.handle(voice))
+    path = tmp_path / "long" / "w8-context.txt"
+    assert inbox(tmp_path) == [
+        f"[#w8] [thread t3: Tax return] [context t3: read {path}] [voice] go"
+    ]
+    lines = path.read_text().splitlines()
+    assert lines[:2] == ["[context t3: Tax return]", "note: next: pay"] and len(lines) == 8
+
+    # hub error or nothing stored: the plain line
+    node, asked = context_node(tmp_path / "b")
+    (tmp_path / "b").mkdir()
+    asyncio.run(node.handle({**voice, "id": 9}))
+    assert asked and inbox(tmp_path / "b") == ["[#w9] [thread t3: Tax return] [voice] go"]
+    node, _ = context_node(tmp_path / "c", {"note": "", "messages": []})
+    (tmp_path / "c").mkdir()
+    asyncio.run(node.handle({**voice, "id": 9}))
+    assert inbox(tmp_path / "c") == ["[#w9] [thread t3: Tax return] [voice] go"]
+
+
+def test_compact_from_the_app_asks_to_keep_threads(tmp_path, monkeypatch):
+    from node.formatting import COMPACT_HINT
+
+    typed = []
+    monkeypatch.setattr(tmux, "send_text", lambda target, text: typed.append(text))
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
+    monkeypatch.setattr(node, "pane", lambda: "❯ ")
+    asyncio.run(node.handle({"cmd": "raw", "text": "/compact"}))
+    asyncio.run(node.handle({"cmd": "raw", "text": "/compact focus on x"}))
+    monkeypatch.setattr(tmux, "is_opencode", lambda pane: True)
+    asyncio.run(node.handle({"cmd": "raw", "text": "/compact"}))
+    assert typed == [f"/compact {COMPACT_HINT}", "/compact focus on x", "/compact"]
+
+
+def test_hub_thread_note(monkeypatch):
+    ht = load_script("hub-thread")
+    a = ht.parse(["note", "#t5", "next: pay"])
+    assert (a.cmd, a.thread, a.text) == ("note", 5, "next: pay")
+    assert ht.parse(["note", "t5"]).text is None
+    with pytest.raises(SystemExit):
+        ht.parse(["note", "Car lease", "x"])
+    calls = []
+    ht.post = lambda path, body: calls.append((path, body)) or {"id": 5, "title": "Car", **body}
+    ht.get = lambda path: calls.append((path, None)) or {"note": ""}
+    assert ht.run(ht.parse(["note", "t5", "  next: pay "])) == ["t5 Car: note set"]
+    assert ht.run(ht.parse(["note", "t5", ""])) == ["t5 Car: note cleared"]
+    assert ht.run(ht.parse(["note", "t5"])) == ["(no note)"]
+    assert calls == [
+        ("/threads/5/note", {"note": "next: pay"}),
+        ("/threads/5/note", {"note": ""}),
+        ("/threads/5/context?limit=0", None),
+    ]
+    with pytest.raises(SystemExit, match="601 chars"):
+        ht.run(ht.parse(["note", "t5", "x" * 601]))

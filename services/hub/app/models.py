@@ -87,6 +87,9 @@ class Thread(Base):
     host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id"), index=True)
     title: Mapped[str] = mapped_column(String(60))
     created_at: Mapped[datetime] = mapped_column(DateTime)
+    # hub-thread note (2026-10-30): the assistant's running summary (decisions, open items, next
+    # step), shown to it with the thread's latest messages when it comes back to the thread
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 class Delivery(Base):

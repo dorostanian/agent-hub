@@ -23,7 +23,15 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
 from . import account, agents, commands, config, effort, info, knowledge, restart, sysstat, tmux
-from .formatting import format_inbound, format_photo, one_line, speakable
+from .formatting import (
+    COMPACT_HINT,
+    context_lines,
+    context_tag,
+    format_inbound,
+    format_photo,
+    one_line,
+    speakable,
+)
 
 log = logging.getLogger("agent-hub-node")
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
@@ -44,6 +52,11 @@ SYSTEM_SECONDS = 30
 MAX_FILE_BYTES = 25 * 1024 * 1024
 # the pane is checked for a usage limit (backup account switch) this often
 ACCOUNT_SECONDS = 10
+# thread context (2026-10-30): a user message in a thread gets the thread's note and latest
+# messages when the one before it went to another thread (or none since the node started), or
+# when this thread was quiet for CONTEXT_GAP seconds
+CONTEXT_GAP = 30 * 60
+CONTEXT_MESSAGES = 6
 
 
 class NotifyIn(BaseModel):
@@ -108,6 +121,10 @@ class FactIn(BaseModel):
 
 class FileIn(BaseModel):
     file: str
+
+
+class NoteIn(BaseModel):
+    note: str
 
 
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:
@@ -177,6 +194,9 @@ class Node:
         # backup account: switch state (kept across node restarts) and what goes to the hub
         self.account = account.load(cfg.account_state)
         self.account_info: dict | None = None
+        # thread context: the thread of the last user message typed, and when each got one
+        self.last_thread: int | None = None
+        self.thread_at: dict[int, float] = {}
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -226,6 +246,42 @@ class Node:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         return f"{head} (long message, {len(text)} chars: read {path})"
+
+    def context_due(self, tid: int | None, now: float) -> bool:
+        """Whether a user message in thread `tid` (None: no thread) gets the thread's context;
+        it becomes the last one typed either way."""
+        due = tid is not None and (
+            tid != self.last_thread or now - self.thread_at[tid] > CONTEXT_GAP
+        )
+        self.last_thread = tid
+        if tid is not None:
+            self.thread_at[tid] = now
+        return due
+
+    async def thread_line(self, p: dict, build) -> str:
+        """build(p), with the thread's context tag when due (see CONTEXT_GAP). A tag that would
+        make the line long goes to long/w<id>-context.txt and the line points at it."""
+        t = p.get("thread")
+        tid = t.get("id") if isinstance(t, dict) else None
+        if not self.context_due(tid, time.monotonic()):
+            return build(p)
+        try:
+            params = {"before": p["id"], "limit": CONTEXT_MESSAGES}
+            r = await self.client.get(f"/threads/{tid}/context", params=params, timeout=5)
+            r.raise_for_status()
+            lines = context_lines(r.json())
+        except Exception as e:  # noqa: BLE001
+            log.warning("context of t%s failed: %s", tid, e)
+            return build(p)
+        if not lines:
+            return build(p)
+        line = build({**p, "context": context_tag(tid, " ↵ ".join(lines))})
+        if len(line) + len("[web] ") <= LONG_CHARS:
+            return line
+        path = self.cfg.photo_dir.parent / "long" / f"w{p['id']}-context.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join([f"[context t{tid}: {one_line(t.get('title') or '')}]", *lines]))
+        return build({**p, "context": context_tag(tid, f"read {path}")})
 
     async def inject(self, line: str, prefix: str = "[web] ") -> None:
         if self.cfg.inbox_log:
@@ -433,23 +489,28 @@ class Node:
             # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
             await self.deliver(p["id"], one_line(p["line"]), prefix="")
         elif cmd == "deliver":
-            await self.deliver(p["id"], format_inbound(p))
+            await self.deliver(p["id"], await self.thread_line(p, format_inbound))
         elif cmd == "voice":
             text = await self.transcribe(p["audio_url"])
             await self.client.post(f"/messages/{p['id']}/transcript", json={"text": text})
-            await self.deliver(p["id"], format_inbound({**p, "kind": "voice", "text": text}))
+            voice = {**p, "kind": "voice", "text": text}
+            await self.deliver(p["id"], await self.thread_line(voice, format_inbound))
         elif cmd == "photo":
             paths = await self.save_photos(p["id"], p.get("images") or [])
-            await self.deliver(p["id"], format_photo(p, paths))
+            await self.deliver(p["id"], await self.thread_line(p, lambda q: format_photo(q, paths)))
         elif cmd == "file":
             paths = await self.save_files(p["id"], p.get("files") or [])
-            await self.deliver(p["id"], format_photo(p, paths, kind="file"))
+            line = await self.thread_line(p, lambda q: format_photo(q, paths, kind="file"))
+            await self.deliver(p["id"], line)
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
         elif cmd == "restart":
             await self.restart()
         elif cmd == "raw":
-            await asyncio.to_thread(tmux.send_text, target, one_line(p["text"]))
+            text = one_line(p["text"])
+            if text == "/compact" and not tmux.is_opencode(await asyncio.to_thread(self.pane)):
+                text = f"/compact {COMPACT_HINT}"
+            await asyncio.to_thread(tmux.send_text, target, text)
         elif cmd == "set_commands":
             commands.save(self.cfg.commands_file, p["commands"])
             await self.client.put(
@@ -848,6 +909,14 @@ class Node:
         @api.post("/threads/{tid}/merge")
         async def thread_merge(tid: int, body: MergeIn):
             return await forward("POST", f"/threads/{tid}/merge", body)
+
+        @api.get("/threads/{tid}/context")
+        async def thread_context(tid: int, before: int = 0, limit: int = CONTEXT_MESSAGES):
+            return await fetch(f"/threads/{tid}/context", before=before, limit=limit)
+
+        @api.post("/threads/{tid}/note")
+        async def thread_note(tid: int, body: NoteIn):
+            return await forward("PUT", f"/threads/{tid}/note", body)
 
         k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
 
