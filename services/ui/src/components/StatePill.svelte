@@ -24,7 +24,7 @@
 </script>
 
 <span
-  class="inline-flex min-w-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium {tone}"
+  class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium {tone}"
   title={doing ? `${state}: ${doing.title}` : undefined}
 >
   {#if online && state === 'waiting'}
