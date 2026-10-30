@@ -19,8 +19,10 @@
   let strip: HTMLElement | undefined = $state();
 
   // another assistant has its own threads: close the merge dialog
+  // (keyed on the name: the host object is replaced on every status update)
+  const hostName = $derived(host?.name);
   $effect(() => {
-    void host?.name;
+    void hostName;
     merging = null;
   });
 

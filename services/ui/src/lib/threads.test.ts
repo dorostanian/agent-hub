@@ -82,14 +82,19 @@ test('mergeTargets: every other thread, in strip order', () => {
   const list = [thread({ id: 5, title: 'Hub' }), thread(), thread({ id: 9, title: 'Car' })];
   assert.deepEqual(mergeTargets(list, 3).map((t) => t.id), [5, 9]);
   assert.deepEqual(mergeTargets([thread()], 3), []);
+  assert.deepEqual(mergeTargets(list, [3, 5]).map((t) => t.id), [9]);
 });
 
 test('mergeNote names both threads and the message count', () => {
   assert.equal(
-    mergeNote(thread({ count: 4 }), { title: 'Car lease' }),
+    mergeNote([thread({ count: 4 })], { title: 'Car lease' }),
     '4 messages move from "Tax return" into "Car lease", "Tax return" is removed.',
   );
-  assert.match(mergeNote(thread({ count: 1 }), { title: 'Car' }), /^1 message moves from/);
+  assert.match(mergeNote([thread({ count: 1 })], { title: 'Car' }), /^1 message moves from/);
+  assert.equal(
+    mergeNote([thread({ count: 2 }), thread({ title: 'Car', count: 1 })], { title: 'Hub' }),
+    '3 messages move from "Tax return", "Car" into "Hub", "Tax return", "Car" are removed.',
+  );
 });
 
 test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {

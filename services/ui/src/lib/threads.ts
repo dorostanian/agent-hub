@@ -28,14 +28,17 @@ export function cleanTitle(title: string): string {
 }
 
 /** Threads a thread can be merged into: every other one, in strip order. */
-export function mergeTargets(threads: Thread[], from: number): Thread[] {
-  return threads.filter((t) => t.id !== from);
+export function mergeTargets(threads: Thread[], from: number | number[]): Thread[] {
+  const skip = Array.isArray(from) ? from : [from];
+  return threads.filter((t) => !skip.includes(t.id));
 }
 
 /** What a merge does, shown above its Merge button. */
-export function mergeNote(from: Pick<Thread, 'title' | 'count'>, into: Pick<Thread, 'title'>): string {
-  const n = from.count === 1 ? '1 message moves' : `${from.count} messages move`;
-  return `${n} from "${from.title}" into "${into.title}", "${from.title}" is removed.`;
+export function mergeNote(from: Pick<Thread, 'title' | 'count'>[], into: Pick<Thread, 'title'>): string {
+  const count = from.reduce((n, t) => n + t.count, 0);
+  const n = count === 1 ? '1 message moves' : `${count} messages move`;
+  const names = from.map((t) => `"${t.title}"`).join(', ');
+  return `${n} from ${names} into "${into.title}", ${names} ${from.length === 1 ? 'is' : 'are'} removed.`;
 }
 
 /** ⌘/Ctrl + A outside text fields opens the All tab (inside one it still selects all). */

@@ -7,17 +7,17 @@
 
   // opened fresh each time, so `start` only sets the first pick
   let { host, threads, start, onclose }: { host: string; threads: Thread[]; start: number; onclose: () => void } = $props();
-  let from = $state(untrack(() => start));
+  let from = $state<number[]>(untrack(() => [start]));
   let into = $state<number | null>(null);
   let busy = $state(false);
-  const source = $derived(threads.find((t) => t.id === from));
+  const sources = $derived(threads.filter((t) => from.includes(t.id)));
   const targets = $derived(mergeTargets(threads, from));
   const target = $derived(targets.find((t) => t.id === into));
 
   async function submit() {
-    if (!source || !target || busy) return;
+    if (!sources.length || !target || busy) return;
     busy = true;
-    await mergeThread(host, source, target);
+    for (const s of sources) await mergeThread(host, s, target);
     onclose();
   }
 
@@ -39,18 +39,21 @@
     <h2 id="merge-title" class="mb-3 flex items-center gap-1.5 text-[13px] font-semibold">
       <Merge size={14} class="text-accent" /> Merge threads
     </h2>
-    <label class="mb-1 block text-[11px] text-mute" for="merge-from">Thread to merge</label>
-    <select
-      id="merge-from"
-      bind:value={from}
-      class="mb-3 w-full rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[16px] outline-none focus:border-accent/50 md:text-[12px]"
-    >
+    <div class="mb-1 text-[11px] text-mute" id="merge-from">Threads to merge</div>
+    <div class="mb-3 max-h-48 space-y-0.5 overflow-y-auto" role="group" aria-labelledby="merge-from">
       {#each threads as t (t.id)}
-        <option value={t.id}>{t.title} · {t.count} message{t.count === 1 ? '' : 's'}</option>
+        <label
+          class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] transition-colors
+            {from.includes(t.id) ? 'bg-accent-soft text-ink' : 'text-mute hover:bg-line/40 hover:text-ink'}"
+        >
+          <input type="checkbox" value={t.id} bind:group={from} disabled={into === t.id} class="accent-accent" />
+          <span class="min-w-0 flex-1 truncate">{t.title}</span>
+          <span class="shrink-0 text-[10.5px] text-mute">{t.count}</span>
+        </label>
       {/each}
-    </select>
+    </div>
     <div class="mb-1 text-[11px] text-mute" id="merge-into">Into</div>
-    <div class="max-h-60 space-y-0.5 overflow-y-auto" role="radiogroup" aria-labelledby="merge-into">
+    <div class="max-h-48 space-y-0.5 overflow-y-auto" role="radiogroup" aria-labelledby="merge-into">
       {#each targets as t (t.id)}
         <label
           class="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12px] transition-colors
@@ -62,16 +65,16 @@
         </label>
       {/each}
     </div>
-    {#if source && target}
-      <p class="mt-3 text-[11.5px] text-mute">{mergeNote(source, target)}</p>
+    {#if sources.length && target}
+      <p class="mt-3 text-[11.5px] text-mute">{mergeNote(sources, target)}</p>
     {/if}
     <div class="mt-4 flex justify-end gap-2">
       <button class="rounded-lg border border-line px-3 py-1.5 text-[12px] text-mute hover:text-ink" onclick={onclose}>Cancel</button>
       <button
         class="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-panel disabled:opacity-40"
-        disabled={!target || busy}
+        disabled={!sources.length || !target || busy}
         onclick={submit}
-      >Merge</button>
+      >Merge{sources.length > 1 ? ` ${sources.length}` : ''}</button>
     </div>
   </div>
 </div>
