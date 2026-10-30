@@ -12,6 +12,8 @@ self.addEventListener('push', (e) => {
           else await self.navigator.clearAppBadge();
         } catch {}
       }
+      // tell the hub this push reached the device (the push service's 201 only means it was queued)
+      fetch('/api/push/seen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tag: d.tag || '' }) }).catch(() => {});
       await self.registration.showNotification(d.title || 'Agent Hub', {
         body: d.body || '',
         tag: d.tag,

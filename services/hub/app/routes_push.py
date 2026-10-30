@@ -176,3 +176,9 @@ async def presence(body: PresenceIn, request: Request):
     visible = body.visible if body.visible is not None else body.host is not None
     request.app.state.pusher.presence[body.device_id] = (body.host, visible, time.monotonic())
     return {"ok": True}
+
+
+@router.post("/seen")
+async def seen(body: dict):
+    """A device's service worker got a push; the access log line tells delivery from display problems."""
+    return {"ok": True}
