@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Gauge, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Gauge, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
   import { currentHost, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, processCounts } from '../lib/effort';
   import { workingOnTitle } from '../lib/status';
   import { tone } from '../lib/system';
-  import { usageRows, usageStale, usageTitle } from '../lib/usage';
+  import { accountTitle, usageRows, usageStale, usageTitle } from '../lib/usage';
   import EffortIcon from './EffortIcon.svelte';
   import NeedsYouButton from './NeedsYouButton.svelte';
   import Processes from './Processes.svelte';
@@ -23,6 +23,7 @@
   const plan = $derived(host?.system?.usage);
   const planRows = $derived(usageRows(plan, store.now));
   const planStale = $derived(!!plan && usageStale(plan, store.now));
+  const acct = $derived(host?.system?.account);
   let showDone = $state(false);
   let showSched = $state(false);
   let showProcs = $state(false);
@@ -41,6 +42,16 @@
         <div class="flex items-center gap-2">
           <h1 class="max-w-[40vw] shrink-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
           <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} />
+          {#if acct}
+            <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->
+            <span
+              class="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium {acct.active === 'B' ? 'text-accent bg-accent/15' : 'text-mute bg-line/60'}"
+              title={accountTitle(acct, store.now)}
+              aria-label={`Account ${acct.active}`}
+            >
+              <UserRound size={10} class="shrink-0" />{acct.active}
+            </span>
+          {/if}
           {#if plan && planRows.length}
             {@const r = planRows[0]}
             <span

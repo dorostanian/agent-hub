@@ -50,6 +50,10 @@ class Config:
     claude_sessions: Path | None = None
     # plan usage saved by bin/statusline-usage, sent with the system stats; None: none (tests)
     usage_file: Path | None = None
+    # backup account's config dir (CLAUDE_CONFIG_DIR), used after a usage limit, and where the
+    # switch state is kept; None: off (tests)
+    account_b: Path | None = None
+    account_state: Path | None = None
 
 
 def load() -> Config:
@@ -110,4 +114,10 @@ def load() -> Config:
         ),
         claude_sessions=Path.home() / ".claude" / "sessions",
         usage_file=Path(os.path.expanduser(os.getenv("USAGE_FILE", "~/.agent-hub/usage.json"))),
+        account_b=(
+            Path(os.path.expanduser(os.getenv("ACCOUNT_B_DIR", "~/.claude-b")))
+            if os.getenv("ACCOUNT_B_DIR", "x")
+            else None
+        ),
+        account_state=ROOT / "data" / "account.json",
     )

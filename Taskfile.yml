@@ -51,6 +51,14 @@ tasks:
     desc: Pull the latest, sync and test the node, restart its launchd job if node code changed
     cmd: deploy/update-node.sh
 
+  account-b:setup:
+    desc: Set up the backup account (~/.claude-b) on this host, then print the one login step
+    cmd: services/node/bin/setup-account-b
+
+  account-b:check:
+    desc: Is the backup account ready on this host (reads no secrets)
+    cmd: services/node/bin/setup-account-b --check
+
   test:
     desc: Hub and node tests, UI type check
     cmds:

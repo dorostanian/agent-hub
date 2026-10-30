@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Set up account B, the backup subscription the node switches to when account A hits its plan
+usage limit.
+
+  setup-account-b            create ~/.claude-b, link the shared items, print the login step
+  setup-account-b --check    ready or not ready (exit 1 when not); reads no secrets
+
+ACCOUNT_B_DIR changes the dir (default ~/.claude-b). Linked from ~/.claude: CLAUDE.md,
+settings.json, keybindings.json, skills, plugins, agents, commands, projects (transcripts and
+memory, so the chat resumes on B) and sessions. Safe to run again: correct links stay, existing
+files are never replaced. Credentials are never read, copied or linked: the login is the one
+manual step.
+"""
+
+import os
+import shlex
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from node import account, info  # noqa: E402
+
+
+def b_dir() -> Path:
+    return Path(os.path.expanduser(os.getenv("ACCOUNT_B_DIR") or "~/.claude-b"))
+
+
+def link(a: Path, b: Path, name: str) -> str:
+    src, dst = a / name, b / name
+    if not src.exists():
+        return "not in ~/.claude, skipped"
+    if dst.is_symlink():
+        if dst.resolve() == src.resolve():
+            return "linked"
+        return f"links to {os.readlink(dst)}, left alone"
+    if dst.is_dir() and not any(dst.iterdir()):
+        dst.rmdir()
+    elif dst.exists():
+        return "exists, left alone (move it away and run again to share it)"
+    dst.symlink_to(src)
+    return "linked (new)"
+
+
+def check(a: Path, b: Path) -> list[str]:
+    print(f"Account B: {b}")
+    for name in account.SHARED:
+        if (a / name).exists():
+            state = "shared" if account.shared(b, a, name) else "not shared"
+            print(f"  {name:<17} {state}")
+    missing = account.problems(b, a)
+    print("ready" if not missing else "not ready: " + "; ".join(missing))
+    return missing
+
+
+def main() -> int:
+    a, b = account.A_DIR, b_dir()
+    if sys.argv[1:] == ["--check"]:
+        return 1 if check(a, b) else 0
+    if sys.argv[1:]:
+        print(__doc__.strip())
+        return 2
+    b.mkdir(parents=True, exist_ok=True)
+    print(f"Account B: {b}")
+    for name in account.SHARED:
+        print(f"  {name:<17} {link(a, b, name)}")
+    print("Not shared on purpose: .claude.json (account, user-scope MCP servers) and credentials.")
+    missing = account.problems(b, a)
+    if not missing:
+        print("ready: the node switches to B when A hits a usage limit")
+        return 0
+    # the assistant's own settings (environment, else assistant/assistant.env)
+    env_file = ROOT.parent.parent / "assistant" / "assistant.env"
+    env = info.assistant_env(env_file, keys=("ASSISTANT_CWD", "AGENT_CMD"))
+    cmd = env.get("AGENT_CMD") or "claude --dangerously-skip-permissions"
+    print(f"""
+not ready: {"; ".join(missing)}
+
+One manual step, the login (this script never touches credentials):
+  1. cd {shlex.quote(env['ASSISTANT_CWD'])}
+  2. CLAUDE_CONFIG_DIR={shlex.quote(str(b))} {cmd}
+     (the assistant's own flags, so their first-run prompts are answered now, not mid-switch)
+  3. Accept the first-run prompts (theme, trust this folder, bypass permissions),
+     run /login and sign in with the second subscription
+  4. /exit
+  5. setup-account-b --check     (should say: ready)""")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

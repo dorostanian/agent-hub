@@ -1,6 +1,6 @@
 // CPU, memory and battery of each assistant's machine, as sent by its node every ~30 s.
 
-import type { PlanUsage } from './usage.ts';
+import type { Account, PlanUsage } from './usage.ts';
 
 /** Laptops only; `secs_left` only while on battery and known. */
 export type Battery = { percent: number; plugged: boolean; secs_left: number | null };
@@ -15,6 +15,8 @@ export type SystemStats = {
   battery?: Battery | null;
   /** plan usage from the status line wrapper; null without it */
   usage?: PlanUsage | null;
+  /** which subscription runs the assistant; only sent once a backup account is set up */
+  account?: Account | null;
   at: string;
 };
 

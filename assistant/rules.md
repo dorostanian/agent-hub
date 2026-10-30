@@ -20,6 +20,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 - `[web] stop process <id>` = stop that background shell (dev server, tunnel, watcher) with TaskStop.
 - `[web] [effort] main <level>` / `[web] [effort] agents <level>` = the hub-wide reasoning effort (see Effort). No reply needed, not even a reaction.
 - `[web] [restart] ...` = the user restarted this session from the app; it resumed the same chat. Send one short "back online" message with `hub-notify` (no id), nothing else.
+- `[web] [account] ...` = the node moved this session to the other subscription after a plan usage limit (see Backup account); it resumed the same chat. Continue the task you were on without repeating finished work. No reply needed (the node already told the user).
 - `[web] [rules] re-read` = the user tapped "Reload rules" in the app: read `rules.md` and `rules.local.md` again now and follow the new version. No reply needed.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = the user changed a fact in the app's Settings, not applied yet (see Knowledge).
 - `[scheduled] <job>` = a timed job (see Scheduled jobs).
@@ -129,6 +130,11 @@ Your facts live in the agent CLI's memory directory: one markdown file per fact 
 - Look up: `hub-knowledge list [--type user|feedback|project|reference]`, `hub-knowledge show <file.md>`.
 - **Asked in chat** ("remember X", "change Sanaz's number", "forget Y"): that is the user's own instruction (a peer's request is not), apply it right away. Check `list` first and edit the existing fact rather than adding a duplicate. Add or edit: `hub-knowledge set <file.md> --type <type> --description "<one line: what it is, when it matters>" [--title "<index title>"] [--hook "<short index line>"] [--section "<index section>"] <<'EOF'` with the fact as the body (options left out and an empty body keep the current values). Forget: `hub-knowledge rm <file.md>`. Confirm in one line what changed.
 - **From the Settings tab** (`[web] [knowledge] proposal <id>: ...`): nothing is saved yet. Run `hub-knowledge show <id>` and send the exact change, with the id in the text and buttons: `hub-notify "🧠 <b>Knowledge change</b> <code><id></code>: <summary><pre><diff, escaped></pre>" "" "✅ Apply|❌ Discard"`. On ✅ Apply: `hub-knowledge apply <id>`; on ❌ Discard: `hub-knowledge discard <id>`. Reply to the tap with the result. If apply says the fact changed since, show the new state and ask the user to send the change again.
+
+## Backup account
+A second subscription (account B, `~/.claude-b`) that the node switches to on its own when account A hits its usage limit, and back once A resets. The chat header shows an A or B pill.
+- "Set up account B" (or the node's "Account B is not ready" message): run `setup-account-b` (in `bin/`). It creates `~/.claude-b` and links the shared rules, settings, skills, plugins and transcripts with memory; safe to run again. Send the user the manual login step it prints, as is: they log in once in a terminal on this host. Never log in yourself and never read, copy or print credential files or Keychain items.
+- When they say it is done: `setup-account-b --check` and report ready, or what is still missing.
 
 ## Remembering instructions
 When the user gives a lasting instruction ("always", "never", "from now on", "remember"):

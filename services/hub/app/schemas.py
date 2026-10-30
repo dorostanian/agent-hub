@@ -96,8 +96,16 @@ class UsageIn(BaseModel):
     at: int = Field(ge=0)
 
 
+class AccountIn(BaseModel):
+    """Which subscription runs the assistant: A (default) or B (the backup after a usage limit),
+    and when A resets (epoch seconds) once known."""
+
+    active: Literal["A", "B"]
+    a_resets: int | None = Field(None, ge=0)
+
+
 class SystemIn(BaseModel):
-    """CPU, memory and (laptops) battery of a node's machine, plus its plan usage."""
+    """CPU, memory and (laptops) battery of a node's machine, plus its plan usage and account."""
 
     cpu: float = Field(ge=0, le=100)
     mem: float = Field(ge=0, le=100)
@@ -107,6 +115,7 @@ class SystemIn(BaseModel):
     mem_total_gb: float = Field(0, ge=0)
     battery: BatteryIn | None = None
     usage: UsageIn | None = None
+    account: AccountIn | None = None
 
 
 class RunIn(BaseModel):

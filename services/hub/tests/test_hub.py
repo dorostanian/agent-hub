@@ -414,3 +414,18 @@ def test_node_plan_usage_sent_with_the_system_stats(client):
     assert client.get("/api/hosts").json()[0]["system"]["usage"] == {**usage, "seven_day": None}
     bad = {**usage, "five_hour": {"used_percentage": 120, "resets_at": 1761843600}}
     assert client.put(f"{N}/system", json={**body, "usage": bad}).status_code == 422
+
+
+def test_node_account_sent_with_the_system_stats(client):
+    client.post(f"{N}/register", json={})
+    body = {"cpu": 1.0, "mem": 2.0}
+    assert client.put(f"{N}/system", json=body).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["account"] is None
+    acct = {"active": "B", "a_resets": 1761843600}
+    assert client.put(f"{N}/system", json={**body, "account": acct}).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["account"] == acct
+    acct = {"active": "A"}
+    assert client.put(f"{N}/system", json={**body, "account": acct}).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["account"] == {**acct, "a_resets": None}
+    for bad in ({"active": "C"}, {"active": "A", "a_resets": -1}, {}):
+        assert client.put(f"{N}/system", json={**body, "account": bad}).status_code == 422

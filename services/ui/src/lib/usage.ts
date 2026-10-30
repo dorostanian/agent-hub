@@ -42,3 +42,13 @@ export function usageTitle(u: PlanUsage, rows: UsageRow[], now: number): string 
     usageStale(u, now) ? `stale, last seen ${seen}` : `seen ${seen}`,
   ].join('\n');
 }
+
+/** Which subscription runs the assistant: A, or B (the backup) after A hit its usage limit;
+ * `a_resets` (epoch seconds) once A's reset time is known. */
+export type Account = { active: 'A' | 'B'; a_resets: number | null };
+
+export function accountTitle(a: Account, now: number): string {
+  if (a.active === 'A') return 'Account A in use (backup account B ready)';
+  const back = a.a_resets && a.a_resets * 1000 > now ? `, back to A at ${resetLabel(a.a_resets, now)}` : '';
+  return `Backup account B in use: A hit its usage limit${back}`;
+}

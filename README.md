@@ -23,6 +23,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Sidebar line per assistant, up to two lines: busy shows the current step (first "Working on" item; without one, what the master does now or the running subagent's task), waiting shows the first open "Needs you" item (hourglass), idle the last "Done" item; the plain state only when there is nothing more specific
 - CPU, memory and battery of each assistant's machine next to its name in the sidebar: CPU and memory soft green below 70 %, amber below 90 %, red above; battery (laptops only, bolt while plugged in) red at 15 % or less and amber at 30 % or less on battery, else green; grey once older than 2 min; the tooltip has load average, used / total GB and battery time left
 - Plan usage per assistant: a chip next to its name in the chat header (5-hour window: % left and local reset time, colored like CPU by use; weekly in the tooltip) and a line in its pinned status card with both windows; grey once older than 15 min, a window whose reset time passed is left out. Needs the status line wrapper ([Plan usage](#plan-usage))
+- Backup account: when the assistant hits its plan usage limit, the node resumes the same chat on a second subscription and switches back once the first one resets; an A or B pill in the chat header ([Backup account](#backup-account))
 - Slim status line above the composer: state, what the master is doing now, active subagents; tap for the full status
 - Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
 - Files: any type (PDF, documents), up to 25 MB each and 10 per message, both ways. The user attaches them with the paperclip (or pastes / drops a non-image); assistants with `hub-notify --file`. Each shows as a chip with name, size and a download link
@@ -58,7 +59,7 @@ flowchart LR
 ```
 services/
   hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
-  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-knowledge, stt-default, tts-default, statusline-usage)
+  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-knowledge, stt-default, tts-default, statusline-usage, setup-account-b)
   ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
 deploy/  launchd template for the node
 ```
@@ -169,6 +170,7 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `KNOWLEDGE_STATE_DIR` | `services/node/data/knowledge` | Knowledge changes from the app waiting for the user's yes |
 | `NODE_TOKEN_FILE` | `services/node/data/hub-token` | This node's hub token, created on first start (mode 0600); approve it once in the app |
 | `USAGE_FILE` | `~/.agent-hub/usage.json` | Plan usage saved by `bin/statusline-usage` (which reads the same variable), sent with the system stats |
+| `ACCOUNT_B_DIR` | `~/.claude-b` | Config dir of the backup account used after a usage limit ([Backup account](#backup-account)); empty: off |
 | `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
 
 ### Plan usage
@@ -185,6 +187,27 @@ To enable it on a host, wrap the status line command in the agent CLI's user set
 ```
 
 Without a status line of your own, give the wrapper no arguments (it then prints nothing). Once the node runs this version, nothing needs a restart: the file is written the next time any session on the host draws its status line, so the numbers are for the login, not only the assistant's session. Until then, or with an API key login, the chip and the line stay hidden.
+
+### Backup account
+
+A second subscription for when the first one hits its plan usage limit. Account A is the agent CLI's default config dir (`~/.claude`), account B a second one (`~/.claude-b`, `ACCOUNT_B_DIR`) passed with `CLAUDE_CONFIG_DIR`.
+
+Set up once per host, from the repo:
+
+```sh
+task account-b:setup    # or services/node/bin/setup-account-b
+task account-b:check    # or setup-account-b --check: ready, or what is missing
+```
+
+Setup creates `~/.claude-b` and links into it from `~/.claude`: `CLAUDE.md`, `settings.json`, `keybindings.json`, `skills`, `plugins`, `agents`, `commands`, `projects` (transcripts and memory, so the chat resumes on B and the node keeps reading it) and `sessions`. Safe to run again: correct links stay, existing files are never replaced. Not shared: `.claude.json` (the account and user-scope MCP servers) and credentials. It then prints the one manual step, the login: in the assistant's directory run `CLAUDE_CONFIG_DIR=~/.claude-b claude --dangerously-skip-permissions` (the assistant's flags, so their first-run prompts are answered now), accept the prompts, `/login` with the second subscription, `/exit`. Neither the script nor the node reads credentials; ready means the links are there and `.claude.json` in `~/.claude-b` names an account.
+
+How the switch works:
+
+- Every 10 s the node reads the bottom of the pane for the limit line, e.g. `You've hit your 5-hour limit · resets 6pm (Europe/Amsterdam)` (also weekly, Opus and Sonnet limits, `Usage limit reached · continuing automatically at 6pm`, and older wordings), and takes the reset time from it (5 hours ahead when it has none). A line above the node's own restart prompt, or whose reset time has passed, no longer counts.
+- On A with B ready: it restarts the agent on the same chat like Restart session, with `env CLAUDE_CONFIG_DIR=<B dir>` in front of the pane's command and a `[web] [account]` prompt, and posts "🔁 Switched to account B (A resets 18:00)". B not ready: one message saying what is missing, no restart.
+- On B: once A's reset time has passed (also when B hits its own limit and A is free) it restarts on A and posts that. Both at their limit: one message, then the first account to reset takes over.
+- At most one switch per 5 minutes. Reset times and the last switch are kept in `services/node/data/account.json` (a node restart keeps them); the account in use is read from the pane's command line.
+- With B ready or in use, the node sends the account with its system stats and the chat header shows an A or B pill (its tooltip says when A is back).
 
 ### Voice
 
@@ -296,6 +319,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - `[web] stop process <id>`: stop that background shell (TaskStop with that task id).
 - `[web] [restart] ...`: the user restarted the session from the app (same chat resumed); send one
   short "back online" message with `hub-notify`.
+- `[web] [account] ...`: the node moved this session to the other subscription after a usage limit
+  (same chat resumed); continue the interrupted task, no reply needed.
 - `[web] [knowledge] proposal <id>: ...`: a fact change from the app. Show it (`hub-knowledge show <id>`)
   with "✅ Apply|❌ Discard" buttons, then `hub-knowledge apply <id>` or `discard <id>`.
 - `[web] [effort] main <level>`: the node already switched this session (`/effort`); no reply.

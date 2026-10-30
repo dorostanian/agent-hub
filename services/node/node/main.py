@@ -22,7 +22,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import agents, commands, config, effort, info, knowledge, restart, sysstat, tmux
+from . import account, agents, commands, config, effort, info, knowledge, restart, sysstat, tmux
 from .formatting import format_inbound, format_photo, one_line, speakable
 
 log = logging.getLogger("agent-hub-node")
@@ -42,6 +42,8 @@ LONG_CHARS = 1000
 SYSTEM_SECONDS = 30
 # hub-notify --file: the hub's limit, checked here before anything is sent
 MAX_FILE_BYTES = 25 * 1024 * 1024
+# the pane is checked for a usage limit (backup account switch) this often
+ACCOUNT_SECONDS = 10
 
 
 class NotifyIn(BaseModel):
@@ -172,6 +174,9 @@ class Node:
         # the listing is re-sent on file changes while the app looked at it lately
         self.knowledge_until = 0.0
         self.knowledge_sig: tuple | None = None
+        # backup account: switch state (kept across node restarts) and what goes to the hub
+        self.account = account.load(cfg.account_state)
+        self.account_info: dict | None = None
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -306,11 +311,12 @@ class Node:
         except httpx.HTTPError as e:
             log.warning("%s %s failed: %s", method.upper(), path, e)
 
-    async def restart(self) -> None:
+    async def restart(self, to: str | None = None, prompt: str = restart.PROMPT) -> bool:
         """Kill the agent CLI in its pane and start it again on the same chat: the pane's own
-        command line (flags, env prefix), its directory and the tmux session env stay."""
+        command line (flags, env prefix), its directory and the tmux session env stay. `to`
+        picks the account: B sets CLAUDE_CONFIG_DIR to the backup's dir, A drops it."""
         if self.cfg.inbox_log:
-            return
+            return False
         target = self.cfg.tmux_target
         try:
             pid, cwd, start = await asyncio.to_thread(tmux.pane_process, target)
@@ -324,13 +330,54 @@ class Node:
             sid = restart.session_id(self.cfg.claude_sessions, pids)
             if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
                 sid = newest.stem
-            cmd = shlex.join(restart.resume_argv(argv, sid))
-            await asyncio.to_thread(tmux.respawn, target, cwd, cmd)
+            argv = restart.resume_argv(argv, sid, prompt)
+            if to:
+                argv = account.with_config_dir(argv, self.cfg.account_b if to == "B" else None)
+            await asyncio.to_thread(tmux.respawn, target, cwd, shlex.join(argv))
             log.info("restarted %s (session %s)", target, sid or "latest")
+            return True
         except Exception as e:  # noqa: BLE001
             log.warning("restart failed: %s", e)
             msg = f"⚠️ Restart failed: {html.escape(str(e)[:200])}"
             await self.report("post", "/messages", json={"html": msg})
+            return False
+
+    async def check_account(self, now: float | None = None) -> None:
+        """A plan usage limit at the bottom of the pane: resume the same chat on the other
+        account (see account.decide), post what happened, keep the state for node restarts."""
+        b = self.cfg.account_b
+        if not b or self.cfg.inbox_log:
+            return
+        pane = await asyncio.to_thread(self.pane)
+        if not pane or tmux.is_opencode(pane):
+            return
+        try:
+            start = (await asyncio.to_thread(tmux.pane_process, self.cfg.tmux_target))[2]
+        except Exception:  # noqa: BLE001
+            return
+        now = time.time() if now is None else now
+        current = account.active(start, b)
+        missing = await asyncio.to_thread(account.problems, b)
+        limit = account.find_limit(pane, datetime.fromtimestamp(now).astimezone())
+        before = repr(self.account)
+        to, notice = account.decide(self.account, current, limit, missing, now)
+        if to:
+            log.info("usage limit on account %s, switching to %s", current, to)
+            if await self.restart(to, account.prompt(to)):
+                current = to
+            else:
+                notice = None
+        if notice:
+            await self.report("post", "/messages", json={"html": notice})
+        if repr(self.account) != before:
+            await asyncio.to_thread(account.save, self.cfg.account_state, self.account)
+        pill = None
+        if current == "B" or not missing:
+            a_resets = self.account.resets.get("A")
+            pill = {"active": current, "a_resets": int(a_resets) if a_resets else None}
+        if pill != self.account_info:
+            self.account_info = pill
+            await self.push_system()
 
     async def transcribe(self, audio_url: str) -> str:
         r = await self.client.get(f"{self.cfg.hub_url}{audio_url}")
@@ -650,12 +697,14 @@ class Node:
         data = await asyncio.to_thread(sysstat.collect)
         if self.cfg.usage_file and (usage := sysstat.plan_usage(self.cfg.usage_file)):
             data["usage"] = usage
+        if self.account_info:
+            data["account"] = self.account_info
         r = await self.client.put("/system", json=data)
         if r.is_error and r.status_code != 404:
             log.debug("system push: %s", r.status_code)
 
     async def watch_loop(self) -> None:
-        last, last_post, system_at = None, 0.0, 0.0
+        last, last_post, system_at, account_at = None, 0.0, 0.0, 0.0
         await asyncio.to_thread(sysstat.collect)  # prime the CPU counter
         while True:
             try:
@@ -672,6 +721,9 @@ class Node:
                 if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
                     await self.enroll()
                 await self.watch_knowledge()
+                if time.monotonic() - account_at >= ACCOUNT_SECONDS:
+                    account_at = time.monotonic()
+                    await self.check_account()
             except Exception as e:  # noqa: BLE001
                 log.debug("state push failed: %s", e)
                 last = None
