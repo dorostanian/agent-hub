@@ -343,8 +343,9 @@ class Node:
             return False
 
     async def check_account(self, now: float | None = None) -> None:
-        """A plan usage limit at the bottom of the pane: resume the same chat on the other
-        account (see account.decide), post what happened, keep the state for node restarts."""
+        """A plan usage limit at the bottom of the pane, or in the status line's usage file:
+        resume the same chat on the other account (see account.decide), post what happened, keep
+        the state for node restarts."""
         b = self.cfg.account_b
         if not b or self.cfg.inbox_log:
             return
@@ -359,6 +360,10 @@ class Node:
         current = account.active(start, b)
         missing = await asyncio.to_thread(account.problems, b)
         limit = account.find_limit(pane, datetime.fromtimestamp(now).astimezone())
+        if not limit and self.cfg.usage_file:
+            limit = account.usage_limit(
+                self.cfg.usage_file, current, b, self.account.switched_at, now
+            )
         before = repr(self.account)
         to, notice = account.decide(self.account, current, limit, missing, now)
         if to:

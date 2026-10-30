@@ -1359,7 +1359,7 @@ def test_plan_usage_read_and_pushed(tmp_path):
 def test_statusline_wrapper_saves_usage_and_passes_stdin_on(tmp_path):
     script = Path(__file__).parent.parent / "bin" / "statusline-usage"
     path = tmp_path / "state" / "usage.json"
-    env = {**os.environ, "USAGE_FILE": str(path)}
+    env = {**os.environ, "USAGE_FILE": str(path), "CLAUDE_CONFIG_DIR": "/home/u/.claude-b"}
 
     def run(stdin: str, *inner: str) -> str:
         r = subprocess.run([script, *inner], input=stdin, env=env, capture_output=True, text=True)
@@ -1372,7 +1372,15 @@ def test_statusline_wrapper_saves_usage_and_passes_stdin_on(tmp_path):
     t0 = int(time.time())
     assert run(payload, "cat") == payload
     saved = json.loads(path.read_text())
-    assert saved.pop("at") >= t0 and saved == {"five_hour": five, "seven_day": week}
+    assert saved.pop("at") >= t0 and saved == {
+        "five_hour": five,
+        "seven_day": week,
+        "config_dir": "/home/u/.claude-b",
+    }
+    # the default account: no CLAUDE_CONFIG_DIR
+    env.pop("CLAUDE_CONFIG_DIR")
+    run(payload)
+    assert json.loads(path.read_text())["config_dir"] == ""
     # no rate limits (API key, before the first reply) or a bad payload: file kept, output unchanged
     path.write_text('{"kept": 1}')
     assert run('{"model": {}}', "sh", "-c", "cat; echo end") == '{"model": {}}end\n'

@@ -215,6 +215,46 @@ def test_decide_stale_line_and_unknown_reset():
     assert account.decide(st, "B", None, [], t + account.FALLBACK)[0] == "A"
 
 
+def test_usage_limit_only_for_the_active_account_and_fresh_data(tmp_path, monkeypatch):
+    a, b = tmp_path / ".claude", tmp_path / ".claude-b"
+    monkeypatch.setattr(account, "A_DIR", a)
+    path, t = tmp_path / "usage.json", NOW.timestamp()
+    five, week = int(at(18).timestamp()), int(at(9, days=4).timestamp())
+
+    def check(current="A", since=0.0, **saved):
+        d = {
+            "five_hour": {"used_percentage": 100, "resets_at": five},
+            "seven_day": {"used_percentage": 61, "resets_at": week},
+            "at": int(t) - 60,
+            "config_dir": "",
+        }
+        path.write_text(json.dumps({**d, **saved}))
+        return account.usage_limit(path, current, b, since, t)
+
+    found = check()
+    assert found == account.Limit(f"A 5-hour usage at 100% until {five}", at(18))
+    assert check(config_dir=str(a)) == found
+    assert check("B", config_dir=str(b)).text == f"B 5-hour usage at 100% until {five}"
+    # both windows full: free again at the later reset
+    full_week = {"used_percentage": 100, "resets_at": week}
+    assert check(seven_day=full_week).resets_at == datetime.fromtimestamp(week, UTC)
+    assert check(five_hour={"used_percentage": 20, "resets_at": five}, seven_day=full_week)
+    # not a limit: below 100%, the other account's numbers, another config dir, saved before
+    # the last switch, a window that has reset
+    assert check(five_hour={"used_percentage": 99.6, "resets_at": five}) is None
+    assert check("B") is None and check(config_dir=str(b)) is None
+    assert check(config_dir=str(tmp_path / ".claude-c")) is None
+    assert check(since=t - 60) is None and check(since=t - 61) == found
+    assert check(five_hour={"used_percentage": 100, "resets_at": int(t)}) is None
+    # an older wrapper (no config dir), a missing or bad file
+    path.write_text(json.dumps({"five_hour": {"used_percentage": 100, "resets_at": five}, "at": 1}))
+    assert account.usage_limit(path, "A", b, 0, t) is None
+    for bad in ("{", "[]", '{"config_dir": "", "at": 1, "five_hour": {"used_percentage": 100}}'):
+        path.write_text(bad)
+        assert account.usage_limit(path, "A", b, 0, t) is None
+    assert account.usage_limit(tmp_path / "none.json", "A", b, 0, t) is None
+
+
 def test_state_survives_a_node_restart(tmp_path):
     path = tmp_path / "data" / "account.json"
     assert account.load(path) == account.State()
@@ -285,6 +325,66 @@ def test_node_switches_to_b_on_a_limit(tmp_path, monkeypatch):
     assert {"html": "🔁 Switched back to account A (its limit has reset)"} in [
         body for method, path, body in seen if path.endswith("/messages")
     ]
+
+
+def test_node_switches_on_full_usage_without_flip_flopping(tmp_path, monkeypatch):
+    a, b = ready_b(tmp_path)
+    monkeypatch.setattr(account, "A_DIR", a)
+    usage, t = tmp_path / "usage.json", NOW.timestamp()
+
+    def saved(config_dir, used: float, resets: datetime, seen: float) -> None:
+        five = {"used_percentage": used, "resets_at": int(resets.timestamp())}
+        d = {"five_hour": five, "at": int(seen), "config_dir": str(config_dir)}
+        usage.write_text(json.dumps(d))
+
+    start = {"cmd": BOOT}
+
+    def respawn(target, cwd, cmd):
+        start["cmd"] = cmd
+
+    monkeypatch.setattr(tmux, "capture", lambda target: f"⏺ Working{BOX}")
+    monkeypatch.setattr(tmux, "pane_process", lambda target: (42, "/w", start["cmd"]))
+    monkeypatch.setattr(tmux, "children", lambda pid: [])
+    monkeypatch.setattr(tmux, "respawn", respawn)
+    posts = []
+
+    def handler(req):
+        if req.url.path.endswith("/messages"):
+            posts.append(json.loads(req.content)["html"])
+        return httpx.Response(200, json={})
+
+    cfg = Config(
+        name="n1",
+        hub_url="http://hub",
+        tmux_target="fake:",
+        commands_file=tmp_path / "commands.json",
+        usage_file=usage,
+        account_b=b,
+        account_state=tmp_path / "account.json",
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://hub/api/nodes/n1"
+    )
+    node = Node(cfg, client)
+
+    def check(when: float) -> str:
+        asyncio.run(node.check_account(when))
+        return account.active(start["cmd"], b)
+
+    # A's 5-hour window full, no limit line in the pane: on to B until A resets
+    saved("", 100, at(18), t - 30)
+    assert check(t) == "B" and posts == ["🔁 Switched to account B (A resets 18:00)"]
+    # A's numbers stay in the file until B draws its status line, then B's own
+    assert check(t + 400) == "B"
+    saved(b, 40, at(19), t + 500)
+    assert check(t + 800) == "B" and len(posts) == 1
+    # back to A at its reset; B's numbers left in the file never count for A
+    saved(b, 100, at(19), at(17).timestamp())
+    assert check(at(18, 1).timestamp()) == "A"
+    assert posts[-1] == "🔁 Switched back to account A (B hit its limit, B resets 19:00)"
+    assert check(at(18, 7).timestamp()) == "A"
+    saved("", 100, at(18), t - 30)  # A's old numbers, reset passed
+    assert check(at(18, 8).timestamp()) == "A" and len(posts) == 2
 
 
 def test_node_without_b_tells_once_and_never_restarts(tmp_path, monkeypatch):

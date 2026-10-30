@@ -36,6 +36,8 @@ SHARED = (
 )
 # the prompts the agent is (re)started with: a limit line above one is from before that start
 START_TAGS = ("[web] [account]", "[web] [restart]")
+# the plan usage windows bin/statusline-usage saves: one at 100% used is a limit too
+USAGE_WINDOWS = {"five_hour": "5-hour", "seven_day": "weekly"}
 
 KINDS = (
     r"5-hour limit|session limit|weekly limit|Opus limit|Sonnet limit|Fable limit|usage limit|limit"
@@ -138,6 +140,34 @@ def find_limit(pane: str, now: datetime) -> Limit | None:
                 found = Limit(line.strip(), at)
                 break
     return found
+
+
+def usage_limit(path: Path, current: str, b_dir: Path, since: float, now: float) -> Limit | None:
+    """The active account's 5-hour or weekly window at 100% used in the status line's usage file
+    (bin/statusline-usage), a limit until its reset (the later one when both are full). Only
+    data saved under the active account's config dir after `since` (the last switch) counts:
+    the file is shared by every session on the host, an older wrapper saves no config dir."""
+    try:
+        d = json.loads(path.read_text())
+        where = Path(d["config_dir"] or A_DIR).expanduser().resolve()
+        owner = "B" if where == b_dir.resolve() else "A" if where == A_DIR.resolve() else None
+        if owner != current or float(d["at"]) <= since:
+            return None
+        full = [
+            (int(w["resets_at"]), name)
+            for key, name in USAGE_WINDOWS.items()
+            if isinstance(w := d.get(key), dict)
+            and float(w["used_percentage"]) >= 100
+            and int(w["resets_at"]) > now
+        ]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+    if not full:
+        return None
+    resets, name = max(full)
+    return Limit(
+        f"{current} {name} usage at 100% until {resets}", datetime.fromtimestamp(resets, UTC)
+    )
 
 
 def logged_in(config_dir: Path) -> bool:

@@ -5,8 +5,9 @@ statusline-usage [<command> [args ...]]
 
 The CLI status line gets the session as JSON on stdin. When it has `rate_limits`, the 5-hour
 and weekly windows (used %, reset time) go to USAGE_FILE (default ~/.agent-hub/usage.json)
-with the time seen. The same stdin then goes to <command> (exec), so the status line looks as
-before; without one it prints nothing. A bad payload never breaks the status line.
+with the time seen and the account's CLAUDE_CONFIG_DIR. The same stdin then goes to <command>
+(exec), so the status line looks as before; without one it prints nothing. A bad payload never
+breaks the status line.
 """
 
 import json
@@ -24,7 +25,9 @@ def save(raw: bytes, path: str) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w") as f:
-        json.dump({**out, "at": int(time.time())}, f)
+        # the account's config dir ("" for the default): every session on the host writes here
+        config_dir = os.getenv("CLAUDE_CONFIG_DIR", "")
+        json.dump({**out, "at": int(time.time()), "config_dir": config_dir}, f)
     os.replace(tmp, path)
 
 
