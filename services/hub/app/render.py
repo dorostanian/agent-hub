@@ -35,6 +35,8 @@ HTML_HINT = re.compile(
 # whitespace between table tags would show as blank lines under `white-space: pre-wrap`
 TABLE_TAG = r"</?(?:table|thead|tbody|tr|th|td)\b"
 TABLE_GAP = re.compile(rf"({TABLE_TAG}[^>]*>)\s+(?={TABLE_TAG})", re.I)
+# a table is a block, so one newline on each side already breaks the line
+TABLE_EDGE = re.compile(r"\n(?=<table\b)|(?<=</table>)\n", re.I)
 
 
 def markdownish(text: str) -> str:
@@ -52,7 +54,11 @@ def markdownish(text: str) -> str:
 
 
 def render(text: str) -> str:
-    raw = TABLE_GAP.sub(r"\1", text) if HTML_HINT.search(text) else markdownish(text)
+    raw = (
+        TABLE_EDGE.sub("", TABLE_GAP.sub(r"\1", text))
+        if HTML_HINT.search(text)
+        else markdownish(text)
+    )
     return nh3.clean(
         raw,
         tags=TAGS,

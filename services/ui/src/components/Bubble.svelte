@@ -126,7 +126,7 @@
     ><Reply size={14} /></span>
   {/if}
   <div
-    class="flex max-w-[88%] min-w-0 flex-col md:max-w-[75%] {mine ? 'items-end' : 'items-start'} {dragging ? '' : 'transition-transform duration-200'}"
+    class="flex max-w-[88%] min-w-0 flex-col md:max-w-[75%] has-[table]:max-w-full md:has-[table]:max-w-[92%] {mine ? 'items-end' : 'items-start'} {dragging ? '' : 'transition-transform duration-200'}"
     style={dx ? `transform: translateX(${dx}px)` : undefined}
   >
     {#if peer && !open}

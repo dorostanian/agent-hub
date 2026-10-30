@@ -270,6 +270,8 @@ def test_render_keeps_tables_without_gaps():
 
     out = render('<table>\n <tr><th>a</th><td class="best" onclick="x()">1</td></tr>\n</table>')
     assert out == '<table><tbody><tr><th>a</th><td class="best">1</td></tr></tbody></table>'
+    out = render("<b>t</b>\n<table><tr><td>1</td></tr></table>\nnext")
+    assert out == "<b>t</b><table><tbody><tr><td>1</td></tr></tbody></table>next"
 
 
 def test_read_receipts_delivered_on_ack_then_seen(client, app):
