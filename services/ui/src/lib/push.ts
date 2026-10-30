@@ -43,6 +43,20 @@ export async function enablePush() {
   });
 }
 
+/** On every app open: send the browser's current subscription again (the hub keeps only the last one it
+ * was given, so a rotated one went nowhere), or drop the hub's copy when the browser has none. */
+export async function resyncPush() {
+  if (!pushSupported() || Notification.permission !== 'granted') return;
+  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (!sub) return api.pushUnsubscribe(deviceId);
+  await api.pushSubscribe({
+    device_id: deviceId,
+    subscription: sub.toJSON(),
+    tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    label: navigator.userAgent.slice(0, 180),
+  });
+}
+
 export async function disablePush() {
   const reg = await navigator.serviceWorker.ready;
   await (await reg.pushManager.getSubscription())?.unsubscribe();

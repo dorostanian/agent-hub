@@ -3,7 +3,7 @@ import { auth, checkAuth, type AccessRequest } from './auth.svelte';
 import { DEFAULT_EFFORT, type Effort } from './effort';
 import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
 import { onHostInfo, onPeers, panel } from './settings.svelte';
-import { deviceId } from './push';
+import { deviceId, resyncPush } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, inView, parseView, sortThreads } from './threads';
@@ -125,7 +125,8 @@ let maxSeen = 0;
 function announce(m: Msg) {
   const fresh = m.id > maxSeen && Date.now() - new Date(m.created_at).getTime() < 30_000;
   maxSeen = Math.max(maxSeen, m.id);
-  const visible = document.visibilityState === 'visible';
+  // a desktop window behind others is still "visible": count it only while focused
+  const visible = document.visibilityState === 'visible' && document.hasFocus();
   const muted = store.muted.includes(m.host);
   if (shouldPlay({ direction: m.direction, kind: m.kind, live: true, fresh, visible, enabled: soundOn(m.host) && !muted })) playBlip();
   if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible, muted })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
@@ -360,7 +361,8 @@ export async function toggleMute(host: string) {
  * so it skips OS pushes for messages that show in-app. */
 export function reportPresence() {
   if (auth.state !== 'open') return;
-  const visible = document.visibilityState === 'visible';
+  // a desktop window behind others is still "visible": count it only while focused
+  const visible = document.visibilityState === 'visible' && document.hasFocus();
   api.presence(deviceId, visible ? store.current : null, visible).catch(() => {});
 }
 
@@ -417,6 +419,7 @@ function connect() {
     if (store.current) loadThreads(store.current).catch(() => {});
     if (store.current) await loadMessages(store.current);
     reportPresence();
+    resyncPush().catch(() => {});
   };
   src.onerror = () => {
     store.connected = false;
@@ -457,6 +460,7 @@ export function init() {
     reportPresence();
   });
   window.addEventListener('focus', reportPresence);
+  window.addEventListener('blur', reportPresence);
   window.addEventListener('pagehide', reportPresence);
   setInterval(reportPresence, 30_000);
   reportPresence();
