@@ -8,7 +8,8 @@ Sections: <b>Working on</b>, <b>Done today</b>.
              "due": "2026-10-31", "context": "accountant mail 27 Oct"}, ...]
 shows those items in the app's "Needs you" popup with tap buttons and a reply box (never put
 "Waiting on you" in the HTML). "due" (ISO date, date-time or short text) and "context" (one
-short line) are optional.
+short line) are optional. "ref" (optional, e.g. the message id "1458") identifies the item: a
+dismissal (the x on its card) holds for that ref, else for that text.
 """
 
 import argparse
@@ -27,7 +28,7 @@ def waiting_arg(value: str) -> list[dict]:
         raise argparse.ArgumentTypeError(f"--waiting is not JSON: {e}") from None
     if not isinstance(items, list) or not all(valid_item(i) for i in items):
         raise argparse.ArgumentTypeError(
-            '--waiting: a list of {"text": ..., "buttons": [...]}, optional "due" and "context" text'
+            '--waiting: a list of {"text": ..., "buttons": [...]}, optional "due", "context", "ref" text'
         )
     return items
 
@@ -36,7 +37,7 @@ def valid_item(item) -> bool:
     return (
         isinstance(item, dict)
         and isinstance(item.get("text"), str)
-        and all(isinstance(item.get(k), (str, type(None))) for k in ("due", "context"))
+        and all(isinstance(item.get(k), (str, type(None))) for k in ("due", "context", "ref"))
     )
 
 

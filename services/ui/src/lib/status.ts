@@ -7,6 +7,10 @@ export type WaitingItem = {
   due?: string | null;
   /** optional one line of context */
   context?: string | null;
+  /** optional identity the assistant gave the item (e.g. a message id) */
+  ref?: string | null;
+  /** dismissed with the x in the bell: hidden everywhere until the assistant drops it */
+  dismissed?: boolean;
 };
 
 /** How a "Waiting on you" button looks: the chosen one, dimmed others once answered, or a
@@ -28,7 +32,7 @@ export function buttonState(
 export const canReply = (item: WaitingItem, pending: string | null, replying: boolean) =>
   !item.answer && !item.reply && !pending && !replying;
 
-export const isOpen = (item: WaitingItem) => !item.answer && !item.reply;
+export const isOpen = (item: WaitingItem) => !item.answer && !item.reply && !item.dismissed;
 
 /** An item inside a message (hub-notify --items): a waiting item with an optional reply box. */
 export type MsgItem = WaitingItem & { input?: boolean; html?: string };
@@ -49,16 +53,19 @@ export type NeedsEntry = {
   key: string;
 };
 
-/** Every waiting item across hosts, in host order, then item order. */
+/** Every waiting item across hosts, in host order, then item order. Dismissed items are left
+ * out (their index still counts). */
 export const needsYou = (hosts: StatusHost[]): NeedsEntry[] =>
   hosts.flatMap((h) =>
-    (h.status_waiting ?? []).map((item, index) => ({
-      host: h.name,
-      online: h.online,
-      index,
-      item,
-      key: `${h.name}:${h.status_at}:${index}`,
-    })),
+    (h.status_waiting ?? [])
+      .map((item, index) => ({
+        host: h.name,
+        online: h.online,
+        index,
+        item,
+        key: `${h.name}:${h.status_at}:${index}`,
+      }))
+      .filter((e) => !e.item.dismissed),
   );
 
 /** Identity of each open item: host plus text (the hub keeps an answer per item text). */

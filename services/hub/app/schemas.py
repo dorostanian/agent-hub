@@ -219,6 +219,9 @@ class WaitingItem(BaseModel):
     # "2026-10-31T17:00" or short text like "Fri") and one short line of context
     due: str | None = Field(None, max_length=40)
     context: str | None = Field(None, max_length=200)
+    # optional identity the assistant knows the item by (a message id like "1458"): a dismissal
+    # follows the ref, or the text when there is none
+    ref: str | None = Field(None, max_length=40)
 
 
 class StatusIn(BaseModel):
@@ -231,6 +234,11 @@ class StatusTapIn(BaseModel):
     item: int = Field(ge=0)
     label: str = Field(min_length=1, max_length=40)
     text: str  # the item text the user saw, so a status replaced meanwhile is not misread
+
+
+class StatusDismissIn(BaseModel):
+    item: int = Field(ge=0)
+    text: str  # the item text the user saw
 
 
 class StatusReplyIn(BaseModel):

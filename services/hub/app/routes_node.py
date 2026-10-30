@@ -20,6 +20,7 @@ from .core import (
     get_host,
     host_json,
     iso,
+    item_key,
     msg_json,
     now,
     publish_host,
@@ -369,6 +370,8 @@ async def status(name: str, body: StatusIn, request: Request, s: Session = Depen
     # an item resent with the same text keeps its answer: a tap or reply the assistant has not
     # handled yet must not unlock it again (that delivered one button twice)
     done = {w["text"]: w for w in h.status_waiting or [] if w.get("answer") or w.get("reply")}
+    # a dismissed item stays dismissed while the assistant keeps resending it (by ref, else text)
+    gone = {item_key(w) for w in h.status_waiting or [] if w.get("dismissed")}
     h.status_waiting = [
         {
             "text": (text := w.text.strip()),
@@ -377,6 +380,8 @@ async def status(name: str, body: StatusIn, request: Request, s: Session = Depen
             "context": " ".join((w.context or "").split()) or None,
             "answer": done.get(text, {}).get("answer"),
             "reply": done.get(text, {}).get("reply"),
+            "ref": (ref := " ".join((w.ref or "").split()) or None),
+            "dismissed": item_key({"text": text, "ref": ref}) in gone,
         }
         for w in body.waiting or []
     ] or None

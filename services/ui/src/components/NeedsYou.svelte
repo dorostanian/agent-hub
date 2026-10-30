@@ -8,12 +8,16 @@
 
   // dismiss: the action leaves the bell on every device (still answerable in the chat)
   let dismissing = $state<Record<number, boolean>>({});
+  // dismissed waiting items, by entry key: hidden at once, the assistant is told to drop them
+  let dropping = $state<Record<string, boolean>>({});
 
   // "Waiting on you" items and action messages (hub-notify --action) from every host, one card
   // each, soonest deadline first; answered waiting items dimmed until the assistant drops them
   // from its status, actions leave once done or past their deadline
-  // dismissed actions hide at once, before the hub's update arrives
-  const entries = $derived(bell(store.hosts, store.now).filter((e) => e.kind !== 'action' || !dismissing[e.msg.id]));
+  // dismissed actions and items hide at once, before the hub's update arrives
+  const entries = $derived(
+    bell(store.hosts, store.now).filter((e) => (e.kind === 'action' ? !dismissing[e.msg.id] : !dropping[e.key])),
+  );
   const open = $derived(entries.filter(bellOpen).length);
   const actionIds = $derived(entries.flatMap((e) => (e.kind === 'action' ? [e.msg.id] : [])));
   const close = () => (store.needs = null);
@@ -38,6 +42,17 @@
         toast(String(r.reason));
       }
     });
+  }
+
+  async function drop(e: NeedsEntry) {
+    if (dropping[e.key]) return;
+    dropping[e.key] = true;
+    try {
+      await api.statusDismiss(e.host, e.index, e.item.text);
+    } catch (err) {
+      delete dropping[e.key];
+      toast(String(err));
+    }
   }
 
   async function choose(key: string, m: Msg, label: string) {
@@ -170,6 +185,12 @@
                 <CalendarClock size={10} class="shrink-0" /><span class="truncate">{d.due}</span>
               </span>
             {/if}
+            <button
+              class="-my-0.5 -mr-1 shrink-0 rounded p-0.5 text-mute/70 hover:bg-line/50 hover:text-ink {d.due ? '' : 'ml-auto'}"
+              title="Dismiss (tells {e.host})"
+              aria-label="Dismiss"
+              onclick={() => drop(e)}
+            ><X size={12} /></button>
           </div>
           <div class="text-[12.5px] leading-snug break-words">{d.text}</div>
           {#if w.context}<div class="mt-0.5 text-[11px] leading-snug break-words text-mute">{w.context}</div>{/if}

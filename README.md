@@ -260,7 +260,7 @@ Add this to the assistant's instructions (next to any Telegram rules):
   Items still waiting on the user also go in the pinned status `--waiting` list.
 - Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Done today</b>\n• ..."`.
   Waiting-on-you items never go in the HTML but in `--waiting '[{"text":"VAT Q3","buttons":["Paid","Remind me tomorrow"],"due":"2026-10-31","context":"accountant mail"}]'`
-  (`due` and `context` optional); the app lists them in its "Needs you" popup. A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3]`, a typed reply (the reply box on each card) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3]`. One answer per item; resending an item with the same text keeps it answered.
+  (`due`, `context` and `ref` optional); the app lists them in its "Needs you" popup. A tap arrives as `[web] [#w<id>] [status] [button] Paid [re: VAT Q3]`, a typed reply (the reply box on each card) as `[web] [#w<id>] [status] [reply] paid via bunq [re: VAT Q3]`. One answer per item; resending an item with the same text keeps it answered. The x on a card hides the item on every device (also when resent with the same `ref`, else the same text) and arrives as `[web] [#w<id>] [status] dismissed [re: VAT Q3] (#1458)`.
 - `[web] stop agent <id>`: stop that background agent (TaskStop). `[web] tell agent <id>: <text>`:
   send it that message (SendMessage).
 - `[web] stop process <id>`: stop that background shell (TaskStop with that task id).

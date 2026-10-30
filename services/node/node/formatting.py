@@ -13,6 +13,7 @@ TAGS = {
     "status_reply": "[status] [reply] ",  # typed reply to such an item
     "item": "[item] [button] ",  # a button on an item inside a message (hub-notify --items)
     "item_reply": "[item] [reply] ",  # typed reply to such an item
+    "dismiss": "[status] ",  # "dismissed [re: <item text>] (#ref)": the x on a status item
 }
 
 

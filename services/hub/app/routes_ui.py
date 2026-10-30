@@ -40,6 +40,7 @@ from .schemas import (
     ReadIn,
     RunIn,
     SendIn,
+    StatusDismissIn,
     StatusReplyIn,
     StatusTapIn,
 )
@@ -221,12 +222,18 @@ async def run_command(
     return msg_json(user_message(request, s, h, "text", text), h.name)
 
 
-def open_item(h: Host, index: int, text: str) -> tuple[list, dict]:
-    """The waiting item the user saw: still in the current status and not answered yet."""
+def status_item(h: Host, index: int, text: str) -> tuple[list, dict]:
+    """The waiting item the user saw: still in the current status."""
     items = list(h.status_waiting or [])
     item = items[index] if index < len(items) else None
     if not item or item["text"] != text:
         raise HTTPException(409, "status changed, reload")
+    return items, item
+
+
+def open_item(h: Host, index: int, text: str) -> tuple[list, dict]:
+    """The waiting item the user saw: still in the current status and not answered yet."""
+    items, item = status_item(h, index, text)
     if item.get("answer") or item.get("reply"):
         raise HTTPException(409, "already answered")
     return items, item
@@ -263,6 +270,25 @@ async def status_reply(
     s.commit()
     publish_host(request, s, h)
     sent = user_message(request, s, h, "status_reply", f"{reply} [re: {item['text']}]")
+    return msg_json(sent, h.name)
+
+
+@router.post("/hosts/{name}/status/dismiss")
+async def status_dismiss(
+    name: str, body: StatusDismissIn, request: Request, s: Session = Depends(get_db)
+):
+    """The x on a "Waiting on you" item: hidden on every device, also when the assistant resends
+    it, and the assistant is told so it drops the item from its status."""
+    h = get_host(s, name)
+    items, item = status_item(h, body.item, body.text)
+    if item.get("dismissed"):
+        raise HTTPException(409, "already dismissed")
+    items[body.item] = {**item, "dismissed": True}
+    h.status_waiting = items
+    s.commit()
+    publish_host(request, s, h)
+    ref = f" (#{item['ref']})" if item.get("ref") else ""
+    sent = user_message(request, s, h, "dismiss", f"dismissed [re: {item['text']}]{ref}")
     return msg_json(sent, h.name)
 
 

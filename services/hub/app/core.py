@@ -109,6 +109,11 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
     }
 
 
+def item_key(item: dict) -> str:
+    """Identity of a "Waiting on you" item across status updates: its ref, else its text."""
+    return f"ref:{item['ref']}" if item.get("ref") else f"text:{item['text']}"
+
+
 def open_actions(s: Session, h: Host) -> list[Message]:
     """Action messages still waiting on the user: not done and not past their deadline."""
     t = now()

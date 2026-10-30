@@ -709,9 +709,9 @@ def test_hub_status_args_and_status_tap_line():
     with pytest.raises(SystemExit):
         status.parse(["x", "--waiting", '{"text": "not a list"}'])
     # optional deadline and context pass through as given
-    full = [{**items[0], "due": "2026-10-31", "context": "accountant mail"}]
+    full = [{**items[0], "due": "2026-10-31", "context": "accountant mail", "ref": "1458"}]
     assert status.parse(["", "--waiting", json.dumps(full)])["waiting"] == full
-    for bad in ({"due": 31}, {"context": ["x"]}):
+    for bad in ({"due": 31}, {"context": ["x"]}, {"ref": 1458}):
         with pytest.raises(SystemExit):
             status.parse(["", "--waiting", json.dumps([{**items[0], **bad}])])
     line = format_inbound({"id": 21, "kind": "status", "text": "Paid [re: VAT Q3 due]"})
@@ -721,6 +721,8 @@ def test_hub_status_args_and_status_tap_line():
         format_inbound(reply)
         == "[#w22] [status] [reply] paid via bunq ↵ yesterday [re: VAT Q3 due]"
     )
+    gone = {"id": 23, "kind": "dismiss", "text": "dismissed [re: VAT Q3 due] (#1458)"}
+    assert format_inbound(gone) == "[#w23] [status] dismissed [re: VAT Q3 due] (#1458)"
 
 
 def test_hub_notify_args_with_items_and_item_lines():

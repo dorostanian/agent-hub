@@ -94,7 +94,7 @@
     },
   };
 
-  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', status: 'status', status_reply: 'status', item: 'item', item_reply: 'item' };
+  const tag: Record<string, string> = { button: 'tapped', form: 'form', select: 'selected', voice: 'voice', photo: 'photo', status: 'status', status_reply: 'status', item: 'item', item_reply: 'item', dismiss: 'status' };
 
   function reply() {
     store.replyTo = m;

@@ -1,3 +1,5 @@
+from tests.conftest import drain
+
 N = "/api/nodes/test-node"
 WAITING = [
     {"text": "Home bot: move to hub?", "buttons": ["Move to hub", "Leave it"]},
@@ -22,7 +24,15 @@ def test_waiting_items_stored_and_tap_delivered(client):
     client.post(f"{N}/register", json={})
     client.put(f"{N}/status", json={"html": "", "waiting": WAITING})
     items = host(client)["status_waiting"]
-    assert items[1] == {**WAITING[1], "due": None, "context": None, "answer": None, "reply": None}
+    assert items[1] == {
+        **WAITING[1],
+        "due": None,
+        "context": None,
+        "answer": None,
+        "reply": None,
+        "ref": None,
+        "dismissed": False,
+    }
     tap = {"item": 1, "label": "Paid", "text": WAITING[1]["text"]}
     m = client.post("/api/hosts/test-node/status/tap", json=tap).json()
     assert m["direction"] == "in" and m["kind"] == "status"
@@ -129,3 +139,58 @@ def test_waiting_due_and_context_optional(client):
     assert w["answer"] == "Paid" and w["due"] == "2026-11-07"
     [d] = client.get(f"{N}/pending").json()
     assert d["text"] == "Paid [re: VAT Q3 €22,543]"
+
+
+def test_dismiss_hides_item_everywhere_and_tells_assistant(client, app):
+    client.post(f"{N}/register", json={})
+    waiting = [{**WAITING[0], "ref": " 1458 "}, WAITING[1]]
+    client.put(f"{N}/status", json={"waiting": waiting})
+    assert host(client)["status_waiting"][0]["ref"] == "1458"
+    q = app.state.broker.subscribe()
+    url = "/api/hosts/test-node/status/dismiss"
+    m = client.post(url, json={"item": 0, "text": WAITING[0]["text"]}).json()
+    assert m["direction"] == "in" and m["kind"] == "dismiss"
+    assert m["text"] == "dismissed [re: Home bot: move to hub?] (#1458)"
+    [d] = client.get(f"{N}/pending").json()
+    assert d["kind"] == "dismiss" and d["text"] == m["text"]
+    # every device gets the dismissed flag, the other item stays open
+    hosts = [d for e, d in drain(q) if e == "host"]
+    assert [w["dismissed"] for w in hosts[-1]["status_waiting"]] == [True, False]
+    assert client.post(url, json={"item": 0, "text": WAITING[0]["text"]}).status_code == 409
+    # an item without ref is told by its text
+    m = client.post(url, json={"item": 1, "text": WAITING[1]["text"]}).json()
+    assert m["text"] == "dismissed [re: VAT Q3 €22,543 by 31 Oct]"
+
+
+def test_dismissed_item_stays_dismissed_when_resent(client):
+    client.post(f"{N}/register", json={})
+    waiting = [{**WAITING[0], "ref": "1458"}, WAITING[1]]
+    client.put(f"{N}/status", json={"waiting": waiting})
+    url = "/api/hosts/test-node/status/dismiss"
+    client.post(url, json={"item": 0, "text": WAITING[0]["text"]})
+    client.post(url, json={"item": 1, "text": WAITING[1]["text"]})
+    # resent before the assistant read the dismissal: by ref (text reworded), else by text
+    reworded = {**waiting[0], "text": "Home bot: move it?"}
+    new = {"text": "Renew domain", "buttons": []}
+    client.put(f"{N}/status", json={"waiting": [WAITING[1], reworded, new]})
+    assert [w["dismissed"] for w in host(client)["status_waiting"]] == [True, True, False]
+    # a different ref is a different item, even with the same text
+    client.put(f"{N}/status", json={"waiting": [{**reworded, "ref": "1500"}]})
+    assert host(client)["status_waiting"][0]["dismissed"] is False
+
+
+def test_dismiss_validated(client):
+    client.post(f"{N}/register", json={})
+    client.put(f"{N}/status", json={"waiting": WAITING})
+    url = "/api/hosts/test-node/status/dismiss"
+    assert client.post(url, json={"item": 0, "text": WAITING[1]["text"]}).status_code == 409
+    assert client.post(url, json={"item": 9, "text": "y"}).status_code == 409
+    cross = {"origin": "https://evil.example"}
+    ok = {"item": 0, "text": WAITING[0]["text"]}
+    assert client.post(url, json=ok, headers=cross).status_code == 403
+    assert client.get(f"{N}/pending").json() == []
+    # answered items can still be dismissed
+    client.post("/api/hosts/test-node/status/tap", json={**ok, "label": "Leave it"})
+    assert client.post(url, json=ok).status_code == 200
+    long_ref = {"waiting": [{"text": "x", "ref": "1" * 41}]}
+    assert client.put(f"{N}/status", json=long_ref).status_code == 422

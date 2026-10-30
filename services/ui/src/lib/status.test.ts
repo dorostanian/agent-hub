@@ -66,6 +66,20 @@ test('needs you: every item across hosts, keeps each host index, counts only ope
   assert.deepEqual(needsYou([]), []);
 });
 
+test('needs you: dismissed items leave the bell and the sidebar, the others keep their index', async () => {
+  const { sidebarLine } = await import('./status.ts');
+  const h = { name: 'bmw', online: true, status_at: 't1', status_waiting: [item('Sign timesheet', { dismissed: true }), item('Rent')] };
+  assert.deepEqual(
+    needsYou([h]).map((e) => [e.index, e.item.text, e.key]),
+    [[1, 'Rent', 'bmw:t1:1']],
+  );
+  assert.deepEqual(openKeys(needsYou([h])), ['bmw\nRent']);
+  assert.equal(sidebarLine({ status_html: '', status_waiting: h.status_waiting }, 'idle').text, 'Rent');
+  const gone = { ...h, status_waiting: [item('Sign timesheet', { dismissed: true })] };
+  assert.equal(sidebarLine({ status_html: '', status_waiting: gone.status_waiting }, 'idle').kind, 'state');
+  assert.deepEqual(bell([gone]), []);
+});
+
 test('pulse only for a newly opened item, not on first load or when items go away', () => {
   const before = new Set(['bmw\nSign timesheet']);
   assert.equal(arrived(null, ['bmw\nSign timesheet']), false); // first load

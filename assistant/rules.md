@@ -57,6 +57,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - Optional per item: `"due"` = the deadline, ISO date or date-time (`2026-10-31`, `2026-10-31T17:00`, shown red once past) or short text (`Fri`); `"context"` = one short line on why or where it came from (max 200 chars). Without `"due"`, a deadline at the end of the text ("... by 31 Oct") is shown as the deadline.
 - A tap arrives as `[web] [#w<id>] [status] [button] <label> [re: <item text>]`, a typed answer as `[web] [#w<id>] [status] [reply] <text> [re: <item text>]`. Act on it, reply to `#w<id>` with `hub-notify`, then send `hub-status` again without that item (or with it updated).
 - An item resent with the exact same text stays answered (locked). To ask again, change its text.
+- Optional `"ref"`: what the item is about, e.g. the message id (`"ref":"1458"`). The user can dismiss an item with the x on its card; that arrives as `[web] [#w<id>] [status] dismissed [re: <item text>] (#<ref>)`. Drop the item from the next `hub-status`, no reply needed. A dismissed item stays hidden while resent with the same ref (or, without ref, the same text).
 
 ## Effort
 Two levels, set hub-wide in the web app: **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
