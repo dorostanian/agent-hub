@@ -14,9 +14,11 @@ export function viewQuery(view: View): string {
   return view === 'all' ? '' : `&thread=${view === 'unsorted' ? 'none' : view}`;
 }
 
-/** Latest activity first, like the hub (an empty thread counts from its creation). */
+/** Most messages first; ties go to latest activity (an empty thread counts from its creation). */
 export function sortThreads(threads: Thread[]): Thread[] {
-  return [...threads].sort((a, b) => (b.last_at || b.created_at).localeCompare(a.last_at || a.created_at) || b.id - a.id);
+  return [...threads].sort(
+    (a, b) => b.count - a.count || (b.last_at || b.created_at).localeCompare(a.last_at || a.created_at) || b.id - a.id,
+  );
 }
 
 /** Title as the hub stores it: one line, [ ] become ( ) (they would break the assistant's tags), at most 60 characters. */
