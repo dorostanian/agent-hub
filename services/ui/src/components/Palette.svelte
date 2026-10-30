@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Bot, Monitor, Search } from '@lucide/svelte';
+  import { Bot, Hash, Monitor, Search } from '@lucide/svelte';
   import { hostState } from '../lib/effort';
-  import { currentHost, runCommand, select, store } from '../lib/store.svelte';
+  import { currentHost, runCommand, select, setView, store } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
 
-  type Item = { key: string; group: string; label: string; hint: string; icon?: string; kind: 'cmd' | 'host' | 'agent'; run: () => void };
+  type Item = { key: string; group: string; label: string; hint: string; icon?: string; kind: 'cmd' | 'host' | 'agent' | 'thread'; run: () => void };
 
   let q = $state('');
   let hi = $state(0);
@@ -32,6 +32,9 @@
       store.hosts.forEach((h, i) =>
         out.push({ key: `h:${h.name}`, group: 'Assistants', label: h.name, hint: `${hostState(h)}${i < 9 ? ` · ⌘${i + 1}` : ''}`, kind: 'host', run: () => select(h.name) }),
       );
+      if (host)
+        for (const t of store.threads[host.name] ?? [])
+          out.push({ key: `t:${t.id}`, group: 'Threads', label: t.title, hint: `${t.count} message${t.count === 1 ? '' : 's'}`, kind: 'thread', run: () => setView(host.name, t.id) });
       for (const a of host?.agents?.active ?? [])
         out.push({ key: `a:${a.id}`, group: 'Agents', label: a.description || a.id, hint: a.kind === 'scheduled' ? `scheduled · ${a.type}` : a.type, kind: 'agent', run: () => (store.agent = a.id) });
     }
@@ -83,7 +86,7 @@
         <input
           bind:this={input}
           bind:value={q}
-          placeholder={store.palette === 'all' ? 'Commands, assistants, agents…' : `Commands for ${host?.name ?? ''}`}
+          placeholder={store.palette === 'all' ? 'Commands, assistants, threads, agents…' : `Commands for ${host?.name ?? ''}`}
           class="flex-1 bg-transparent py-3 text-[16px] outline-none md:text-[13px]"
         />
         <kbd class="hidden rounded border border-line px-1 text-[10px] text-mute md:inline">esc</kbd>
@@ -100,7 +103,7 @@
             onclick={() => go(it)}
           >
             <span class="text-accent">
-              {#if it.kind === 'cmd'}<Icon name={it.icon} />{:else if it.kind === 'host'}<Monitor size={14} />{:else}<Bot size={14} />{/if}
+              {#if it.kind === 'cmd'}<Icon name={it.icon} />{:else if it.kind === 'host'}<Monitor size={14} />{:else if it.kind === 'thread'}<Hash size={14} />{:else}<Bot size={14} />{/if}
             </span>
             <span class="text-[12.5px] {it.kind === 'cmd' ? 'font-mono' : 'font-medium'}">{it.label}</span>
             <span class="truncate text-[11.5px] text-mute">{it.hint}</span>
