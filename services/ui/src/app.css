@@ -247,3 +247,15 @@ body {
 .copy-btn:hover {
   opacity: 1;
 }
+/* a message the app jumped to (bell card, notification): soft accent glow that fades out */
+.jump-flash {
+  border-radius: 1rem;
+  animation: jump-flash 1.8s ease-out;
+}
+@keyframes jump-flash {
+  0%,
+  35% {
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 16%, transparent);
+  }
+}

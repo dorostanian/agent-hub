@@ -5,6 +5,7 @@ import {
   arrived,
   bell,
   bellKeys,
+  bellTarget,
   buttonState,
   canReply,
   cardKind,
@@ -255,6 +256,20 @@ test('bell: waiting items plus open actions, open first, soonest due first, no d
   assert.deepEqual(bellKeys(all), ['#5', 'bmw\nVAT', 'bmw\nSign timesheet', '#7']);
   assert.equal(all.find((e) => e.kind === 'action' && e.msg.id === 7)?.online, false);
   assert.deepEqual(bell([], NOW), []);
+});
+
+test('bell target: an action jumps to the message it replies to, a waiting item only to a message ref', () => {
+  const hs = [
+    {
+      name: 'bmw',
+      online: true,
+      status_at: 't1',
+      status_waiting: [item('A', { ref: '1458' }), item('B', { ref: '#w12' }), item('C', { ref: 'hy-f' }), item('D')],
+      actions: [act(5, { reply_to: 3 }), act(6)],
+    },
+  ];
+  const by = Object.fromEntries(bell(hs, NOW).map((e) => [e.kind === 'action' ? e.msg.id : e.item.text, bellTarget(e)]));
+  assert.deepEqual(by, { 5: 3, 6: 6, A: 1458, B: 12, C: null, D: null });
 });
 
 test('due time: ISO sorts, short text and none go last', () => {

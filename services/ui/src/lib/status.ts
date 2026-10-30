@@ -123,6 +123,15 @@ export function bell<M extends ActionMsg>(hosts: (StatusHost & { actions?: M[] }
   });
 }
 
+/** The chat message a bell card's title jumps to: for an action, the message it replies to
+ * (else the action itself); for a waiting item, its `ref` when that is a message id ("1458",
+ * "#w1458"), else none. */
+export function bellTarget(e: BellEntry<ActionMsg>): number | null {
+  if (e.kind === 'action') return e.msg.reply_to || e.msg.id;
+  const m = /^#?w?(\d+)$/.exec(e.item.ref?.trim() ?? '');
+  return m ? Number(m[1]) : null;
+}
+
 /** Identity of each open bell entry, for the pulse when a new one arrives. */
 export const bellKeys = (entries: BellEntry<ActionMsg>[]) =>
   entries.filter(bellOpen).map((e) => (e.kind === 'action' ? `#${e.msg.id}` : `${e.host}\n${e.item.text}`));

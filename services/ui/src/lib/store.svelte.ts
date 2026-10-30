@@ -167,8 +167,13 @@ export function openLink(url: string) {
     let tries = 0;
     const find = () => {
       const el = document.getElementById(target);
-      if (el) el.scrollIntoView({ block: 'center' });
-      else if (tries++ < 20) setTimeout(find, 150);
+      if (el) {
+        el.scrollIntoView({ block: 'center' });
+        // brief highlight; remove first so a second jump to the same message plays it again
+        el.classList.remove('jump-flash');
+        void el.offsetWidth;
+        el.classList.add('jump-flash');
+      } else if (tries++ < 20) setTimeout(find, 150);
     };
     setTimeout(find, 100);
   }
