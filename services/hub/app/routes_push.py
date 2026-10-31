@@ -180,5 +180,8 @@ async def presence(body: PresenceIn, request: Request):
 
 @router.post("/seen")
 async def seen(body: dict):
-    """A device's service worker got a push; the access log line tells delivery from display problems."""
+    """A device's service worker got a push.
+
+    The access log line tells delivery from display problems.
+    """
     return {"ok": True}
