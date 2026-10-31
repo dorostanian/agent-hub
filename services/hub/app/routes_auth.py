@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from . import auth
 from .core import get_db, iso
 from .models import BrowserSession, DeviceRequest, Host, NodeToken, Setting, TrustedDevice
+from .security import from_tailnet
 
 router = APIRouter(prefix="/api/auth")
 PIN = Field(pattern=r"^[0-9]{4}$")
@@ -41,6 +42,10 @@ def this_device(request: Request) -> str | None:
     return auth.token_hash(token) if token else None
 
 
+def lockout_key(request: Request, s: Session) -> str:
+    return auth.lockout_key(s, this_device(request), request.headers, request.client)
+
+
 def secure(request: Request) -> bool:
     return auth.is_https(request.url.scheme, request.headers)
 
@@ -51,12 +56,14 @@ def approval_json(req: DeviceRequest | None) -> dict | None:
     return {"id": req.id, "state": req.status, "expires_at": auth.request_json(req)["expires_at"]}
 
 
-def status_json(s: Session, unlocked: bool, req: DeviceRequest | None = None) -> dict:
+def status_json(
+    request: Request, s: Session, unlocked: bool, req: DeviceRequest | None = None
+) -> dict:
     pin = auth.get_pin(s) is not None
     return {
         "pin_set": pin,
         "unlocked": unlocked,
-        "retry_after": auth.retry_after(s) if pin else 0,
+        "retry_after": auth.retry_after(s, lockout_key(request, s)) if pin else 0,
         "approval": approval_json(req),
     }
 
@@ -64,7 +71,7 @@ def status_json(s: Session, unlocked: bool, req: DeviceRequest | None = None) ->
 def unlock_device(request: Request, response: Response, s: Session, dev: TrustedDevice) -> dict:
     token = auth.create_session(s, dev.id)
     response.headers.append("Set-Cookie", auth.cookie_header(token, secure(request)))
-    return status_json(s, True)
+    return status_json(request, s, True)
 
 
 def device_token(request: Request, response: Response) -> str:
@@ -92,19 +99,21 @@ def announce(request: Request, s: Session, req: DeviceRequest) -> None:
 
 
 async def verify(request: Request, s: Session, pin: str) -> None:
-    """Check the PIN under the hub-wide attempt lock; raises 429 while blocked, 403 if wrong."""
+    """Check the PIN (one check at a time); misses count per client (auth.lockout_key). Raises
+    429 while this client is blocked, 403 if wrong."""
+    key = lockout_key(request, s)
     async with request.app.state.pin_attempts:
         stored = auth.get_pin(s)
         if not stored:
             raise HTTPException(409, "no PIN set")
-        wait = auth.retry_after(s)
+        wait = auth.retry_after(s, key)
         if wait:
             auth.log.warning("PIN attempt while blocked (%ds left) by %s", wait, who(request))
             raise HTTPException(429, {"error": "too many tries", "retry_after": wait})
         if await asyncio.to_thread(auth.pin_ok, stored, pin):
-            auth.reset_failures(s)
+            auth.reset_failures(s, key)
             return
-        failures, wait = auth.record_failure(s)
+        failures, wait = auth.record_failure(s, key)
         auth.log.warning(
             "wrong PIN by %s: %d in a row%s",
             who(request),
@@ -120,7 +129,7 @@ async def status(request: Request, response: Response, s: Session = Depends(get_
     """Also how a waiting device learns about its approval: approved gives it its session."""
     ok, _ = auth.check_session(s, this_session(request))
     if ok:
-        return status_json(s, True)
+        return status_json(request, s, True)
     req = auth.request_for(s, this_device(request))
     if req and req.status == "approved" and (dev := auth.trusted(s, req.token_hash)):
         s.delete(req)
@@ -128,12 +137,16 @@ async def status(request: Request, response: Response, s: Session = Depends(get_
         auth.log.warning("approved device %s signed in from %s", dev.name, who(request))
         publish_requests(request, s)
         return unlock_device(request, response, s, dev)
-    return status_json(s, False, req)
+    return status_json(request, s, False, req)
 
 
 @router.post("/setup")
 async def setup(body: PinIn, request: Request, response: Response, s: Session = Depends(get_db)):
-    """First open only: the insert fails when a PIN exists, also for two racing devices."""
+    """First open only: the insert fails when a PIN exists, also for two racing devices. Only
+    from the tailnet or this machine; `task pin:reset` sets a new PIN itself."""
+    if not from_tailnet(request.headers):
+        auth.log.warning("PIN setup refused (not tailnet) from %s", who(request))
+        raise HTTPException(403, "PIN setup only from the tailnet")
     try:
         s.add(Setting(key="pin", value=auth.hash_pin(body.pin)))
         s.commit()
@@ -167,7 +180,7 @@ async def unlock(body: PinIn, request: Request, response: Response, s: Session =
             raise HTTPException(429, {"error": "too many devices waiting", "retry_after": 0})
         auth.log.warning("new device %s waits for approval (#%d), %s", name, req.id, who(request))
         announce(request, s, req)
-    return status_json(s, False, req)
+    return status_json(request, s, False, req)
 
 
 @router.post("/lock")

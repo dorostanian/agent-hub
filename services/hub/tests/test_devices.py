@@ -188,6 +188,22 @@ def test_migration_trusts_signed_in_devices(tmp_path):
     command.downgrade(cfg, "0011")
 
 
+def test_migration_drops_the_hub_wide_lockout(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0019")
+    with sqlite3.connect(db) as c:
+        c.execute("INSERT INTO settings (key, value) VALUES ('pin', '{}')")
+        c.execute("INSERT INTO settings (key, value) VALUES ('pin_lockout', '{\"failures\": 9}')")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        assert [k for (k,) in c.execute("SELECT key FROM settings")] == ["pin"]
+        assert c.execute("SELECT count(*) FROM pin_lockouts").fetchone() == (0,)
+    command.downgrade(cfg, "0019")
+
+
 def test_cli_approves_the_only_or_the_named_request(app, owner, pushes, tmp_path, monkeypatch):
     monkeypatch.setenv("HUB_DATA_DIR", str(tmp_path))
     with pytest.raises(SystemExit, match="Nothing is waiting"):
@@ -296,13 +312,41 @@ def test_node_grace_mode_keeps_old_nodes_working(app, owner):
     assert bmw.post("/api/nodes/bmw/heartbeat").status_code == 200
 
 
-def test_new_node_token_replaces_the_old_one(app, owner, pushes):
-    for token in (NODE_TOKEN, "m" * 43):
-        rid = node_client(app, token).post("/api/nodes/bmw/enroll").json()["id"]
-        owner.post(f"/api/auth/requests/{rid}/approve")
+def test_new_node_token_only_after_the_old_one_is_revoked(app, owner, pushes):
+    rid = node_client(app).post("/api/nodes/bmw/enroll").json()["id"]
+    owner.post(f"/api/auth/requests/{rid}/approve")
+    # another token for a name with an approved one: refused, no request for the app
+    new = node_client(app, "m" * 43)
+    r = new.post("/api/nodes/bmw/enroll")
+    assert r.status_code == 409 and "revoke" in r.json()["detail"]
+    assert owner.get("/api/auth/requests").json() == [] and len(pushes) == 1
+    assert node_client(app).post("/api/nodes/bmw/enroll").json() == {"state": "approved"}
+    # revoked: the new token may ask, and replaces the old one once approved
+    [node] = [n for n in owner.get("/api/auth/nodes").json()["nodes"] if n["id"]]
+    owner.delete(f"/api/auth/nodes/{node['id']}")
+    rid = new.post("/api/nodes/bmw/enroll").json()["id"]
+    owner.post(f"/api/auth/requests/{rid}/approve")
     app.state.require_node_token = True
     assert node_client(app).post("/api/nodes/bmw/heartbeat").status_code == 401
-    assert node_client(app, "m" * 43).post("/api/nodes/bmw/heartbeat").status_code == 200
+    assert new.post("/api/nodes/bmw/heartbeat").status_code == 200
+
+
+def test_node_enroll_only_from_tailnet_or_local(app, owner, pushes):
+    bmw = node_client(app)
+    for headers in (
+        {"Tailscale-Funnel-Request": "?1", "X-Forwarded-For": "203.0.113.5"},
+        {"Tailscale-Funnel-Request": "?1", "Tailscale-User-Login": "amin@example.com"},
+        {"X-Forwarded-For": "203.0.113.5"},  # through serve without a tailnet login
+    ):
+        assert bmw.post("/api/nodes/bmw/enroll", headers=headers).status_code == 403, headers
+    assert owner.get("/api/auth/requests").json() == [] and pushes == []
+    tailnet = {"X-Forwarded-For": "100.64.0.3", "Tailscale-User-Login": "amin@example.com"}
+    r = bmw.post("/api/nodes/bmw/enroll", headers=tailnet)
+    assert r.status_code == 200 and r.json()["state"] == "pending"
+    [req] = owner.get("/api/auth/requests").json()
+    assert req["origin"] == "amin@example.com · 100.64.0.3"
+    # direct on the hub machine (no proxy headers)
+    assert node_client(app, "k" * 43).post("/api/nodes/local/enroll").status_code == 200
 
 
 def test_too_many_waiting_nodes(app, owner, pushes):

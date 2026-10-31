@@ -41,7 +41,7 @@ from .hostinfo import clean_part, with_knowledge, with_local
 from .models import Delivery, Host, Message, NodeToken, Thread
 from .peers import allowed, blocked_detail, get_policy
 from .render import plain, push_text, render
-from .routes_auth import announce
+from .routes_auth import announce, who
 from .routes_ui import MAX_FILES, read_file, save_file, save_media
 from .schemas import (
     AckIn,
@@ -61,6 +61,7 @@ from .schemas import (
     SystemIn,
     TranscriptIn,
 )
+from .security import from_tailnet
 from .tts import TTSError, get_voice
 
 router = APIRouter(prefix="/api/nodes/{name}")
@@ -87,7 +88,11 @@ def own_message(s: Session, h, mid: int) -> Message:
 @router.post("/enroll")
 async def enroll(name: str, request: Request, s: Session = Depends(get_db)):
     """Open without a token: the node sends the random token it keeps (Bearer). A new token
-    becomes a "node" request to approve in the app or with `task device:approve`."""
+    becomes a "node" request to approve in the app or with `task device:approve`. Only from the
+    tailnet or this machine, and not for a name that has a token until that one is revoked."""
+    if not from_tailnet(request.headers):
+        auth.log.warning("node enroll for %s refused (not tailnet) from %s", name, who(request))
+        raise HTTPException(403, "enroll only from the tailnet")
     if not NAME.match(name):
         raise HTTPException(400, "invalid node name")
     token = auth.bearer(request.headers)
@@ -99,6 +104,9 @@ async def enroll(name: str, request: Request, s: Session = Depends(get_db)):
         if node.name != name:
             raise HTTPException(403, "this token belongs to another node")
         return {"state": "approved"}
+    if s.scalar(select(NodeToken.id).where(NodeToken.name == name)):
+        auth.log.warning("node enroll for %s refused (has a token) from %s", name, who(request))
+        raise HTTPException(409, f"{name} has an approved token: revoke it in the app first")
     req = auth.request_for(s, th)
     if req and req.name != name:
         raise HTTPException(403, "this token belongs to another node")

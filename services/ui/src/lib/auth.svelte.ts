@@ -19,7 +19,7 @@ export type AccessRequest = {
 
 export const auth = $state({
   state: 'checking' as AuthState,
-  /** PIN attempts are blocked hub-wide until this time (ms epoch, 0 = allowed) */
+  /** PIN attempts from this device are blocked until this time (ms epoch, 0 = allowed) */
   blockedUntil: 0,
   /** this device's own approval request, while auth.state is 'approval' */
   approval: null as Approval | null,

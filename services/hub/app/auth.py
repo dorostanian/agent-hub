@@ -4,8 +4,10 @@ The PIN is stored as a salted scrypt hash in settings ("pin"), never in plain te
 sets an HttpOnly cookie with a random token; only its SHA-256 is stored (sessions table). A
 session ends SESSION_TTL after its last use (sliding, written at most every TOUCH_EVERY).
 Background requests (SSE stream, presence, read markers) do not count as use.
-Wrong PINs count hub-wide: after FREE_TRIES, every further miss blocks attempts for the next
-delay in DELAYS; a correct PIN resets the count. Reset: `task pin:reset` (app/pin_reset.py).
+Wrong PINs count per client (lockout_key): a trusted device by its device cookie, anything else
+by IP, so misses elsewhere never block a trusted device. After FREE_TRIES, every further miss
+blocks that client for the next delay in DELAYS; a correct PIN resets its count. A new PIN on the
+hub machine: `task pin:reset` (app/pin_reset.py).
 
 Device approval: each browser also gets a long-lived device cookie (DEVICE_COOKIE, only its
 SHA-256 is stored). The right PIN unlocks a trusted device; on a new device it opens a request
@@ -29,7 +31,7 @@ import logging
 import math
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import unquote
 
 from sqlalchemy import delete, select
@@ -38,7 +40,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 from .core import iso, now
-from .models import BrowserSession, DeviceRequest, NodeToken, Setting, TrustedDevice
+from .models import BrowserSession, DeviceRequest, NodeToken, PinLockout, Setting, TrustedDevice
 
 log = logging.getLogger("agent-hub.auth")
 
@@ -79,38 +81,42 @@ def get_pin(s: Session) -> dict | None:
     return row.value if row else None
 
 
-# lockout (hub-wide)
+# lockout (per client)
 
 
-def retry_after(s: Session) -> int:
-    """Seconds until PIN attempts are allowed again (0: allowed)."""
-    row = s.get(Setting, "pin_lockout")
-    until = row.value.get("until") if row else None
-    if not until:
+def lockout_key(s: Session, dh: str | None, headers: Headers, client) -> str:
+    """Whose wrong PINs count together: a trusted device by its cookie hash, anyone else by IP
+    (the first X-Forwarded-For hop, set by tailscale serve, else the socket peer)."""
+    if trusted(s, dh):
+        return f"device:{dh}"
+    ip = headers.get("x-forwarded-for", "").split(",")[0].strip()
+    return f"ip:{ip or (client[0] if client else '?')}"[:100]
+
+
+def retry_after(s: Session, key: str) -> int:
+    """Seconds until this client may try a PIN again (0: allowed)."""
+    row = s.get(PinLockout, key)
+    if not row or not row.until:
         return 0
-    end = datetime.fromisoformat(until.removesuffix("Z"))
-    return max(0, math.ceil((end - now()).total_seconds()))
+    return max(0, math.ceil((row.until - now()).total_seconds()))
 
 
-def record_failure(s: Session) -> tuple[int, int]:
+def record_failure(s: Session, key: str) -> tuple[int, int]:
     """Count a wrong PIN; returns (misses in a row, seconds blocked now)."""
-    row = s.get(Setting, "pin_lockout") or Setting(key="pin_lockout", value={})
-    failures = row.value.get("failures", 0) + 1
+    row = s.get(PinLockout, key) or PinLockout(key=key, failures=0)
+    row.failures += 1
     wait = 0
-    if failures >= FREE_TRIES:
-        wait = DELAYS[min(failures - FREE_TRIES, len(DELAYS) - 1)] * 60
-    until = iso(now() + timedelta(seconds=wait)) if wait else None
-    row.value = {"failures": failures, "until": until}
+    if row.failures >= FREE_TRIES:
+        wait = DELAYS[min(row.failures - FREE_TRIES, len(DELAYS) - 1)] * 60
+    row.until = now() + timedelta(seconds=wait) if wait else None
     s.add(row)
     s.commit()
-    return failures, wait
+    return row.failures, wait
 
 
-def reset_failures(s: Session) -> None:
-    row = s.get(Setting, "pin_lockout")
-    if row:
-        s.delete(row)
-        s.commit()
+def reset_failures(s: Session, key: str) -> None:
+    s.execute(delete(PinLockout).where(PinLockout.key == key))
+    s.commit()
 
 
 # sessions

@@ -4,6 +4,7 @@ HUB_ALLOWED_HOSTS: comma separated host names, `*.domain` for a suffix (default 
 HUB_ALLOWED_LOGINS: comma separated Tailscale logins. When set, a request that came through
 tailscale serve (it adds X-Forwarded-For) must carry one of them in Tailscale-User-Login.
 Direct local requests (the hub laptop's own node) carry neither header and stay allowed.
+Node enroll and the first PIN setup also need from_tailnet: never a Funnel request.
 """
 
 import logging
@@ -26,6 +27,15 @@ def host_ok(host: str, allowed: list[str]) -> bool:
     return any(
         a == "*" or name == a or (a.startswith("*.") and name.endswith(a[1:])) for a in allowed
     )
+
+
+def from_tailnet(headers: Headers) -> bool:
+    """A tailnet user through tailscale serve (Tailscale-User-Login) or a direct local request
+    (no X-Forwarded-For). Funnel requests come from the internet: serve marks them with
+    Tailscale-Funnel-Request and never sends a login for them."""
+    if "tailscale-funnel-request" in headers:
+        return False
+    return bool(headers.get("tailscale-user-login")) or "x-forwarded-for" not in headers
 
 
 def check(method: str, headers: Headers, hosts: list[str], logins: list[str]) -> str | None:

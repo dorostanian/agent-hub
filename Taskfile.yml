@@ -27,10 +27,10 @@ tasks:
       - npm run build
 
   pin:reset:
-    desc: Clear the app PIN and sign out every device (database only, run on the hub machine)
+    desc: Set a new app PIN and sign out every device (database only, on the hub machine; asks for it, or `-- 1234`)
     dir: services/hub
-    prompt: Clear the PIN and sign out every device?
-    cmd: uv run python -m app.pin_reset
+    prompt: Set a new PIN and sign out every device?
+    cmd: uv run python -m app.pin_reset {{.CLI_ARGS}}
 
   device:approve:
     desc: List devices waiting for approval and approve one (database only, run on the hub machine)

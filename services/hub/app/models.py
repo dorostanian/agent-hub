@@ -162,6 +162,16 @@ class BrowserSession(Base):
     device_id: Mapped[int | None] = mapped_column(index=True)
 
 
+class PinLockout(Base):
+    """Wrong PINs in a row for one client: "device:<hash>" (a trusted device) or "ip:<addr>"."""
+
+    __tablename__ = "pin_lockouts"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    failures: Mapped[int] = mapped_column(default=0)
+    until: Mapped[datetime | None] = mapped_column(DateTime)  # attempts blocked until then
+
+
 class TrustedDevice(Base):
     """A browser approved once (device approval); it needs only the PIN from then on. Only the
     SHA-256 of its long-lived device cookie is stored."""
