@@ -11,7 +11,8 @@ Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label"
 "default": ..., "placeholder": "..."}]}
 Items: [{"text": "VAT Q3 €22,543", "buttons": ["Pay reminder", "Snooze"], "input": true}, ...]
 shows one row per item in the message, with its own buttons and, with "input", a reply box.
---action: something the user must do (decision, alert); it shows in the app's "Needs you" bell
+--action: something the user must do (decision, alert); it shows in the app's "Needs you" bell.
+It needs --items with 2+ buttons and "input": true on every item (or a --form)
 until answered, replied to or opened there. --due sets its deadline (no offset = this machine's
 local time); it leaves the bell once the deadline has passed. Without --action, buttons are an
 inline question that never shows in the bell.
@@ -94,6 +95,13 @@ def parse(argv: list[str]) -> dict:
     a = p.parse_args(argv)
     if a.due and not a.action:
         p.error("--due needs --action")
+    if a.action and not a.form and not (
+        a.items and all(len(i.get("buttons", [])) >= 2 and i.get("input") for i in a.items)
+    ):
+        p.error(
+            '--action needs --items where every item has 2+ buttons and "input": true '
+            "(or a --form), so the user can tap an option or type an answer"
+        )
 
     body = {"html": text_arg(a.html), "voice": a.voice}
     if a.reply_to:

@@ -810,10 +810,21 @@ def test_hub_notify_args_with_items_and_item_lines():
     with pytest.raises(SystemExit):
         notify.parse(["x", "--items", json.dumps([{"text": "x", "buttons": "Paid"}])])
     assert "action" not in notify.parse(["x", "w3", "A|B"])
-    body = notify.parse(["x", "--action", "--due", "2026-10-31T17:00+01:00"])
+    ask = ["--items", json.dumps([{"text": "Pay?", "buttons": ["Yes", "No"], "input": True}])]
+    body = notify.parse(["x", "--action", "--due", "2026-10-31T17:00+01:00", *ask])
     assert body["action"] is True and body["due"].startswith("2026-10-31T")
-    assert notify.parse(["x", "--action"]).get("due") is None
-    for bad in (["--due", "2026-10-31T17:00"], ["--action", "--due", "Friday"]):
+    assert notify.parse(["x", "--action", *ask]).get("due") is None
+    assert notify.parse(["x", "--action", "--form", '[{"name": "a"}]'])["action"] is True
+    one = [{"text": "Pay?", "buttons": ["Yes"], "input": True}]
+    no_box = [{"text": "Pay?", "buttons": ["Yes", "No"]}]
+    for bad in (
+        ["--due", "2026-10-31T17:00"],
+        ["--action", "--due", "Friday", *ask],
+        ["--action"],
+        ["--action", "A|B"],
+        ["--action", "--items", json.dumps(one)],
+        ["--action", "--items", json.dumps(no_box)],
+    ):
         with pytest.raises(SystemExit):
             notify.parse(["x", *bad])
     tap = {"id": 31, "kind": "item", "text": "Snooze [re: VAT Q3 €22,543]"}
