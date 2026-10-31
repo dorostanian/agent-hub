@@ -3,7 +3,7 @@
   import { ArrowLeft, Check, ChevronRight, Inbox, MessagesSquare, Plus } from '@lucide/svelte';
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
   import { LABELS, forwardText, messageText, msgRef, placeMenu, type MenuAction } from '../lib/msgmenu';
-  import { moveMessage, newThread, select, store, toast } from '../lib/store.svelte';
+  import { moveMessage, newThread, pinThread, select, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
   import { clock, copy } from '../lib/util';
   import { toggleRead } from '../lib/player.svelte';
 
@@ -91,6 +91,11 @@
       const id = msgRef(m);
       toast((await copy(id)) ? `Copied ${id}` : 'Copy needs https');
     } else if (a === 'speak') toggleRead(m);
+    else if (a === 'pin' && m.thread_id) {
+      // the open thread shows it at once; elsewhere a toast says where it went
+      const ok = await pinThread(m.host, m.thread_id, { message_id: m.id });
+      if (ok && viewOf(m.host) !== m.thread_id) toast(`Pinned to ${threadTitle(m.host, m.thread_id) ?? 'thread'}`);
+    }
     else if (a === 'select') {
       menu.selecting = m.id;
       await tick();

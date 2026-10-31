@@ -1,6 +1,8 @@
 import type { Msg, Thread, View } from './types';
 
 export const TITLE_MAX = 60;
+/** the hub's limit for a pinned message */
+export const PIN_MAX = 1000;
 
 /** The message belongs in the open tab: All shows everything, Unsorted the ones without a thread. */
 export function inView(m: Pick<Msg, 'thread_id'>, view: View): boolean {

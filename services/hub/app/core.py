@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
@@ -18,6 +19,8 @@ SORT_THREADS = 10
 SORT_TITLE = 30
 # messages one move takes along (the message plus its reply chain)
 MOVE_MAX = 500
+# a thread's pinned message: at most this many characters (a pinned message is cut to it)
+PIN_MAX = 1000
 
 
 def now() -> datetime:
@@ -26,6 +29,10 @@ def now() -> datetime:
 
 def iso(dt: datetime | None) -> str | None:
     return dt.isoformat(timespec="seconds") + "Z" if dt else None
+
+
+def clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 class Broker:
@@ -252,6 +259,10 @@ def threads_json(s: Session, h: Host) -> list[dict]:
             "last_id": last_id,
             "last_out_id": last_out_id,
             "count": count,
+            "pin": t.pin,
+            "pin_by": t.pin_by,
+            "pin_msg": t.pin_msg,
+            "pin_at": iso(t.pin_at),
         }
         for t, last_id, last_out_id, count, last_at in rows
     ]
@@ -274,12 +285,49 @@ def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) ->
     moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
     for m in moved:
         m.thread_id = target.id
+    # the target keeps its own pin; one without takes the merged thread's
+    if not target.pin and t.pin:
+        target.pin, target.pin_by, target.pin_msg, target.pin_at = (
+            t.pin,
+            t.pin_by,
+            t.pin_msg,
+            t.pin_at,
+        )
     s.delete(t)
     s.commit()
     for m in moved:
         publish_msg(request, m, h)
     publish_threads(request, s, h)
     return {**thread_json(s, h, target), "moved": len(moved)}
+
+
+def pin_text(text: str) -> str:
+    """Trimmed lines, at most one empty line in a row."""
+    lines = "\n".join(x.rstrip() for x in text.strip().splitlines())
+    return re.sub(r"\n{3,}", "\n\n", lines)
+
+
+def pin_thread(
+    request: Request, s: Session, h: Host, t: Thread, text: str, message_id: int | None, by: str
+) -> dict:
+    """Set the thread's pinned message: the text of message `message_id` (one of the thread's,
+    cut to PIN_MAX), else `text` ("" unpins). `by`: "user" or "assistant". Every device gets
+    the new thread list."""
+    if message_id is not None:
+        m = s.get(Message, message_id)
+        if not m or m.thread_id != t.id:
+            raise HTTPException(400, "the message is not in this thread")
+        text = clip(pin_text(plain(m.html) or m.text), PIN_MAX)
+        if not text:
+            raise HTTPException(400, "the message has no text to pin")
+    text = pin_text(text)
+    t.pin = text
+    t.pin_by = by if text else ""
+    t.pin_msg = message_id if text else None
+    t.pin_at = now() if text else None
+    s.commit()
+    publish_threads(request, s, h)
+    return thread_json(s, h, t)
 
 
 def move_message(s: Session, m: Message, thread_id: int | None) -> list[Message]:

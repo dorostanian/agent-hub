@@ -127,6 +127,11 @@ class NoteIn(BaseModel):
     note: str
 
 
+class PinIn(BaseModel):
+    text: str = ""
+    message_id: int | None = None
+
+
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:
     proc = await asyncio.create_subprocess_exec(
         *shlex.split(cmd),
@@ -917,6 +922,10 @@ class Node:
         @api.post("/threads/{tid}/note")
         async def thread_note(tid: int, body: NoteIn):
             return await forward("PUT", f"/threads/{tid}/note", body)
+
+        @api.post("/threads/{tid}/pin")
+        async def thread_pin(tid: int, body: PinIn):
+            return await forward("PUT", f"/threads/{tid}/pin", body)
 
         k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
 

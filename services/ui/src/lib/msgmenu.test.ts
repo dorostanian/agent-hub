@@ -68,6 +68,13 @@ test('message with its own audio: no read-aloud', () => {
   assert.deepEqual(menuActions(msg({ audio_url: '/media/a.m4a' }), env), ['reply', 'copy', 'forward', 'move', 'copy-id']);
 });
 
+test('message in a thread: pin to it, after move (needs text and a real id)', () => {
+  assert.deepEqual(menuActions(msg({ thread_id: 3 }), env), ['reply', 'copy', 'speak', 'forward', 'move', 'pin', 'copy-id']);
+  assert.ok(!menuActions(msg({ thread_id: 3, html: '', text: '', images: ['/a.jpg'] }), env).includes('pin'));
+  assert.ok(!menuActions(msg({ id: -1, thread_id: 3 }), env).includes('pin'));
+  assert.ok(!menuActions(msg({ thread_id: null }), env).includes('pin'));
+});
+
 test('photo without caption: only reply, move and id', () => {
   const m = msg({ direction: 'in', kind: 'photo', html: '', text: '', images: ['/media/p.jpg'] });
   assert.deepEqual(menuActions(m, { ...env, touch: true }), ['reply', 'move', 'copy-id']);
@@ -121,7 +128,7 @@ test('prefs: saved order wins, unknown and duplicate entries drop, new actions a
   ];
   assert.deepEqual(
     normalizePrefs(saved).map((p) => `${p.action}:${p.on}`),
-    ['copy-id:true', 'reply:false', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true'],
+    ['copy-id:true', 'reply:false', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true', 'pin:true'],
   );
   assert.deepEqual(applyPrefs(['reply', 'copy', 'forward', 'copy-id'], saved), ['copy-id', 'copy', 'forward']);
 });

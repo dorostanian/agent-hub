@@ -12,6 +12,7 @@
   import MobileDrawer from './components/MobileDrawer.svelte';
   import NeedsYou from './components/NeedsYou.svelte';
   import Palette from './components/Palette.svelte';
+  import PinnedBar from './components/PinnedBar.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusLine from './components/StatusLine.svelte';
@@ -98,6 +99,7 @@
       {#if store.current}
         <HostHeader />
         <ThreadTabs />
+        <PinnedBar />
         <Messages />
         <StatusLine />
         <Composer />

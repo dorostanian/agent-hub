@@ -1,7 +1,7 @@
 import type { Msg } from './types';
 
 /** Actions of the message context menu (right-click, long-press or the ⋯ button), default order. */
-export const ACTIONS = ['reply', 'copy', 'speak', 'select', 'forward', 'move', 'copy-id'] as const;
+export const ACTIONS = ['reply', 'copy', 'speak', 'select', 'forward', 'move', 'pin', 'copy-id'] as const;
 export type MenuAction = (typeof ACTIONS)[number];
 
 export const LABELS: Record<MenuAction, string> = {
@@ -11,6 +11,7 @@ export const LABELS: Record<MenuAction, string> = {
   select: 'Select text',
   forward: 'Forward',
   move: 'Move to thread',
+  pin: 'Pin to thread',
   'copy-id': 'Copy message id',
 };
 
@@ -75,6 +76,8 @@ export function menuActions(m: Msg, env: MenuEnv): MenuAction[] {
   if (text && env.touch) out.push('select');
   if (real && text && env.others > 0) out.push('forward');
   if (real) out.push('move');
+  // the thread's pinned message, shown above its messages
+  if (real && text && m.thread_id) out.push('pin');
   if (real) out.push('copy-id');
   return out;
 }

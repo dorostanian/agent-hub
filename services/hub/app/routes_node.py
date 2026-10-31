@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from . import auth
 from .core import (
+    clip,
     enqueue,
     get_db,
     get_effort,
@@ -26,6 +27,7 @@ from .core import (
     msg_json,
     now,
     own_thread,
+    pin_thread,
     publish_host,
     publish_msg,
     publish_threads,
@@ -51,6 +53,7 @@ from .schemas import (
     NoteIn,
     NotifyIn,
     PeerIn,
+    PinIn,
     ReactIn,
     RegisterIn,
     StateIn,
@@ -64,10 +67,6 @@ router = APIRouter(prefix="/api/nodes/{name}")
 NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 # thread context: characters kept per message (pasted and voice text stays short)
 CONTEXT_TEXT = 200
-
-
-def clip(text: str, limit: int) -> str:
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def node_host(s: Session, name: str):
@@ -399,13 +398,23 @@ async def node_note(name: str, tid: int, body: NoteIn, s: Session = Depends(get_
     return {"id": t.id, "title": t.title, "note": t.note}
 
 
+@router.put("/threads/{tid}/pin")
+async def node_pin(
+    name: str, tid: int, body: PinIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread pin: the assistant pins a message of the thread or sets the pinned text
+    ("" unpins); the user sees it at the top of the thread."""
+    h = node_host(s, name)
+    return pin_thread(request, s, h, own_thread(s, h, tid), body.text, body.message_id, "assistant")
+
+
 @router.get("/threads/{tid}/context")
 async def node_context(
     name: str, tid: int, before: int = 0, limit: int = 6, s: Session = Depends(get_db)
 ):
-    """The thread's note and its latest `limit` messages before message `before` (0: up to the
-    newest), oldest first, as short plain text. The node puts them in front of a message when
-    the assistant comes back to the thread (2026-10-30)."""
+    """The thread's pinned message, note and its latest `limit` messages before message `before`
+    (0: up to the newest), oldest first, as short plain text. The node puts them in front of a
+    message when the assistant comes back to the thread (2026-10-30)."""
     h = node_host(s, name)
     t = own_thread(s, h, tid)
     s.commit()
@@ -417,6 +426,8 @@ async def node_context(
         "id": t.id,
         "title": t.title,
         "note": t.note,
+        "pin": t.pin,
+        "pin_by": t.pin_by,
         "messages": [
             {
                 "id": m.id,

@@ -320,6 +320,17 @@ export async function mergeThread(host: string, from: Thread, into: Thread) {
   }
 }
 
+/** Pin a message of the thread, or set its pinned text ('' unpins). Every device gets it over SSE. */
+export async function pinThread(host: string, id: number, body: { text?: string; message_id?: number }): Promise<boolean> {
+  try {
+    putThread(host, await api.pinThread(id, body));
+    return true;
+  } catch (e) {
+    toast(String(e));
+    return false;
+  }
+}
+
 /** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */
 export async function moveMessage(m: Msg, thread: number | null) {
   movingHere = true;

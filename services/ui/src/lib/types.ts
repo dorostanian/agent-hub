@@ -148,6 +148,12 @@ export type Thread = {
   /** latest assistant message, for the unseen dot */
   last_out_id: number | null;
   count: number;
+  /** pinned message: the thread's key facts, shown above its messages ('' = none) */
+  pin?: string;
+  pin_by?: 'user' | 'assistant' | '';
+  /** the message it was pinned from, until the text is edited */
+  pin_msg?: number | null;
+  pin_at?: string | null;
 };
 
 /** The open tab of a host's chat: everything, the messages without a thread, or one thread. */

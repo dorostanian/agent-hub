@@ -62,9 +62,11 @@ def stamp(at: str | None, today: date | None = None) -> str:
 
 
 def context_lines(ctx: dict, today: date | None = None) -> list[str]:
-    """`note: ...`, then `me|you hh:mm: text` per message, oldest first (me = the user, you = the
-    assistant). The oldest messages are left out while the lines exceed CONTEXT_CHARS."""
-    note = [f"note: {one_line(ctx['note'])}"] if ctx.get("note") else []
+    """`pinned: ...`, `note: ...`, then `me|you hh:mm: text` per message, oldest first (me = the
+    user, you = the assistant). The oldest messages are left out while the lines exceed
+    CONTEXT_CHARS."""
+    note = [f"pinned: {one_line(ctx['pin'])}"] if ctx.get("pin") else []
+    note += [f"note: {one_line(ctx['note'])}"] if ctx.get("note") else []
     msgs = []
     for m in ctx.get("messages") or []:
         who = "me" if m.get("direction") == "in" else "you"

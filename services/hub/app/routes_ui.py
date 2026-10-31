@@ -26,6 +26,7 @@ from .core import (
     msg_json,
     now,
     own_thread,
+    pin_thread,
     publish_host,
     publish_msg,
     publish_threads,
@@ -47,6 +48,7 @@ from .schemas import (
     MergeIn,
     MessageMenuIn,
     MoveIn,
+    PinIn,
     PrefsIn,
     ReadIn,
     RunIn,
@@ -307,6 +309,15 @@ async def merge(tid: int, body: MergeIn, request: Request, s: Session = Depends(
     if not t:
         raise HTTPException(404, "thread not found")
     return merge_thread(request, s, s.get(Host, t.host_id), t, body.into)
+
+
+@router.put("/threads/{tid}/pin")
+async def pin(tid: int, body: PinIn, request: Request, s: Session = Depends(get_db)):
+    """The user pins a message of the thread, edits the pinned text or unpins it ("")."""
+    t = s.get(Thread, tid)
+    if not t:
+        raise HTTPException(404, "thread not found")
+    return pin_thread(request, s, s.get(Host, t.host_id), t, body.text, body.message_id, "user")
 
 
 @router.put("/messages/{mid}/thread")

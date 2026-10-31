@@ -67,6 +67,9 @@ export const api = {
   // every message of thread `id` moves to `into`, then `id` is deleted; returns the target
   mergeThread: (id: number, into: number) =>
     req<Thread & { moved: number }>('POST', `/api/threads/${id}/merge`, { into }),
+  // the text of message_id (one of the thread's), else text; '' unpins
+  pinThread: (id: number, body: { text?: string; message_id?: number }) =>
+    req<Thread>('PUT', `/api/threads/${id}/pin`, body),
   // null = back to Unsorted; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),

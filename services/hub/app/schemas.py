@@ -65,6 +65,14 @@ class NoteIn(BaseModel):
     note: str = Field(max_length=600)
 
 
+class PinIn(BaseModel):
+    """A thread's pinned message: the text of `message_id` (a message of the thread), else
+    `text`; "" unpins. Max length: PIN_MAX in core."""
+
+    text: str = Field(default="", max_length=1000)
+    message_id: int | None = None
+
+
 class AssignIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=2000)
 

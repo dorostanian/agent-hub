@@ -368,3 +368,76 @@ def test_node_thread_note_and_context(client):
     theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
     assert client.get(f"{N}/threads/{theirs['id']}/context").status_code == 404
     assert client.put(f"{N}/threads/{theirs['id']}/note", json={"note": "x"}).status_code == 404
+
+
+def test_user_pins_edits_and_unpins(client, app):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    assert (tax["pin"], tax["pin_by"], tax["pin_msg"], tax["pin_at"]) == ("", "", None, None)
+    m = notify(
+        client, "<b>Decided</b>: file in May<br>\n\n\n<i>accountant</i> W-J", thread=tax["id"]
+    )
+    q = app.state.broker.subscribe()
+    r = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": m["id"]})
+    t = r.json()
+    assert t["pin"] == "Decided: file in May\n\naccountant W-J"
+    assert (t["pin_by"], t["pin_msg"]) == ("user", m["id"]) and t["pin_at"]
+    # every device gets it with the thread list
+    [(event, data)] = drain(q)
+    assert event == "threads" and next(x for x in data["threads"] if x["id"] == tax["id"]) == t
+    assert client.get(f"{H}/threads").json()[0]["pin"] == t["pin"]
+
+    # edited text: no longer the message's
+    t = client.put(f"/api/threads/{tax['id']}/pin", json={"text": "  File in May.  "}).json()
+    assert (t["pin"], t["pin_by"], t["pin_msg"]) == ("File in May.", "user", None)
+    # a long message is cut, a longer text refused
+    long = send(client, "x" * 1500, thread_id=tax["id"])
+    t = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": long["id"]}).json()
+    assert len(t["pin"]) == 1000 and t["pin"].endswith("…")
+    r = client.put(f"/api/threads/{tax['id']}/pin", json={"text": "x" * 1001})
+    assert r.status_code == 422
+    # only a message of this thread, with text
+    other = send(client, "lease", thread_id=car["id"])
+    r = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": other["id"]})
+    assert r.status_code == 400
+    photo = notify(client, "", thread=tax["id"])
+    r = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": photo["id"]})
+    assert r.status_code == 400
+    assert client.put("/api/threads/9999/pin", json={"text": "x"}).status_code == 404
+
+    t = client.put(f"/api/threads/{tax['id']}/pin", json={"text": ""}).json()
+    assert (t["pin"], t["pin_by"], t["pin_msg"], t["pin_at"]) == ("", "", None, None)
+
+
+def test_node_pins_and_context_carries_it(client):
+    setup(client)
+    tax = new_thread(client, "Tax return")
+    m = send(client, "VAT Q3: €22,543, due 31 Oct", thread_id=tax["id"])
+    r = client.put(f"{N}/threads/{tax['id']}/pin", json={"message_id": m["id"]}).json()
+    assert (r["pin"], r["pin_by"], r["pin_msg"]) == (
+        "VAT Q3: €22,543, due 31 Oct",
+        "assistant",
+        m["id"],
+    )
+    ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 0}).json()
+    assert (ctx["pin"], ctx["pin_by"]) == ("VAT Q3: €22,543, due 31 Oct", "assistant")
+    client.put(f"{N}/threads/{tax['id']}/pin", json={"text": "Paid."})
+    assert client.get(f"{N}/threads/{tax['id']}/context").json()["pin"] == "Paid."
+    client.put(f"{N}/threads/{tax['id']}/pin", json={})
+    assert client.get(f"{N}/threads/{tax['id']}/context").json()["pin"] == ""
+
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    assert client.put(f"{N}/threads/{theirs['id']}/pin", json={"text": "x"}).status_code == 404
+
+
+def test_merge_keeps_a_pin(client):
+    setup(client)
+    tax, car, van = (new_thread(client, t) for t in ("Tax return", "Car lease", "Van"))
+    client.put(f"/api/threads/{tax['id']}/pin", json={"text": "tax pin"})
+    client.put(f"/api/threads/{van['id']}/pin", json={"text": "van pin"})
+    # a target without a pin takes the merged one's, a target with one keeps its own
+    r = client.post(f"/api/threads/{tax['id']}/merge", json={"into": car["id"]}).json()
+    assert (r["pin"], r["pin_by"]) == ("tax pin", "user")
+    r = client.post(f"/api/threads/{car['id']}/merge", json={"into": van["id"]}).json()
+    assert r["pin"] == "van pin"
