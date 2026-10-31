@@ -1617,7 +1617,8 @@ def inbox(tmp_path) -> list[str]:
 
 
 def test_thread_context_on_switch_and_after_a_quiet_spell(tmp_path):
-    at = "2026-10-30T09:58:00Z"
+    # today's messages show only the time, so the fixture must be from today
+    at = time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime())
     msgs = [{"direction": "in", "kind": "text", "created_at": at, "text": "VAT?"}]
     node, asked = context_node(tmp_path, {"note": "next: pay", "messages": msgs})
     car = {"id": 5, "title": "Car lease"}
