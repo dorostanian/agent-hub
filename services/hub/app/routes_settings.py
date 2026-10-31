@@ -20,7 +20,7 @@ from .core import enqueue, get_db, get_host, iso, now
 from .hostinfo import info_json
 from .models import Host, Setting
 from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
-from .schemas import KnowledgeChangeIn, PeersIn, RefreshIn, TTSIn
+from .schemas import HiddenIn, KnowledgeChangeIn, PeersIn, RefreshIn, TTSIn
 from .tts import VOICES, Speech, get_voice
 
 router = APIRouter(prefix="/api")
@@ -81,6 +81,34 @@ async def put_peers(body: PeersIn, request: Request, s: Session = Depends(get_db
     out = policy_json(s)
     request.app.state.broker.publish("peers", out)
     return {**out, "dropped": dropped}
+
+
+def hidden_hosts(s: Session) -> list[str]:
+    row = s.get(Setting, "hidden")
+    return row.value["hosts"] if row else []
+
+
+@router.get("/settings/hidden")
+async def get_hidden(s: Session = Depends(get_db)):
+    """Hosts left out of the sidebar on every device. Messages and pushes are unchanged."""
+    return hidden_hosts(s)
+
+
+@router.put("/settings/hidden")
+async def put_hidden(body: HiddenIn, request: Request, s: Session = Depends(get_db)):
+    get_host(s, body.host)
+    hosts = set(hidden_hosts(s)) - {body.host}
+    if body.hidden:
+        hosts.add(body.host)
+    value = {"hosts": sorted(hosts)}
+    row = s.get(Setting, "hidden")
+    if row:
+        row.value = value
+    else:
+        s.add(Setting(key="hidden", value=value))
+    s.commit()
+    request.app.state.broker.publish("hidden", value)
+    return value["hosts"]
 
 
 def tts_json(s: Session) -> dict:

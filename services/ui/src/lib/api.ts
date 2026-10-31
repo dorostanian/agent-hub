@@ -106,6 +106,8 @@ export const api = {
     req<PushSettings>('PUT', '/api/push/settings', { device_id, host, settings }),
   mutes: () => req<string[]>('GET', '/api/push/mutes'),
   putMute: (host: string, muted: boolean) => req<string[]>('PUT', '/api/push/mutes', { host, muted }),
+  hidden: () => req<string[]>('GET', '/api/settings/hidden'),
+  putHidden: (host: string, hidden: boolean) => req<string[]>('PUT', '/api/settings/hidden', { host, hidden }),
   pushTest: (device_id: string) =>
     req<{ ok: boolean; status: number | null }>('POST', '/api/push/test', { device_id }),
   pushDevices: () =>

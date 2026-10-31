@@ -17,7 +17,7 @@
   import StatusLine from './components/StatusLine.svelte';
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
-  import { goHistory, init, interrupt, select, setView, start, stop, store } from './lib/store.svelte';
+  import { goHistory, init, interrupt, select, setView, sidebarHosts, start, stop, store } from './lib/store.svelte';
   import { historyKey } from './lib/history';
   import { isAllShortcut } from './lib/threads';
 
@@ -62,7 +62,7 @@
         setView(store.current, 'all');
       }
     } else if (mod && /^[1-9]$/.test(e.key)) {
-      const h = store.hosts[Number(e.key) - 1];
+      const h = sidebarHosts()[Number(e.key) - 1];
       if (h) {
         e.preventDefault();
         select(h.name);

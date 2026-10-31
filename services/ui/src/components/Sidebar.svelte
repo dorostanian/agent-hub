@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, Cpu, Keyboard, Command, MemoryStick, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
+  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Cpu, Eye, EyeOff, Keyboard, Command, MemoryStick, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts, workCount } from '../lib/effort';
   import { sidebarLine } from '../lib/status';
-  import { select, store, toggleMute } from '../lib/store.svelte';
+  import { select, sidebarHosts, store, toggleHidden, toggleMute } from '../lib/store.svelte';
   import { batteryTone, isStale, systemTitle, tone } from '../lib/system';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
@@ -17,6 +17,8 @@
           : s === 'waiting'
             ? 'bg-mute/60'
             : 'bg-idle';
+
+  const hiddenCount = $derived(store.hosts.filter((h) => store.hidden.includes(h.name)).length);
 </script>
 
 <aside class="flex h-full w-full flex-col bg-panel">
@@ -42,15 +44,16 @@
 
   <div class="px-4 pt-2 pb-1 text-[10px] font-medium tracking-wider text-mute uppercase">Assistants</div>
   <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
-    {#each store.hosts as h, i (h.name)}
+    {#each sidebarHosts() as h, i (h.name)}
       {@const active = workCount(h)}
       {@const procs = processCounts(h).total}
       {@const st = hostState(h)}
       {@const line = sidebarLine(h, st, store.now)}
       {@const muted = store.muted.includes(h.name)}
+      {@const hidden = store.hidden.includes(h.name)}
       <div
         class="group flex w-full items-center rounded-lg transition-colors
-          {h.name === store.current ? 'bg-accent-soft text-ink' : 'hover:bg-line/40'}"
+          {h.name === store.current ? 'bg-accent-soft text-ink' : 'hover:bg-line/40'} {hidden ? 'opacity-60' : ''}"
       >
         <button class="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 pl-2.5 text-left" onclick={() => select(h.name)}>
           <span class="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-[11px] font-semibold text-accent uppercase ring-1 ring-line">
@@ -101,6 +104,15 @@
           {/if}
         </button>
         <button
+          class="shrink-0 rounded-md p-1.5 transition-opacity hover:bg-line/50 hover:text-ink
+            {hidden ? 'text-mute/70' : 'text-mute/40 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'}"
+          title={hidden ? `Show ${h.name} in the sidebar` : `Hide ${h.name} from the sidebar on all devices`}
+          aria-label={hidden ? `Unhide ${h.name}` : `Hide ${h.name}`}
+          onclick={() => toggleHidden(h.name)}
+        >
+          {#if hidden}<Eye size={13} strokeWidth={1.75} />{:else}<EyeOff size={13} strokeWidth={1.75} />{/if}
+        </button>
+        <button
           class="mr-1 shrink-0 rounded-md p-1.5 transition-opacity hover:bg-line/50 hover:text-ink
             {muted ? 'text-mute/70' : 'text-mute/40 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100'}"
           title={muted ? `Unmute ${h.name}` : `Mute ${h.name} on all devices`}
@@ -112,10 +124,23 @@
         </button>
       </div>
     {:else}
-      <p class="px-3 py-6 text-[12px] leading-relaxed text-mute">
-        No assistants yet. Start a node on a laptop and it shows up here.
-      </p>
+      {#if !store.hosts.length}
+        <p class="px-3 py-6 text-[12px] leading-relaxed text-mute">
+          No assistants yet. Start a node on a laptop and it shows up here.
+        </p>
+      {/if}
     {/each}
+    {#if hiddenCount}
+      <button
+        class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-mute hover:bg-line/40 hover:text-ink"
+        title={store.showHidden ? 'Leave hidden assistants out' : 'List hidden assistants'}
+        aria-expanded={store.showHidden}
+        onclick={() => (store.showHidden = !store.showHidden)}
+      >
+        <EyeOff size={12} strokeWidth={1.75} />{hiddenCount} hidden
+        <ChevronDown size={12} class="transition-transform {store.showHidden ? 'rotate-180' : ''}" />
+      </button>
+    {/if}
   </nav>
   {#if store.links.length}
     <div class="border-t border-line px-2 pt-2 pb-2">

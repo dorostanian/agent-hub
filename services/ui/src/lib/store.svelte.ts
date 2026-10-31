@@ -56,6 +56,8 @@ export const store = $state({
   now: Date.now(),
   toast: '',
   muted: [] as string[], // hosts silenced on every device: no push, toast or sound
+  hidden: [] as string[], // hosts left out of the sidebar on every device
+  showHidden: false, // sidebar lists the hidden hosts too
   requests: [] as AccessRequest[], // new devices and nodes waiting for approval
   dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 });
@@ -63,6 +65,8 @@ export const store = $state({
 setInterval(() => (store.now = Date.now()), 1000);
 
 export const currentHost = () => store.hosts.find((h) => h.name === store.current) ?? null;
+/** Hosts in the sidebar, in order (also what Cmd+1..9 picks). */
+export const sidebarHosts = () => store.hosts.filter((h) => store.showHidden || !store.hidden.includes(h.name));
 export const isTouch = () => matchMedia('(pointer: coarse)').matches;
 
 export function toast(text: string) {
@@ -356,6 +360,19 @@ export async function toggleMute(host: string) {
   }
 }
 
+/** Leave a host out of the sidebar on every device; it still gets messages, pushes and unread counts. */
+export async function toggleHidden(host: string) {
+  const hidden = !store.hidden.includes(host);
+  store.hidden = withMute(store.hidden, host, hidden);
+  if (hidden) store.showHidden = false; // collapse, so the row visibly goes
+  try {
+    store.hidden = await api.putHidden(host, hidden);
+  } catch (e) {
+    store.hidden = withMute(store.hidden, host, !hidden);
+    toast(String(e));
+  }
+}
+
 /** Tell the hub which host this device is looking at, so it skips pushes for it. */
 /** Tell the hub whether this device has the app visible (and which host is open),
  * so it skips OS pushes for messages that show in-app. */
@@ -407,6 +424,7 @@ function connect() {
     api.links().then((l) => (store.links = l)).catch(() => {});
     api.effort().then((e) => (store.effort = e)).catch(() => {});
     api.mutes().then((m) => (store.muted = m)).catch(() => {});
+    api.hidden().then((h) => (store.hidden = h)).catch(() => {});
     api.requests().then((r) => (store.requests = r)).catch(() => {});
     loadMenuPrefs();
     const hosts = await api.hosts();
@@ -430,6 +448,7 @@ function connect() {
   };
   src.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
   src.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
+  src.addEventListener('hidden', (e) => (store.hidden = JSON.parse((e as MessageEvent).data).hosts));
   src.addEventListener('device_requests', (e) => (store.requests = JSON.parse((e as MessageEvent).data).requests));
   src.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
   src.addEventListener('msgmenu', (e) => setMenuPrefs(JSON.parse((e as MessageEvent).data)));
@@ -498,6 +517,8 @@ export function stop() {
     needs: null,
     toast: '',
     muted: [],
+    hidden: [],
+    showHidden: false,
   });
   Object.assign(panel, { hosts: {}, refreshing: {}, peers: null });
 }

@@ -198,6 +198,11 @@ class PeersIn(BaseModel):
     allow: dict[str, bool | None] | None = None
 
 
+class HiddenIn(BaseModel):
+    host: str = Field(min_length=1, max_length=100)
+    hidden: bool
+
+
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 
 
