@@ -27,6 +27,7 @@ other files download.
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -71,6 +72,11 @@ def valid_item(item) -> bool:
     )
 
 
+def asks_question(html: str) -> bool:
+    text = re.sub(r"<(pre|code)>.*?</\1>", "", html, flags=re.S | re.I)
+    return "?" in re.sub(r"<[^>]*>", "", text)
+
+
 def parse(argv: list[str]) -> dict:
     p = argparse.ArgumentParser(
         prog="hub-notify", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -104,7 +110,14 @@ def parse(argv: list[str]) -> dict:
             "(or a --form), so the user can tap an option or type an answer"
         )
 
-    body = {"html": text_arg(a.html), "voice": a.voice}
+    html = text_arg(a.html)
+    if not (a.buttons or a.form or a.select or a.items) and asks_question(html):
+        p.error(
+            "the message asks a question: send it with --action --items "
+            '(2+ buttons and "input": true) or --form, never as plain text'
+        )
+
+    body = {"html": html, "voice": a.voice}
     if a.reply_to:
         body["reply_to"] = msg_id(a.reply_to)
     if a.buttons:

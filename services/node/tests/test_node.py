@@ -496,6 +496,16 @@ def test_notify_uploads_files_after_the_message(tmp_path, monkeypatch):
     assert sent == []  # nothing sent when a file is missing or too large
 
 
+def test_hub_notify_refuses_plain_questions():
+    notify = load_script("hub-notify")
+    with pytest.raises(SystemExit):
+        notify.parse(["Raise the limit?"])
+    assert notify.parse(["Done <code>a?b</code> <a href='x?y'>link</a>"])["html"]
+    assert notify.parse(["Raise?", "", "Yes|No"])["buttons"] == [["Yes", "No"]]
+    items = [{"text": "Raise?", "buttons": ["Yes", "No"], "input": True}]
+    assert notify.parse(["Raise?", "--action", "--items", json.dumps(items)])["action"]
+
+
 def test_hub_notify_file_arg(tmp_path, monkeypatch):
     notify = load_script("hub-notify")
     (tmp_path / "a.pdf").write_bytes(b"x")
