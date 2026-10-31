@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bell, Bot, Check, ChevronUp, Copy, Download, Ellipsis, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Copy, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
@@ -8,8 +8,10 @@
   import { answer, isTouch, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, fileSize, longpress, plain, swipe } from '../lib/util';
+  import { fileKind } from '../lib/media';
   import FormView from './FormView.svelte';
   import MsgItems from './MsgItems.svelte';
+  import Viewer from './Viewer.svelte';
 
   let { m, quoted, answered = false, replied = false }: { m: Msg; quoted?: Msg; answered?: boolean; replied?: boolean } =
     $props();
@@ -35,7 +37,13 @@
   const readingThis = $derived(reading.id === m.id && reading.phase !== 'idle');
   const rc = $derived(receipt(m, answered));
   let picks = $state<string[]>([]);
-  let viewing = $state<string | null>(null);
+  let viewing = $state<{ url: string; name: string; kind: 'image' | 'pdf' } | null>(null);
+  // attached images and PDFs open in the viewer; an image this browser cannot show (HEIC outside
+  // Safari) falls back to a download chip
+  let broken = $state<string[]>([]);
+  const kindOf = (url: string) => (broken.includes(url) ? 'file' : fileKind(url));
+  const shots = $derived((m.files ?? []).filter((f) => kindOf(f.url) === 'image'));
+  const docs = $derived((m.files ?? []).filter((f) => kindOf(f.url) !== 'image'));
   let root: HTMLDivElement | undefined = $state();
 
   // message menu: right-click (desktop), long-press (touch) or the ⋯ button (keyboard)
@@ -181,25 +189,46 @@
       {#if m.images?.length}
         <div class="mb-1 grid gap-1 {m.images.length > 1 ? 'grid-cols-2' : ''}">
           {#each m.images as src (src)}
-            <button class="block overflow-hidden rounded-lg" onclick={() => (viewing = src)} aria-label="View photo">
+            <button class="block overflow-hidden rounded-lg" onclick={() => (viewing = { url: src, name: '', kind: 'image' })} aria-label="View photo">
               <img {src} alt="" loading="lazy" class="max-h-64 w-full object-cover {m.images.length > 1 ? 'aspect-square' : ''}" />
             </button>
           {/each}
         </div>
       {/if}
-      {#if m.files?.length}
+      {#if shots.length}
+        <div class="mb-1 grid gap-1 {shots.length > 1 ? 'grid-cols-2' : ''}" data-file-images>
+          {#each shots as f (f.url)}
+            <button class="block overflow-hidden rounded-lg" onclick={() => (viewing = { url: f.url, name: f.name, kind: 'image' })} aria-label="View {f.name}" title={f.name}>
+              <img
+                src={f.url}
+                alt={f.name}
+                loading="lazy"
+                onerror={() => (broken = [...broken, f.url])}
+                class="max-h-64 w-full object-cover {/\.svg$/i.test(f.url) ? 'bg-white' : ''} {shots.length > 1 ? 'aspect-square' : ''}"
+              />
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if docs.length}
         <div class="mb-1 flex flex-col gap-1" data-files>
-          {#each m.files as f (f.url)}
+          {#each docs as f (f.url)}
+            {@const pdf = kindOf(f.url) === 'pdf'}
             <a
               href={f.url}
-              download={f.name}
+              download={pdf ? undefined : f.name}
               class="flex max-w-72 min-w-0 items-center gap-2 rounded-lg border border-line/80 bg-panel/60 px-2.5 py-1.5 text-[12px] text-ink no-underline transition-colors hover:border-accent/50"
-              title="Download {f.name}"
+              title="{pdf ? 'Open' : 'Download'} {f.name}"
+              onclick={(e) => {
+                if (!pdf) return;
+                e.preventDefault();
+                viewing = { url: f.url, name: f.name, kind: 'pdf' };
+              }}
             >
               <FileText size={16} strokeWidth={1.75} class="shrink-0 text-accent/80" />
               <span class="min-w-0 flex-1 truncate">{f.name}</span>
               <span class="shrink-0 text-[10.5px] text-mute">{fileSize(f.size)}</span>
-              <Download size={13} class="shrink-0 text-mute" />
+              {#if pdf}<Eye size={13} class="shrink-0 text-mute" />{:else}<Download size={13} class="shrink-0 text-mute" />{/if}
             </a>
           {/each}
         </div>
@@ -302,18 +331,5 @@
 </div>
 
 {#if viewing}
-  <div
-    class="safe-top fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-3"
-    role="presentation"
-    onclick={() => (viewing = null)}
-  >
-    <img src={viewing} alt="" class="max-h-full max-w-full rounded-md object-contain" />
-    <a
-      href={viewing}
-      target="_blank"
-      rel="noopener"
-      class="absolute right-3 bottom-[max(env(safe-area-inset-bottom),0.75rem)] rounded-full bg-white/15 px-3 py-1 text-[11.5px] text-white"
-      onclick={(e) => e.stopPropagation()}
-    >Open original</a>
-  </div>
+  <Viewer {...viewing} onclose={() => (viewing = null)} />
 {/if}

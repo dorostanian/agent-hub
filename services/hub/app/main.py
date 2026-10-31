@@ -24,6 +24,29 @@ from .tts import Speech
 ROOT = Path(__file__).resolve().parent.parent
 mimetypes.add_type("audio/mp4", ".m4a")
 mimetypes.add_type("audio/webm", ".webm")
+mimetypes.add_type("image/svg+xml", ".svg")
+mimetypes.add_type("image/heic", ".heic")
+mimetypes.add_type("image/heif", ".heif")
+mimetypes.add_type("image/avif", ".avif")
+# a file opened on its own (new tab) runs no scripts: an SVG with <script> stays a picture
+MEDIA_CSP = (
+    "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox"
+)
+
+
+class MediaFiles(StaticFiles):
+    """Uploads. A PDF shows inline and only the app may frame it (its viewer); a sandbox CSP
+    would block the browser's PDF viewer. Everything else gets MEDIA_CSP."""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        r = super().file_response(full_path, stat_result, scope, status_code)
+        if str(full_path).endswith(".pdf"):
+            r.headers["Content-Disposition"] = "inline"
+            r.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+            r.headers["X-Frame-Options"] = "SAMEORIGIN"
+        else:
+            r.headers["Content-Security-Policy"] = MEDIA_CSP
+        return r
 
 
 def migrate(db_url: str) -> None:
@@ -99,7 +122,7 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.include_router(routes_node.router)
     app.include_router(routes_push.router)
     app.include_router(routes_settings.router)
-    app.mount("/media", StaticFiles(directory=data / "media"), name="media")
+    app.mount("/media", MediaFiles(directory=data / "media"), name="media")
 
     @app.get("/healthz")
     async def healthz():

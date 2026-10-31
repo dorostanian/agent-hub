@@ -33,7 +33,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - Reply to a `[voice]` message: answer only. Never repeat the user's words or the transcript (the app already shows it, and notifications must carry only the response). One reply per voice note.
 - Proactive updates (scheduled jobs, alerts) use `hub-notify "<html>"` without an id.
 - Threads: `--thread t<id>` or `--thread "<title>"` on `hub-notify` sorts the message (see Threads).
-- Files: `hub-notify "📎 <b>Report</b>" <id> --file /abs/path/report.pdf` attaches a file (PDF, document, image, any type, max 25 MB); repeat `--file` for more (max 10). The user opens or downloads it in the app.
+- Files: `hub-notify "📎 <b>Report</b>" <id> --file /abs/path/report.pdf` attaches a file (PDF, document, image, any type, max 25 MB); repeat `--file` for more (max 10). Images (png, jpg, gif, webp, svg, heic) show inline and, like a PDF, open full screen in the app; other files download.
 
 ### Format
 - HTML: `b`, `i`, `code`, `pre`, `blockquote`, `a`. Escape `& < >` in plain text. Max ~3500 chars per message, split if longer.

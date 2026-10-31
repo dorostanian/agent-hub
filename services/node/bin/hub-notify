@@ -20,7 +20,8 @@ inline question that never shows in the bell.
 case). Naming a thread also sorts the message it replies to when that one is still Unsorted.
 Without it the message lands in the thread of the message it replies to.
 --file: attach a file (PDF, document, image, any type, max 25 MB); repeat for more (max 10).
-The user can open or download it in the app.
+Images (png, jpg, gif, webp, svg, heic) show inline and, like a PDF, open in the app's viewer;
+other files download.
 """
 
 import argparse

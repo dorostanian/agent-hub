@@ -217,6 +217,39 @@ def test_node_attaches_files_to_its_message(client, app, monkeypatch):
     assert r.status_code == 404
 
 
+def test_images_and_pdfs_served_for_the_viewer(client):
+    """Images (SVG too) and PDFs keep their extension and type; an SVG is sandboxed so it can
+    never run scripts, a PDF shows inline and only the app may frame it."""
+    client.post(f"{N}/register", json={})
+    out = client.post(f"{N}/messages", json={"html": "files"}).json()
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+    sent = [
+        ("chart.svg", svg, "image/svg+xml"),
+        ("a.png", b"\x89PNG", "image/png"),
+        ("b.jpeg", b"\xff\xd8", "image/jpeg"),
+        ("c.webp", b"RIFF", "image/webp"),
+        ("d.gif", b"GIF89a", "image/gif"),
+        ("e.heic", b"heic", "image/heic"),
+        ("f.avif", b"avif", "image/avif"),
+        ("g.pdf", b"%PDF-1.7", "application/pdf"),
+    ]
+    for name, data, ctype in sent:
+        m = client.post(f"{N}/messages/{out['id']}/files", files={"file": (name, data, ctype)})
+        f = m.json()["files"][-1]
+        assert f["url"].endswith(name[name.rindex(".") :]) and f["type"] == ctype
+        r = client.get(f["url"])
+        assert r.content == data and r.headers["content-type"].split(";")[0] == ctype
+        assert r.headers["x-content-type-options"] == "nosniff"
+        if ctype == "application/pdf":
+            assert r.headers["content-disposition"] == "inline"
+            assert r.headers["x-frame-options"] == "SAMEORIGIN"
+            assert r.headers["content-security-policy"] == "frame-ancestors 'self'"
+        else:
+            assert r.headers["x-frame-options"] == "DENY"
+            csp = r.headers["content-security-policy"]
+            assert "sandbox" in csp and "default-src 'none'" in csp
+
+
 def test_file_upload_from_composer_queued(client, monkeypatch):
     client.post(f"{N}/register", json={})
     files = [

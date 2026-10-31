@@ -81,13 +81,13 @@ IMAGE_EXT = {
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
 MAX_PHOTOS = 10
 # hub-notify --file and the composer's file button. Only these extensions are kept on disk (a
-# PDF then opens in the browser); anything else (html, svg, scripts) is stored as .bin and only
-# downloads
+# PDF or image then opens in the app's viewer); anything else (html, scripts) is stored as .bin
+# and only downloads. An SVG is kept: /media serves it sandboxed, so it cannot run scripts
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_FILES = 10
 FILE_EXT = set(
     "pdf txt csv md json rtf ics eml zip doc docx xls xlsx ppt pptx odt ods odp"
-    " png jpg jpeg gif webp heic mp3 m4a wav mp4 mov".split()
+    " png jpg jpeg gif webp svg heic heif avif mp3 m4a wav mp4 mov".split()
 )
 SESSION_RECHECK = 15  # seconds between session checks on an open event stream
 
