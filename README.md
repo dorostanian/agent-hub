@@ -7,6 +7,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 ## Features
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code
+- Clickable links: bare web links in messages, the status card and items open in a new tab (inline code that is only a link too); `#w<id>` and `#p<id>` jump to that message, `t<id>` opens that thread (when it exists). Other code stays click-to-copy
 - Answered buttons, lists, forms and inline items collapse into one "✓ <choice>" line (kept after a reload and on every device)
 - Read receipts under your own messages: ✓ delivered (the node got it), 👀 seen (it is in the agent's transcript), 👨‍💻 working (the assistant's `hub-react`), 👌 answered (it replied); see [Delivery confirmation](#delivery-confirmation)
 - Per-item actions inside a message (`hub-notify --items`): one compact row per item with its own buttons and an optional reply box; each item is answered on its own and stays answered after a reload

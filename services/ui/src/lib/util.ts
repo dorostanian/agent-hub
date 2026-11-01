@@ -1,4 +1,5 @@
 import { startsAtEdge } from './drawer.ts';
+import { linkify, parseRef, type RefOpts } from './links.ts';
 import { htmlText, moved } from './msgmenu.ts';
 
 export const ts = (iso: string | null) => (iso ? new Date(iso).getTime() : 0);
@@ -43,8 +44,9 @@ export async function copy(text: string): Promise<boolean> {
   }
 }
 
-/** Svelte action: copy buttons on <pre>, click-to-copy on inline <code>. */
-export function enhance(node: HTMLElement) {
+/** Svelte action: copy buttons on <pre>, click-to-copy on inline <code>, bare links (and with
+ * `refs`, #w/#p/t refs) clickable. */
+export function enhance(node: HTMLElement, refs?: RefOpts) {
   const decorate = () => {
     node.querySelectorAll('pre').forEach((pre) => {
       if (pre.querySelector('.copy-btn')) return;
@@ -59,9 +61,16 @@ export function enhance(node: HTMLElement) {
       };
       pre.appendChild(b);
     });
+    linkify(node, refs);
   };
   const onClick = (e: MouseEvent) => {
     const t = e.target as HTMLElement;
+    const ref = t.closest<HTMLElement>('a[data-ref]');
+    if (ref && refs) {
+      e.preventDefault();
+      refs.open(parseRef(ref.dataset.ref!));
+      return;
+    }
     if (t.tagName === 'CODE' && t.parentElement?.tagName !== 'PRE') copy(t.innerText);
   };
   decorate();
@@ -69,6 +78,11 @@ export function enhance(node: HTMLElement) {
   obs.observe(node, { childList: true, subtree: true });
   node.addEventListener('click', onClick);
   return {
+    update(next?: RefOpts) {
+      const changed = next?.threads.join() !== refs?.threads.join();
+      refs = next;
+      if (changed) decorate(); // a thread that now exists links its refs
+    },
     destroy() {
       obs.disconnect();
       node.removeEventListener('click', onClick);

@@ -9,6 +9,7 @@ import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, inView, parseView, sortThreads } from './threads';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
+import type { Ref, RefOpts } from './links';
 import type { AppLink, Command, Host, Msg, Thread, View } from './types';
 
 const ls = {
@@ -425,6 +426,23 @@ export function openLink(url: string) {
   }
   if (location.search || location.hash) history.replaceState(null, '', '/');
 }
+
+/** Open a ref written in one of `host`'s messages: #w12 and #p12 jump to that message, t5 opens the thread. */
+export function openRef(host: string, ref: Ref) {
+  if (ref.kind === 'thread') {
+    if (store.current !== host) select(host);
+    return setView(host, ref.id);
+  }
+  // #p is the shared peer id; this chat's copy of that message may have its own id
+  const id = ref.kind === 'peer' ? (store.messages[host]?.find((m) => m.peer_ref === ref.id)?.id ?? ref.id) : ref.id;
+  openLink(`/?host=${encodeURIComponent(host)}#m${id}`);
+}
+
+/** enhance options for `host`'s messages: its threads, so t<id> refs link, and how to open a ref. */
+export const refOpts = (host: string): RefOpts => ({
+  threads: (store.threads[host] ?? []).map((t) => t.id),
+  open: (ref) => openRef(host, ref),
+});
 
 let es: EventSource | null = null;
 function connect() {

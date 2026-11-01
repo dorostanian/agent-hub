@@ -2,7 +2,7 @@
   import { ChevronDown, Gauge, Pin } from '@lucide/svelte';
   import { hostState } from '../lib/effort';
   import { markWorkingOnStale, workingOnStale } from '../lib/status';
-  import { currentHost, store } from '../lib/store.svelte';
+  import { currentHost, refOpts, store } from '../lib/store.svelte';
   import { clock, enhance } from '../lib/util';
   import { usageLine, usageRows, usageStale, usageTitle } from '../lib/usage';
 
@@ -30,7 +30,7 @@
       </button>
       {#if open}
         <div class="max-h-[38vh] overflow-y-auto px-3.5 pb-3 text-[12.5px]">
-          <div class="rich" use:enhance>{@html html}</div>
+          <div class="rich" use:enhance={refOpts(host.name)}>{@html html}</div>
           {#if plan && planRows.length}
             <div
               class="mt-2 flex items-center gap-1.5 border-t border-line/60 pt-2 text-[11px] tabular-nums {usageStale(plan, store.now) ? 'text-mute/60' : 'text-mute'}"

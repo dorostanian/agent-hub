@@ -5,7 +5,7 @@
   import { peerPreview } from '../lib/msgmenu';
   import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
   import { cardKind, dueOf, msgAnswered } from '../lib/status';
-  import { answer, isTouch, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
+  import { answer, isTouch, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, fileSize, longpress, plain, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
@@ -237,7 +237,7 @@
         <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
         <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}" data-msg-text>{m.text || 'Transcribing…'}</div>
       {:else}
-        <div class="rich" data-msg-text use:enhance>{@html m.html}</div>
+        <div class="rich" data-msg-text use:enhance={refOpts(m.host)}>{@html m.html}</div>
       {/if}
       {#if !mine && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>

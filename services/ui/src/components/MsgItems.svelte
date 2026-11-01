@@ -2,8 +2,9 @@
   import { ArrowUp, Check, CornerDownRight } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { buttonState, isOpen, itemReplyBox } from '../lib/status';
-  import { toast } from '../lib/store.svelte';
+  import { refOpts, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
+  import { enhance } from '../lib/util';
 
   // per-item decisions inside a message (hub-notify --items): same buttons and reply box as
   // the "Needs you" cards; the hub keeps each answer, so the row stays answered after reload
@@ -46,7 +47,7 @@
     {@const typed = w.reply ?? replying[i] ?? null}
     <div class="px-2.5 py-1.5" data-item={i}>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="min-w-0 flex-1 basis-36 text-[12px] leading-snug break-words {isOpen(w) ? '' : 'text-mute'}">{#if w.html}<span class="rich">{@html w.html}</span>{:else}{w.text}{/if}</span>
+        <span class="min-w-0 flex-1 basis-36 text-[12px] leading-snug break-words {isOpen(w) ? '' : 'text-mute'}">{#if w.html}<span class="rich" use:enhance={refOpts(m.host)}>{@html w.html}</span>{:else}{w.text}{/if}</span>
         {#if w.answer}
           <!-- answered: the choice instead of the buttons -->
           <span class="flex shrink-0 items-center gap-0.5 text-[11.5px] text-accent" data-answer><Check size={11} strokeWidth={2.25} />{w.answer}</span>

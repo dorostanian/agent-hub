@@ -40,6 +40,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - HTML: `b`, `i`, `code`, `pre`, `blockquote`, `a`. Escape `& < >` in plain text. Max ~3500 chars per message, split if longer.
 - Emoji + bold title, short sections with bold headers, bullet lists. Bold the key words (deadlines, amounts, names, actions). `<i>` for side notes, `<code>` for ids, numbers and paths.
 - Sources: when reporting errors, logs, alerts or any other finding, link to the source with `<a>` (log query or console URL, dashboard, ticket, PR, file). If there is no direct link, say exactly where to find it (log group + query, path).
+- Links: send every link or reference (artifacts, pages, PRs, issues, docs, dashboards, file URLs) as `<a href="https://...">short label</a>`, never as a bare name the user cannot tap. Message and thread refs (`#w<id>`, `#p<id>`, `t<id>`) go as plain text, not in `<code>`: the app makes them clickable.
 - Tables: small tables in `<pre>` with aligned monospace columns, max ~40 chars wide for phones.
 - Content too big or visual for a message (dashboards, long reports, comparisons): publish it as a page if the agent CLI supports that, and send the link with a 2-3 bullet summary.
 - Keep messages short.
