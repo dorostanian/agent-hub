@@ -10,6 +10,7 @@ import re
 import secrets
 import shlex
 import shutil
+import subprocess
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
@@ -63,6 +64,16 @@ CONTEXT_MESSAGES = 6
 # them with `[web] [threads] sort ...`. Each message is asked about once per node run.
 SORT_SECONDS = 15 * 60
 SORT_GRACE = 10 * 60
+# a message the pane cannot take (tmux session gone, send-keys failed) is kept, with the ones
+# after it, and typed in order once the agent's prompt box is back: tried every RETRY_FIRST
+# seconds, doubling up to RETRY_MAX. Its hub delivery is acked only then, so a node restart loses
+# nothing. The user gets one alert per message still waiting after ALERT_AFTER (2026-11-01: three
+# messages were dropped while the session was down after a restart).
+RETRY_FIRST = 2.0
+RETRY_MAX = 30.0
+ALERT_AFTER = 120
+# seconds after a restart to check that the resumed agent CLI is still running
+RESTART_CHECK = 15
 
 
 class NotifyIn(BaseModel):
@@ -210,6 +221,11 @@ class Node:
         self.thread_at: dict[int, float] = {}
         # background sorting: the newest message id the assistant was asked to file
         self.sort_after = 0
+        # messages waiting for the pane, oldest first (see RETRY_FIRST), and the hub deliveries
+        # that ever waited: the hub sends unacked ones again on reconnect, never type them twice
+        self.backlog: list[dict] = []
+        self.held: set[int] = set()
+        self.draining = False
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -390,6 +406,68 @@ class Node:
         alert = f"⚠️ {html.escape(tag[1:-1])} may not have reached the assistant"
         await self.report("post", "/messages", json={"html": alert, "reply_to": mid})
 
+    async def send(self, p: dict, line: str, prefix: str = "[web] ") -> None:
+        """deliver() a user or peer message, or keep it for later (see RETRY_FIRST) when the pane
+        cannot take it or older ones still wait."""
+        if not self.backlog:
+            try:
+                await self.deliver(p["id"], line, prefix)
+                return
+            except subprocess.CalledProcessError as e:
+                log.warning("message %s not typed, kept: %s", p["id"], (e.stderr or "").strip())
+        m = TAG.search(f"{prefix}{line}")
+        tag = m.group(0)[1:-1] if m else f"message {p['id']}"
+        d = p.get("delivery")
+        self.backlog.append(
+            {
+                "delivery": d,
+                "id": p["id"],
+                "tag": tag,
+                "line": line,
+                "prefix": prefix,
+                "since": time.monotonic(),
+                "alerted": False,
+            }
+        )
+        if d is not None:
+            self.held.add(d)
+        if not self.draining:
+            self.draining = True
+            self.spawn(self.drain())
+
+    async def drain(self) -> None:
+        """Type the kept messages in order once the agent's prompt box is back, ack each hub
+        delivery when typed, and alert the user once about each that waited ALERT_AFTER."""
+        delay = RETRY_FIRST
+        try:
+            while self.backlog:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, RETRY_MAX)
+                pane = await asyncio.to_thread(self.pane)
+                while self.backlog and ("❯" in pane or tmux.is_opencode(pane)):
+                    m = self.backlog[0]
+                    try:
+                        await self.deliver(m["id"], m["line"], m["prefix"])
+                    except Exception as e:  # noqa: BLE001
+                        log.info("%s still not typed: %s", m["tag"], e)
+                        break
+                    self.backlog.pop(0)
+                    delay = RETRY_FIRST
+                    if m["delivery"] is not None:
+                        await self.report("post", "/ack", json={"ids": [m["delivery"]]})
+                for m in self.backlog:
+                    if not m["alerted"] and time.monotonic() - m["since"] >= ALERT_AFTER:
+                        m["alerted"] = True
+                        alert = (
+                            f"⚠️ {html.escape(m['tag'])} not delivered yet: the assistant's tmux "
+                            "session is not running. It goes in once the session is back."
+                        )
+                        await self.report(
+                            "post", "/messages", json={"html": alert, "reply_to": m["id"]}
+                        )
+        finally:
+            self.draining = False
+
     async def report(self, method: str, path: str, **kw) -> None:
         try:
             r = await self.client.request(method, path, **kw)
@@ -406,7 +484,18 @@ class Node:
             return False
         target = self.cfg.tmux_target
         try:
-            pid, cwd, start = await asyncio.to_thread(tmux.pane_process, target)
+            try:
+                pid, cwd, start = await asyncio.to_thread(tmux.pane_process, target)
+            except tmux.PaneMissing as e:
+                log.warning("restart: %s", e)
+                started = await self.start_session()
+                msg = (
+                    "⚠️ The assistant's tmux session was not running: started a new one"
+                    if started
+                    else "⚠️ Restart failed: assistant tmux session not running"
+                )
+                await self.report("post", "/messages", json={"html": msg})
+                return started
             pids = [pid, *await asyncio.to_thread(tmux.children, pid)]
             if start:
                 argv = restart.start_argv(start)
@@ -422,12 +511,38 @@ class Node:
                 argv = account.with_config_dir(argv, self.cfg.account_b if to == "B" else None)
             await asyncio.to_thread(tmux.respawn, target, cwd, shlex.join(argv))
             log.info("restarted %s (session %s)", target, sid or "latest")
+            self.spawn(self.check_restarted())
             return True
         except Exception as e:  # noqa: BLE001
             log.warning("restart failed: %s", e)
             msg = f"⚠️ Restart failed: {html.escape(str(e)[:200])}"
             await self.report("post", "/messages", json={"html": msg})
             return False
+
+    async def check_restarted(self) -> None:
+        """The resumed agent CLI can exit right away, and with it the tmux session (remain-on-exit
+        is off; 2026-11-01 it closed 2 s after a restart and was gone until launchd's next run):
+        start a new session then and tell the user."""
+        await asyncio.sleep(RESTART_CHECK)
+        if await asyncio.to_thread(tmux.exists, self.cfg.tmux_target):
+            return
+        log.warning("%s exited after the restart", self.cfg.tmux_target)
+        started = await self.start_session()
+        note = "started a new session" if started else "assistant tmux session not running"
+        msg = f"⚠️ The assistant exited right after the restart: {note}"
+        await self.report("post", "/messages", json={"html": msg})
+
+    async def start_session(self) -> bool:
+        """Start the assistant's tmux session the usual way, assistant/bin/assistant-session (a
+        new chat with the boot prompt; launchd runs it every 5 min too). True once it runs."""
+        d = self.cfg.assistant_dir
+        starter = d / "bin" / "assistant-session" if d else None
+        if starter and starter.is_file():
+            try:
+                await run_cmd("/bin/bash", str(starter), timeout=30)
+            except Exception as e:  # noqa: BLE001
+                log.warning("assistant-session failed: %s", e)
+        return await asyncio.to_thread(tmux.exists, self.cfg.tmux_target)
 
     async def check_account(self, now: float | None = None) -> None:
         """A plan usage limit at the bottom of the pane, or in the status line's usage file:
@@ -518,21 +633,21 @@ class Node:
             log.info("ignoring expired %s (req %s)", cmd, p.get("req"))
         elif cmd == "deliver" and p.get("kind") == "peer":
             # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
-            await self.deliver(p["id"], one_line(p["line"]), prefix="")
+            await self.send(p, one_line(p["line"]), prefix="")
         elif cmd == "deliver":
-            await self.deliver(p["id"], await self.thread_line(p, format_inbound))
+            await self.send(p, await self.thread_line(p, format_inbound))
         elif cmd == "voice":
             text = await self.transcribe(p["audio_url"])
             await self.client.post(f"/messages/{p['id']}/transcript", json={"text": text})
             voice = {**p, "kind": "voice", "text": text}
-            await self.deliver(p["id"], await self.thread_line(voice, format_inbound))
+            await self.send(p, await self.thread_line(voice, format_inbound))
         elif cmd == "photo":
             paths = await self.save_photos(p["id"], p.get("images") or [])
-            await self.deliver(p["id"], await self.thread_line(p, lambda q: format_photo(q, paths)))
+            await self.send(p, await self.thread_line(p, lambda q: format_photo(q, paths)))
         elif cmd == "file":
             paths = await self.save_files(p["id"], p.get("files") or [])
             line = await self.thread_line(p, lambda q: format_photo(q, paths, kind="file"))
-            await self.deliver(p["id"], line)
+            await self.send(p, line)
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
         elif cmd == "restart":
@@ -597,11 +712,16 @@ class Node:
                         if not line.startswith("data:"):
                             continue
                         p = json.loads(line[5:])
-                        try:
-                            await self.handle(p)
-                        except Exception:
-                            log.exception("handling %s failed", p.get("cmd"))
-                        await self.client.post("/ack", json={"ids": [p["delivery"]]})
+                        d = p["delivery"]
+                        # a message kept for the pane is acked once typed (see drain); the hub
+                        # sends it again after a reconnect until then
+                        if d not in self.held:
+                            try:
+                                await self.handle(p)
+                            except Exception:
+                                log.exception("handling %s failed", p.get("cmd"))
+                        if not any(m["delivery"] == d for m in self.backlog):
+                            await self.client.post("/ack", json={"ids": [d]})
             except Exception as e:  # noqa: BLE001
                 log.warning("hub connection lost: %s (retry in %.0fs)", e, backoff)
             await asyncio.sleep(backoff)

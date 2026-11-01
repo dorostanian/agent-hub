@@ -146,13 +146,31 @@ def queued_visible(pane: str, tag: str) -> bool:
     return master_state(pane) == "compacting" and tag in "\n".join(_chat_lines(pane))
 
 
+class PaneMissing(Exception):
+    """The tmux session (or pane) of the target is not there."""
+
+
 def pane_process(target: str) -> tuple[int, str, str]:
     """(pid, current dir, start command) of the pane; the start command is empty when the pane
     was started with the default shell."""
     fmt = "#{pane_pid}\t#{pane_current_path}\t#{pane_start_command}"
-    out = tmux("display", "-p", "-t", target, fmt).rstrip("\n")
+    try:
+        out = tmux("display", "-p", "-t", target, fmt).rstrip("\n")
+    except subprocess.CalledProcessError as e:
+        raise PaneMissing(f"assistant tmux session not running ({e.stderr.strip()})") from None
     pid, cwd, cmd = (out.split("\t", 2) + ["", ""])[:3]
+    if not pid:
+        # tmux 3.6 prints empty fields (exit 0) for a session that is gone
+        raise PaneMissing(f"assistant tmux session not running ({target})")
     return int(pid), cwd, cmd
+
+
+def exists(target: str) -> bool:
+    try:
+        pane_process(target)
+    except PaneMissing:
+        return False
+    return True
 
 
 def children(pid: int) -> list[int]:

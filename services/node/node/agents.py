@@ -27,6 +27,12 @@ STOP_TOOLS = ("TaskStop", "KillShell", "KillBash")
 RECENT_BASH = 64
 ENDED_KEEP = 20
 DEFAULT_SCHEDULED_PATTERN = r"(?i)mail-?watch|check-?in|morning brief|/update"
+# tags the node puts around a message's text (`[web] [#w12] [thread t3: Tax] [context t3: ...]`,
+# `[unsorted: t5 A | t3 B]`, `[peer host] [#p4]`, a `[reply to #w9: ...]` tail): thread titles and
+# context must not match the pattern (2026-11-01: agents spawned in a "Morning brief" thread
+# showed as scheduled)
+LEAD_TAG = re.compile(r"web|#[wp]\d+|peer [^\]]*|unsorted(?::.*)?|(?:thread|context) t\d+:.*", re.S)
+REPLY_TAIL = re.compile(r" \[reply to #[wp]\d+: .*", re.S)
 # A subagent whose files have not changed for this long counts as finished. Older agent CLI
 # versions never wrote `finished`, so their agents would otherwise stay active forever.
 STALE_SECONDS = 3600
@@ -193,11 +199,29 @@ class SessionIndex:
 INDEX = SessionIndex()
 
 
+def strip_tags(prompt: str) -> str:
+    """The user's text without the node's tags (see LEAD_TAG). Tags nest (`[context t3: me 09:58:
+    [photo] ...]`); one cut off by the 300-character prompt limit takes the rest."""
+    rest = prompt
+    while rest.startswith("["):
+        depth, end = 0, None
+        for i, ch in enumerate(rest):
+            depth += (ch == "[") - (ch == "]")
+            if not depth:
+                end = i
+                break
+        if not LEAD_TAG.fullmatch(rest[1:end]):
+            break
+        rest = "" if end is None else rest[end + 1 :].lstrip()
+    return REPLY_TAIL.sub("", rest)
+
+
 def is_scheduled(prompt: str, description: str = "", pattern: re.Pattern | None = None) -> bool:
-    """`[scheduled]` prompts are background jobs; else try the pattern on prompt and description."""
+    """`[scheduled]` prompts are background jobs; else try the pattern on the prompt's own text
+    and the description."""
     if SCHEDULED_PROMPT.match(prompt):
         return True
-    return bool(pattern and (pattern.search(prompt) or pattern.search(description)))
+    return bool(pattern and (pattern.search(strip_tags(prompt)) or pattern.search(description)))
 
 
 def newest_session(project_dir: Path) -> Path | None:

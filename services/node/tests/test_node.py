@@ -617,6 +617,27 @@ def test_is_scheduled():
     assert not agents.is_scheduled("build ui", "Refactor", pat)
 
 
+def test_is_scheduled_ignores_the_node_tags():
+    """2026-11-01: agents spawned from web messages showed as scheduled (hidden in the top bar):
+    the pattern matched thread titles and context in the message's tags."""
+    pat = re.compile(agents.DEFAULT_SCHEDULED_PATTERN)
+    context = "[context t45: note: daily 08:00 ↵ me 09:58: [photo] /p/x.png the check-in] "
+    web = [
+        "[web] [#w3640] [unsorted: t5 Hub | t45 Morning brief | t7 Mail-watch] fix the icons",
+        f"[web] [#w3641] [thread t45: Morning brief] {context}[voice] add rain",
+        "[peer bmw] [#p12] [thread t9: Check-in] status?",
+        "[web] [#w3642] [thread t45: Morning brief] [context t45: me 08:01: the mail-watch",
+        "[web] [#w3643] ok [reply to #w3600: ☀️ Morning brief: 3 meetings]",
+    ]
+    for prompt in web:
+        assert not agents.is_scheduled(prompt, "", pat), prompt
+    assert agents.strip_tags(web[1]) == "[voice] add rain"
+    assert agents.strip_tags(web[3]) == ""
+    assert agents.is_scheduled("[scheduled] check-in", "", pat)
+    assert agents.is_scheduled("[web] [#w4] [scheduled] mail-watch", "", pat)
+    assert agents.is_scheduled("[web] [#w5] [thread t45: Morning brief] run /update", "", pat)
+
+
 def test_master_activity_kind_follows_prompt(tmp_path, monkeypatch):
     node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
     node.cfg.project_dir = scheduled_project(tmp_path)
@@ -1266,6 +1287,112 @@ def test_delivery_unconfirmable_types_once(tmp_path, monkeypatch):
     assert sent == ["[web] [#w12] hi"]
 
 
+def session_gone(typed, monkeypatch) -> dict:
+    """tmux fails for the fake pane (session gone) while `gone["on"]`; RETRY_* made quick."""
+    gone = {"on": True}
+    fake_send, fake_capture = tmux.send_text, tmux.capture
+
+    def failing(fn):
+        def run(*args):
+            if gone["on"]:
+                raise subprocess.CalledProcessError(1, ["tmux"], stderr="can't find session")
+            return fn(*args)
+
+        return run
+
+    monkeypatch.setattr("node.tmux.send_text", failing(fake_send))
+    monkeypatch.setattr("node.tmux.capture", failing(fake_capture))
+    monkeypatch.setattr("node.main.RETRY_FIRST", 0.01)
+    monkeypatch.setattr("node.main.RETRY_MAX", 0.02)
+    return gone
+
+
+def test_messages_kept_while_the_session_is_gone_then_typed_in_order(typed, monkeypatch):
+    """2026-11-01: messages sent while the tmux session was gone were dropped for good. Now they
+    wait, unacked (a replay from the hub after a reconnect is not typed again), and go in order
+    once the pane is back."""
+    gone = session_gone(typed, monkeypatch)
+    node = typed["node"]
+    payloads = [DELIVER, {**DELIVER, "id": 13, "text": "yo", "delivery": 6}]
+    posts, connects = [], []
+
+    def handler(req: httpx.Request):
+        path = req.url.path.removeprefix("/api/nodes/n1")
+        if path == "/stream":
+            # like the hub: every unacked delivery again on each new connection
+            connects.append(1)
+            acked = {i for m, p, b in posts if p == "/ack" for i in b["ids"]}
+            rows = [p for p in payloads if p["delivery"] not in acked]
+            return httpx.Response(200, text="".join(f"data: {json.dumps(p)}\n\n" for p in rows))
+        posts.append((req.method, path, json.loads(req.content) if req.content else None))
+        return httpx.Response(200, json={"prefs": {}})
+
+    node.client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://hub/api/nodes/n1"
+    )
+
+    async def run():
+        task = asyncio.create_task(node.stream_loop())
+        while len(connects) < 2:  # the reconnect replays both, still waiting
+            await asyncio.sleep(0.01)
+        assert typed["typed"] == [] and not [p for p in posts if p[1] == "/ack"]
+        assert [m["tag"] for m in node.backlog] == ["#w12", "#w13"]
+        gone["on"] = False
+        while len([p for p in posts if p[1] == "/ack"]) < 2:
+            await asyncio.sleep(0.01)
+        task.cancel()
+
+    asyncio.run(asyncio.wait_for(run(), 10))
+    assert typed["typed"] == ["[web] [#w12] hi", "[web] [#w13] yo"]
+    assert [b for m, p, b in posts if p == "/ack"] == [{"ids": [5]}, {"ids": [6]}]
+    assert ("POST", "/messages/12/seen", None) in posts
+    assert ("POST", "/messages/13/seen", None) in posts
+    assert node.backlog == [] and not [p for p in posts if p[1] == "/messages"]
+
+
+def test_message_still_waiting_alerts_the_user_once(typed, monkeypatch):
+    session_gone(typed, monkeypatch)
+    monkeypatch.setattr("node.main.ALERT_AFTER", 0)
+    posts = []
+
+    def handler(req: httpx.Request):
+        posts.append((req.url.path.removeprefix("/api/nodes/n1"), json.loads(req.content)))
+        return httpx.Response(200, json={})
+
+    node = typed["node"]
+    node.client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://hub/api/nodes/n1"
+    )
+
+    async def run():
+        await node.handle(DELIVER)
+        await asyncio.sleep(0.2)  # several retries
+
+    asyncio.run(run())
+    alert = (
+        "⚠️ #w12 not delivered yet: the assistant's tmux session is not running. "
+        "It goes in once the session is back."
+    )
+    assert posts == [("/messages", {"html": alert, "reply_to": 12})]
+    assert typed["typed"] == [] and len(node.backlog) == 1
+
+
+def test_pane_process_of_a_missing_session(monkeypatch):
+    # tmux 3.6 `display -p -t gone:` prints empty fields and exits 0
+    monkeypatch.setattr(tmux, "tmux", lambda *a: "\t\t\n")
+    with pytest.raises(tmux.PaneMissing, match="assistant tmux session not running"):
+        tmux.pane_process("claude:")
+    assert not tmux.exists("claude:")
+
+    def no_server(*a):
+        raise subprocess.CalledProcessError(1, a, stderr="no server running")
+
+    monkeypatch.setattr(tmux, "tmux", no_server)
+    assert not tmux.exists("claude:")
+    monkeypatch.setattr(tmux, "tmux", lambda *a: "42\t/w\tclaude\n")
+    assert tmux.pane_process("claude:") == (42, "/w", "claude") and tmux.exists("claude:")
+
+
 # restart: same chat, the pane's own command line
 
 
@@ -1329,6 +1456,71 @@ def test_restart_respawns_the_pane_on_the_same_session(tmp_path, monkeypatch):
     monkeypatch.setattr("node.tmux.pane_process", lambda t: (42, "/w", "zsh"))
     asyncio.run(node.handle({"cmd": "restart"}))
     assert posts == ["/api/nodes/n1/messages"] and len(calls) == 1
+
+
+def restart_node(tmp_path, posts: list) -> Node:
+    def handler(req):
+        posts.append(json.loads(req.content)["html"])
+        return httpx.Response(200, json={})
+
+    node = node_with(tmp_path, handler)
+    node.cfg.inbox_log, node.cfg.tmux_target = None, "fake:"
+    return node
+
+
+def test_restart_without_the_tmux_session_starts_it_the_usual_way(tmp_path, monkeypatch):
+    """2026-11-01: restart crashed on int('') with the session gone. Now assistant-session starts
+    it (a new chat), or the user reads that it is not running."""
+    started = tmp_path / "assistant" / "started"
+
+    def fake_tmux(*args):
+        return "42\t/w\tclaude\n" if started.exists() else "\t\t\n"
+
+    monkeypatch.setattr(tmux, "tmux", fake_tmux)
+    monkeypatch.setattr("node.tmux.respawn", lambda *a: pytest.fail(f"respawned {a}"))
+    posts = []
+    node = restart_node(tmp_path, posts)
+    assert asyncio.run(node.restart()) is False
+    assert posts == ["⚠️ Restart failed: assistant tmux session not running"]
+    starter = tmp_path / "assistant" / "bin" / "assistant-session"
+    starter.parent.mkdir(parents=True)
+    starter.write_text('touch "$(dirname "$0")/../started"\n')
+    node.cfg.assistant_dir = tmp_path / "assistant"
+    assert asyncio.run(node.restart()) is True
+    assert started.exists()
+    assert posts[1] == "⚠️ The assistant's tmux session was not running: started a new one"
+
+
+def test_restart_starts_a_new_session_when_the_resumed_one_exits(tmp_path, monkeypatch):
+    """2026-11-01: the resumed agent CLI exited 2 s after the restart and took the session with
+    it (remain-on-exit off), until launchd's next run 3 min later."""
+    monkeypatch.setattr("node.main.RESTART_CHECK", 0)
+    state = {"respawned": False}
+
+    def pane_process(target):
+        if state["respawned"]:
+            raise tmux.PaneMissing("assistant tmux session not running (fake:)")
+        return 42, "/w", BOOT
+
+    monkeypatch.setattr("node.tmux.pane_process", pane_process)
+    monkeypatch.setattr("node.tmux.children", lambda pid: [])
+    monkeypatch.setattr("node.tmux.respawn", lambda *a: state.update(respawned=True))
+    posts = []
+    node = restart_node(tmp_path, posts)
+
+    async def run():
+        assert await node.restart()
+        await asyncio.gather(*node.tasks)
+
+    asyncio.run(run())
+    assert posts == [
+        "⚠️ The assistant exited right after the restart: assistant tmux session not running"
+    ]
+    # still running after the check: nothing to say
+    state["respawned"], posts[:] = False, []
+    monkeypatch.setattr("node.tmux.respawn", lambda *a: None)
+    asyncio.run(run())
+    assert posts == []
 
 
 def test_system_stats_collected_and_pushed(tmp_path):
