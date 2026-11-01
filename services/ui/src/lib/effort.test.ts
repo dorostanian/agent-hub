@@ -56,6 +56,7 @@ test('idle with nothing running but items under Working on shows as waiting', ()
   const base = { online: true, master_state: 'idle', status_html };
   assert.equal(hostState(base), 'waiting');
   assert.equal(hostState({ ...base, status_html: '🛠 <b>Working on</b>\n\n✅ <b>Done today</b>\n• a' }), 'idle');
+  assert.equal(hostState({ ...base, status_html: '🛠 <b>Working on</b>\n• Nothing in flight\n✅ <b>Done today</b>\n• a' }), 'idle');
   // real work, busy, compacting and offline win
   assert.equal(hostState({ ...base, agents: { active: [{ kind: 'work' }] } }), 'working');
   assert.equal(hostState({ ...base, master_state: 'busy' }), 'busy');

@@ -207,6 +207,9 @@ const BULLET = /^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*\S/;
 /** Items listed under the "Working on" heading of a pinned status (HTML or plain text), as
  * plain text with the bullet removed. The section runs until the next non-empty line that is
  * not a bullet ("•", "-", "1." or an <li>), which is taken as the next heading. */
+/** A placeholder bullet like "Nothing in flight" or "None": not real work. */
+const IDLE_ITEM = /^(?:nothing(?: in flight| right now)?|none|idle|-|—)\.?$/i;
+
 export function workingOnItems(html: string | null | undefined, heading = /working on/i): string[] {
   if (!html) return [];
   const text = html
@@ -226,7 +229,8 @@ export function workingOnItems(html: string | null | undefined, heading = /worki
   for (const line of lines.slice(start + 1)) {
     if (!line.trim()) continue;
     if (!BULLET.test(line)) break;
-    items.push(line.replace(/^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*/, '').trim());
+    const item = line.replace(/^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*/, '').trim();
+    if (!IDLE_ITEM.test(noEmoji(item))) items.push(item);
   }
   return items;
 }
