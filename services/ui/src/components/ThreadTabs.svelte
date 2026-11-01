@@ -1,16 +1,18 @@
 <script lang="ts">
   import { Inbox, Layers, Merge, Plus, Trash2 } from '@lucide/svelte';
   import { currentHost, deleteThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
-  import { hasNew, mergeTargets } from '../lib/threads';
+  import { hasNew, mergeTargets, unreadFirst } from '../lib/threads';
   import { longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
   import MergeThreads from './MergeThreads.svelte';
 
-  // All · Unsorted · threads (latest first) · +; a dot marks unseen assistant messages
+  // All · Unsorted · threads (unread first, then most messages) · +; a dot marks unseen assistant messages
   const host = $derived(currentHost());
-  const threads = $derived(host ? (store.threads[host.name] ?? []) : []);
   const view = $derived(host ? viewOf(host.name) : 'all');
   const seen = $derived(host ? seenOf(host.name) : {});
+  const threads = $derived(
+    host ? unreadFirst(store.threads[host.name] ?? [], (t) => hasNew(t, seen[t.id], host.last_read_id)) : [],
+  );
   // the thread being renamed, or 'new' for the "+" box, and its text
   let editing = $state<number | 'new' | null>(null);
   let draft = $state('');
@@ -129,7 +131,7 @@
         >
           <span class="max-w-[160px] truncate">{t.title}</span>
           {#if view !== t.id && hasNew(t, seen[t.id], host.last_read_id)}
-            <span class="size-1.5 shrink-0 rounded-full bg-accent" aria-label="new messages"></span>
+            <span class="size-1.5 shrink-0 rounded-full bg-danger" aria-label="new messages"></span>
           {/if}
         </button>
       {/if}

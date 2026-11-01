@@ -23,6 +23,11 @@ export function sortThreads(threads: Thread[]): Thread[] {
   );
 }
 
+/** Strip order: threads with unseen assistant messages first, each group keeps its order (most messages first). */
+export function unreadFirst(threads: Thread[], isNew: (t: Thread) => boolean): Thread[] {
+  return [...threads.filter(isNew), ...threads.filter((t) => !isNew(t))];
+}
+
 /** Title as the hub stores it: one line, [ ] become ( ) (they would break the assistant's tags), at most 60 characters. */
 export function cleanTitle(title: string): string {
   const one = title.split(/\s+/).filter(Boolean).join(' ').replace(/\[/g, '(').replace(/\]/g, ')');

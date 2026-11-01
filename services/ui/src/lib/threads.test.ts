@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, unreadFirst, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -105,4 +105,9 @@ test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {
   assert.equal(isAllShortcut(key(), false), false);
   assert.equal(isAllShortcut(key({ metaKey: true, shiftKey: true }), false), false);
   assert.equal(isAllShortcut(key({ metaKey: true, key: 'k' }), false), false);
+});
+
+test('unreadFirst: unread threads lead, both groups keep their order', () => {
+  const list = [1, 2, 3, 4].map((id) => ({ id }) as Thread);
+  assert.deepEqual(unreadFirst(list, (t) => t.id % 2 === 0).map((t) => t.id), [2, 4, 1, 3]);
 });
