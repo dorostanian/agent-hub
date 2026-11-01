@@ -3,7 +3,7 @@
   import { currentHost, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
-  import { hostState, levelTone, processCounts } from '../lib/effort';
+  import { hostState, levelTone, needsYouCount, processCounts } from '../lib/effort';
   import { workingOnTitle } from '../lib/status';
   import { tone } from '../lib/system';
   import { accountTitle, usageRows, usageStale, usageTitle } from '../lib/usage';
@@ -42,7 +42,7 @@
       <div class="min-w-0 overflow-hidden">
         <div class="flex items-center gap-2">
           <h1 class="max-w-[40vw] shrink-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
-          <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} />
+          <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} needsYou={needsYouCount(host)} />
           {#if acct}
             <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->
             <span

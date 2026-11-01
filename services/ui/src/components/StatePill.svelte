@@ -1,10 +1,16 @@
 <script lang="ts">
-  import { Hourglass } from '@lucide/svelte';
+  import { BellDot, Hourglass } from '@lucide/svelte';
   let {
     state,
     online = true,
     working = null,
-  }: { state: string; online?: boolean; working?: { title: string; more: number } | null } = $props();
+    needsYou = 0,
+  }: {
+    state: string;
+    online?: boolean;
+    working?: { title: string; more: number } | null;
+    needsYou?: number;
+  } = $props();
   // busy or waiting with a "Working on" item: show what it works on instead of the word
   const doing = $derived(online && (state === 'busy' || state === 'waiting') ? working : null);
   const label = $derived(online ? (doing?.title ?? state) : 'offline');
@@ -44,5 +50,9 @@
     {#if doing.more}<span class="hidden shrink-0 opacity-70 sm:block">+{doing.more}</span>{/if}
   {:else}
     {label}
+  {/if}
+  {#if online && needsYou && (state === 'idle' || state === 'waiting')}
+    <!-- idle but something waits on the user: a small bell next to the word -->
+    <span class="text-busy" title={`${needsYou} waiting on you`} data-needs-you={needsYou}><BellDot size={10} /></span>
   {/if}
 </span>

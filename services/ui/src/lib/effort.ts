@@ -33,6 +33,7 @@ type HostLike = {
   master_state: string;
   activity?: { kind?: string };
   status_html?: string | null;
+  status_waiting?: { answer?: string | null }[];
   agents?: { active?: { kind?: string }[]; background?: number; processes?: { running?: boolean }[] };
 };
 
@@ -62,3 +63,6 @@ export function hostState(h: HostLike): string {
   if (h.master_state === 'idle' && workingOnCount(h.status_html) > 0) return 'waiting';
   return h.master_state;
 }
+
+/** Open items in the pinned status under "Waiting on you" (not answered yet). */
+export const needsYouCount = (h: HostLike) => (h.status_waiting ?? []).filter((w) => !w.answer).length;

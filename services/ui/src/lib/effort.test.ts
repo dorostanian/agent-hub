@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, processCounts, workCount } from './effort.ts';
+import { DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, needsYouCount, processCounts, workCount } from './effort.ts';
 
 test('defaults: main low, agents xhigh, not saved', () => {
   assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', saved: false });
@@ -63,4 +63,10 @@ test('idle with nothing running but items under Working on shows as waiting', ()
   assert.equal(hostState({ ...base, online: false }), 'offline');
   // background processes alone do not end the wait
   assert.equal(hostState({ ...base, agents: { active: [], background: 3 } }), 'waiting');
+});
+
+test('needsYouCount counts open waiting items only', () => {
+  const base = { online: true, master_state: 'idle' };
+  assert.equal(needsYouCount(base), 0);
+  assert.equal(needsYouCount({ ...base, status_waiting: [{ answer: null }, { answer: 'yes' }, {}] }), 2);
 });
