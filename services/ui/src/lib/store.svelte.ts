@@ -102,7 +102,7 @@ export function seenOf(host: string): Record<number, number> {
 /** The open tab was looked at up to message `last`: its threads' dots go (All covers every thread). */
 function markSeen(host: string, last: number) {
   const view = viewOf(host);
-  if (view === 'unsorted' || !last) return;
+  if (!last) return;
   const seen = { ...seenOf(host) };
   let changed = false;
   for (const t of store.threads[host] ?? []) {

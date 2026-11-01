@@ -21,6 +21,8 @@ SORT_TITLE = 30
 MOVE_MAX = 500
 # a thread's pinned message: at most this many characters (a pinned message is cut to it)
 PIN_MAX = 1000
+# the bold title an assistant message starts with (after an emoji): `📋 <b>Update</b> ...`
+HEADING = re.compile(r"^[^\w<]*<b>(.*?)</b>", re.S | re.I)
 
 
 def now() -> datetime:
@@ -233,6 +235,25 @@ def thread_by_title(s: Session, h: Host, title: str) -> tuple[Thread, bool]:
     s.add(t)
     s.flush()
     return t, True
+
+
+def thread_by_heading(s: Session, h: Host, html_text: str) -> Thread | None:
+    """The thread whose title starts the bold title a message opens with, ignoring case and at a
+    word boundary; the longest such title wins (`📋 <b>Update</b>` -> Update, `⏰ <b>Check-in
+    20:00</b>` -> Check-in). An assistant message without --thread and with nothing to follow
+    lands there, so a proactive message that forgot --thread is still filed (2026-11-01)."""
+    m = HEADING.match(html_text.strip())
+    if not m:
+        return None
+    head = " ".join(plain(m.group(1)).split()).casefold()
+    best = None
+    for t in s.scalars(select(Thread).where(Thread.host_id == h.id)):
+        title = t.title.casefold()
+        rest = head[len(title) :]
+        fits = head.startswith(title) and not (rest and rest[0].isalnum())
+        if fits and (best is None or len(title) > len(best.title)):
+            best = t
+    return best
 
 
 def threads_json(s: Session, h: Host) -> list[dict]:

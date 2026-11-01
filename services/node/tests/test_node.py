@@ -1804,3 +1804,40 @@ def test_hub_thread_notes_carry_pins():
     assert asked == [5, 3, 7]
     ctx[5] = ctx[3] = {"pin": "", "note": ""}
     assert ht.run(ht.parse(["notes"])) == []
+
+
+def test_sort_unsorted_asks_once_for_messages_past_the_grace(tmp_path):
+    from datetime import UTC, datetime
+
+    asked = []
+    rows = [
+        {"id": 7, "created_at": "2026-11-01T08:00:00Z"},
+        {"id": 9, "created_at": "2026-11-01T08:40:00Z"},
+        {"id": 12, "created_at": "2026-11-01T08:55:00Z"},  # younger than the grace: not yet
+    ]
+
+    def handler(req: httpx.Request):
+        assert req.url.path == "/api/nodes/n1/threads/unsorted"
+        after = int(req.url.params["after"])
+        asked.append(after)
+        return httpx.Response(200, json=[r for r in rows if r["id"] > after])
+
+    node = node_with(tmp_path, handler)
+    at = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
+    asyncio.run(node.sort_unsorted(at))
+    assert inbox(tmp_path) == [
+        "[threads] sort: 2 in no thread, w7 to w9 (hub-thread unsorted --after w6)"
+    ]
+    # the next round asks only about newer ones; nothing due, nothing typed
+    asyncio.run(node.sort_unsorted(at))
+    assert asked == [0, 9] and len(inbox(tmp_path)) == 1
+    asyncio.run(node.sort_unsorted(datetime(2026, 11, 1, 9, 10, tzinfo=UTC)))
+    assert inbox(tmp_path)[-1] == (
+        "[threads] sort: 1 in no thread, w12 to w12 (hub-thread unsorted --after w11)"
+    )
+
+
+def test_sort_unsorted_ignores_an_older_hub(tmp_path):
+    node = node_with(tmp_path, lambda r: httpx.Response(404))
+    asyncio.run(node.sort_unsorted())
+    assert not (tmp_path / "inbox.log").exists() and node.sort_after == 0

@@ -4,16 +4,14 @@ export const TITLE_MAX = 60;
 /** the hub's limit for a pinned message */
 export const PIN_MAX = 1000;
 
-/** The message belongs in the open tab: All shows everything, Unsorted the ones without a thread. */
+/** The message belongs in the open tab: All shows everything (also messages in no thread). */
 export function inView(m: Pick<Msg, 'thread_id'>, view: View): boolean {
-  if (view === 'all') return true;
-  if (view === 'unsorted') return !m.thread_id;
-  return m.thread_id === view;
+  return view === 'all' || m.thread_id === view;
 }
 
 /** Query part for the messages request of a tab ('' for All). */
 export function viewQuery(view: View): string {
-  return view === 'all' ? '' : `&thread=${view === 'unsorted' ? 'none' : view}`;
+  return view === 'all' ? '' : `&thread=${view}`;
 }
 
 /** Most messages first; ties go to latest activity (an empty thread counts from its creation). */
@@ -62,9 +60,8 @@ export function hasNew(t: Pick<Thread, 'last_out_id'>, seenId: number | undefine
   return (t.last_out_id ?? 0) > (seenId ?? lastReadId);
 }
 
-/** Saved tab of a host (localStorage text), 'all' when missing or unreadable. */
+/** Saved tab of a host (localStorage text), 'all' when missing, unreadable or the old Unsorted tab. */
 export function parseView(saved: string | null): View {
-  if (saved === 'unsorted') return 'unsorted';
   const n = Number(saved);
   return Number.isInteger(n) && n > 0 ? n : 'all';
 }

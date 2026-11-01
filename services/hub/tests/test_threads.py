@@ -193,6 +193,29 @@ def test_notify_never_moves_a_placed_message(client):
     assert msgs[placed["id"]]["thread_id"] == tax["id"]
 
 
+def test_notify_files_by_its_bold_title(client):
+    setup(client)
+    update = new_thread(client, "Update")
+    check = new_thread(client, "Check")
+    checkin = new_thread(client, "check-in")
+    # the opening bold title names a thread: ignoring case, at a word boundary, longest wins
+    assert notify(client, "📋 <b>Update</b> • all quiet")["thread_id"] == update["id"]
+    assert notify(client, "⏰ <b>Check-in 20:00</b> • due")["thread_id"] == checkin["id"]
+    assert notify(client, "<b>Check: disk</b>")["thread_id"] == check["id"]
+    # no match: another word, a bold word later on, no bold title
+    assert notify(client, "📋 <b>Updates</b>")["thread_id"] is None
+    assert notify(client, "Done, see <b>Update</b>")["thread_id"] is None
+    assert notify(client, "Update done")["thread_id"] is None
+    # the unsorted message it answers moves along; a thread to follow or --thread wins
+    asked = send(client, "/update")
+    m = notify(client, "📋 <b>Update</b>", reply_to=asked["id"])
+    assert m["thread_id"] == update["id"]
+    msgs = {x["id"]: x for x in client.get(f"{H}/messages").json()}
+    assert msgs[asked["id"]]["thread_id"] == update["id"]
+    assert notify(client, "<b>Check</b>", reply_to=asked["id"])["thread_id"] == update["id"]
+    assert notify(client, "<b>Check</b>", thread=update["id"])["thread_id"] == update["id"]
+
+
 def test_user_moves_a_message_with_its_chain(client, app):
     setup(client)
     tax = new_thread(client, "Tax return")

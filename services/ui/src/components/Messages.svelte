@@ -52,9 +52,7 @@
     {:else}
       {#if store.current && !store.loading[store.current]}
         <p class="pt-16 text-center text-[12px] text-mute">
-          {#if view === 'unsorted'}
-            Nothing unsorted. New messages land here until the assistant sorts them into a thread.
-          {:else if typeof view === 'number'}
+          {#if typeof view === 'number'}
             No messages in {threadTitle(store.current, view) ?? 'this thread'} yet. What you send here lands in this thread.
           {:else}
             No messages yet. Say hi, or press / for commands.

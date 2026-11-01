@@ -4,7 +4,7 @@ import { HISTORY_MAX, emptyNav, historyKey, step, visit, type Place } from './hi
 
 const mac: Place = { host: 'mac', view: 'all' };
 const tax: Place = { host: 'mac', view: 3 };
-const bmw: Place = { host: 'bmw', view: 'unsorted' };
+const bmw: Place = { host: 'bmw', view: 5 };
 
 test('visit pushes new places and skips the current one again', () => {
   let nav = visit(visit(emptyNav(), mac), tax);

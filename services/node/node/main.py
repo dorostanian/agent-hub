@@ -57,6 +57,12 @@ ACCOUNT_SECONDS = 10
 # when this thread was quiet for CONTEXT_GAP seconds
 CONTEXT_GAP = 30 * 60
 CONTEXT_MESSAGES = 6
+# background sorting (2026-11-01): the app has no Unsorted tab. Every SORT_SECONDS, while the
+# session is idle, the node looks for messages still in no thread SORT_GRACE after they arrived
+# (the assistant sorts a typed one with its reply before that) and asks the assistant to file
+# them with `[web] [threads] sort ...`. Each message is asked about once per node run.
+SORT_SECONDS = 15 * 60
+SORT_GRACE = 10 * 60
 
 
 class NotifyIn(BaseModel):
@@ -202,6 +208,8 @@ class Node:
         # thread context: the thread of the last user message typed, and when each got one
         self.last_thread: int | None = None
         self.thread_at: dict[int, float] = {}
+        # background sorting: the newest message id the assistant was asked to file
+        self.sort_after = 0
 
     def spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
@@ -287,6 +295,24 @@ class Node:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join([f"[context t{tid}: {one_line(t.get('title') or '')}]", *lines]))
         return build({**p, "context": context_tag(tid, f"read {path}")})
+
+    async def sort_unsorted(self, now: datetime | None = None) -> None:
+        """Ask the assistant to file the messages still in no thread SORT_GRACE after they
+        arrived, the ones it was not asked about yet (see SORT_SECONDS)."""
+        params = {"after": self.sort_after, "limit": 500}
+        r = await self.client.get("/threads/unsorted", params=params, timeout=10)
+        if r.status_code == 404:  # older hub
+            return
+        r.raise_for_status()
+        cutoff = (now or datetime.now(UTC)) - timedelta(seconds=SORT_GRACE)
+        due = [m for m in r.json() if datetime.fromisoformat(m["created_at"]) <= cutoff]
+        if not due:
+            return
+        first, self.sort_after = due[0]["id"], due[-1]["id"]
+        await self.inject(
+            f"[threads] sort: {len(due)} in no thread, w{first} to w{self.sort_after} "
+            f"(hub-thread unsorted --after w{first - 1})"
+        )
 
     async def inject(self, line: str, prefix: str = "[web] ") -> None:
         if self.cfg.inbox_log:
@@ -776,6 +802,7 @@ class Node:
 
     async def watch_loop(self) -> None:
         last, last_post, system_at, account_at = None, 0.0, 0.0, 0.0
+        sort_at = time.monotonic()
         await asyncio.to_thread(sysstat.collect)  # prime the CPU counter
         while True:
             try:
@@ -795,6 +822,9 @@ class Node:
                 if time.monotonic() - account_at >= ACCOUNT_SECONDS:
                     account_at = time.monotonic()
                     await self.check_account()
+                if snap["master_state"] == "idle" and time.monotonic() - sort_at >= SORT_SECONDS:
+                    sort_at = time.monotonic()
+                    await self.sort_unsorted()
             except Exception as e:  # noqa: BLE001
                 log.debug("state push failed: %s", e)
                 last = None

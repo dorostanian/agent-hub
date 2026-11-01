@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { Inbox, Layers, Merge, Plus, Trash2 } from '@lucide/svelte';
+  import { Layers, Merge, Plus, Trash2 } from '@lucide/svelte';
   import { currentHost, deleteThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
   import { hasNew, mergeTargets, unreadFirst } from '../lib/threads';
   import { longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
   import MergeThreads from './MergeThreads.svelte';
 
-  // All · Unsorted · threads (unread first, then most messages) · +; a dot marks unseen assistant messages
+  // All · threads (unread first, then most messages) · +; a dot marks unseen assistant messages;
+  // messages in no thread show under All until the assistant files them
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const seen = $derived(host ? seenOf(host.name) : {});
@@ -96,9 +97,6 @@
     <button class={tab(view === 'all')} aria-current={view === 'all' ? 'page' : undefined} onclick={() => open('all')} title="Every message">
       <Layers size={11} class="shrink-0" /> All
     </button>
-    <button class={tab(view === 'unsorted')} aria-current={view === 'unsorted' ? 'page' : undefined} onclick={() => open('unsorted')} title="Messages in no thread yet">
-      <Inbox size={11} class="shrink-0" /> Unsorted
-    </button>
     {#each threads as t (t.id)}
       {#if editing === t.id}
         <span class="flex shrink-0 items-center gap-0.5">
@@ -116,7 +114,7 @@
             class="rounded-full p-1 text-mute hover:text-danger"
             onmousedown={(e) => e.preventDefault()}
             onclick={() => remove(t)}
-            title="Delete thread (its messages go back to Unsorted)"
+            title="Delete thread (its messages stay under All)"
             aria-label="Delete thread"
           ><Trash2 size={12} /></button>
         </span>

@@ -14,20 +14,17 @@ const thread = (over: Partial<Thread> = {}): Thread => ({
   ...over,
 });
 
-test('inView: All shows everything, Unsorted the messages without a thread, a thread only its own', () => {
+test('inView: All shows everything (also messages in no thread), a thread only its own', () => {
   assert.equal(inView({ thread_id: 3 }, 'all'), true);
   assert.equal(inView({ thread_id: null }, 'all'), true);
-  assert.equal(inView({ thread_id: null }, 'unsorted'), true);
-  assert.equal(inView({}, 'unsorted'), true);
-  assert.equal(inView({ thread_id: 3 }, 'unsorted'), false);
+  assert.equal(inView({}, 'all'), true);
   assert.equal(inView({ thread_id: 3 }, 3), true);
   assert.equal(inView({ thread_id: 4 }, 3), false);
   assert.equal(inView({ thread_id: null }, 3), false);
 });
 
-test('viewQuery: nothing for All, none for Unsorted, the id for a thread', () => {
+test('viewQuery: nothing for All, the id for a thread', () => {
   assert.equal(viewQuery('all'), '');
-  assert.equal(viewQuery('unsorted'), '&thread=none');
   assert.equal(viewQuery(12), '&thread=12');
 });
 
@@ -58,10 +55,10 @@ test('hasNew: assistant messages past what this device saw in the tab', () => {
   assert.equal(hasNew(thread(), undefined, 0), false);
 });
 
-test('parseView: saved tab, All when missing or unreadable', () => {
+test('parseView: saved tab, All when missing, unreadable or the old Unsorted tab', () => {
   assert.equal(parseView(null), 'all');
   assert.equal(parseView('all'), 'all');
-  assert.equal(parseView('unsorted'), 'unsorted');
+  assert.equal(parseView('unsorted'), 'all');
   assert.equal(parseView('7'), 7);
   assert.equal(parseView('0'), 'all');
   assert.equal(parseView('x'), 'all');

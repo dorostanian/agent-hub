@@ -33,6 +33,7 @@ from .core import (
     publish_threads,
     queue_effort,
     sse,
+    thread_by_heading,
     thread_by_title,
     thread_json,
     threads_json,
@@ -281,7 +282,8 @@ def utc(dt: datetime | None) -> datetime | None:
 @router.post("/messages")
 async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depends(get_db)):
     """Its thread: `thread_title` (found or created), else `thread`, else the one of the message
-    it replies to. Naming a thread also sorts that message when it is still Unsorted."""
+    it replies to, else the thread its bold title names (see thread_by_heading). A thread chosen
+    here also sorts the message it replies to when that one is still Unsorted."""
     h = node_host(s, name)
     target = own_message(s, h, body.reply_to) if body.reply_to else None
     new_thread, moved = False, []
@@ -292,8 +294,8 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
     elif target and target.thread_id:
         thread = s.get(Thread, target.thread_id)
     else:
-        thread = None
-    if thread and (body.thread_title or body.thread) and target and target.thread_id is None:
+        thread = thread_by_heading(s, h, body.html)
+    if thread and target and target.thread_id is None:
         moved = move_message(s, target, thread.id)
     m = Message(
         host_id=h.id,
@@ -661,7 +663,8 @@ async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(g
     """One assistant messages another. The sender is the node in the URL (the same identity
     every node call uses), never the user: no Tailscale login is recorded and the message is
     stored as kind "peer". The target gets it in its chat and its tmux; the sender's chat gets a
-    mirror. No push, no unread count."""
+    mirror. No push, no unread count. A reply lands in the thread of the message it answers, on
+    each side."""
     sender = node_host(s, name)
     target = s.scalar(select(Host).where(Host.name == body.to))
     if not target:
@@ -697,6 +700,7 @@ async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(g
         reply_to=quoted.id if quoted else None,
         reactions=[],
         created_at=now(),
+        thread_id=quoted.thread_id if quoted else None,
     )
     s.add(m)
     s.flush()
@@ -712,6 +716,7 @@ async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(g
         reply_to=orig.id if orig else None,
         reactions=[],
         created_at=now(),
+        thread_id=orig.thread_id if orig else None,
     )
     s.add(mirror)
     s.commit()

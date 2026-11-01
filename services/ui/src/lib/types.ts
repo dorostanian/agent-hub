@@ -156,8 +156,8 @@ export type Thread = {
   pin_at?: string | null;
 };
 
-/** The open tab of a host's chat: everything, the messages without a thread, or one thread. */
-export type View = 'all' | 'unsorted' | number;
+/** The open tab of a host's chat: everything or one thread. */
+export type View = 'all' | number;
 
 export type PushEvent = 'message' | 'question' | 'agent' | 'alert';
 
