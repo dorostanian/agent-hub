@@ -212,7 +212,7 @@ export async function loadThreads(name: string) {
 }
 
 function setThreads(host: string, threads: Thread[]) {
-  store.threads[host] = threads;
+  store.threads[host] = sortThreads(threads);
   const v = viewOf(host);
   // the open thread was deleted: back to All
   if (typeof v === 'number' && !threads.some((t) => t.id === v)) setView(host, 'all');
