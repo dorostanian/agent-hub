@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Runs Caddy for the hub's own domain (deploy/caddy) at login and keeps it alive.
+  Replace __REPO__ (absolute path of this repo) and __HOME__, put a caddy with the
+  caddy-dns/cloudflare and caddy-tailscale modules in __HOME__/.local/bin, then:
+    cp deploy/com.agent-hub.caddy.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.caddy.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agent-hub.caddy</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/deploy/caddy/run.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/agent-hub/caddy.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/agent-hub/caddy.log</string>
+</dict>
+</plist>

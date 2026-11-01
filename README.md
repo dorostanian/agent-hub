@@ -63,7 +63,7 @@ services/
   hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
   node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-knowledge, stt-default, tts-default, statusline-usage, setup-account-b)
   ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
-deploy/  launchd template for the node
+deploy/  launchd templates for the node and Caddy, caddy/ for the hub's own domain
 ```
 
 ### Message flow
@@ -133,6 +133,17 @@ Secrets for the hub live in 1Password, never in the repo or in chat:
 To add one: create the field in the item, add its name to `secrets.list`, run `task secrets:sync`.
 
 Docker alternative: `docker compose up -d --build` (binds 127.0.0.1:8790, data in the `hub-data` volume).
+
+### Own domain (optional)
+
+The hub can also answer at its own name, for example `https://agent.neuroship.nl`, still reachable only from the tailnet:
+
+- DNS: an A record (DNS only, not proxied) pointing to the hub machine's Tailscale IPv4.
+- `tailscale serve --bg --tcp=443 --proxy-protocol=2 tcp://127.0.0.1:8449` hands tailnet port 443 to Caddy on 127.0.0.1, with the client IP in the PROXY header.
+- Caddy (`deploy/caddy/Caddyfile`) gets the certificate by Cloudflare DNS challenge, runs `tailscale_auth` (a WhoIs per request, 401 for anything not on the tailnet or tagged) and passes the login on as `Tailscale-User-Login`, so `HUB_ALLOWED_LOGINS` works as behind `tailscale serve`. SSE streams are not buffered.
+- Build Caddy with both modules: `xcaddy build --with github.com/caddy-dns/cloudflare --with github.com/tailscale/caddy-tailscale` and put it in `~/.local/bin`.
+- `task caddy:secrets-sync` copies `op://assistant/CLOUDFLARE_API_TOKEN/credential` (a token with Zone DNS Edit) into the macOS Keychain; `deploy/caddy/run.sh` reads it from there at start.
+- Install `deploy/com.agent-hub.caddy.plist` like the node plist (log in `~/Library/Logs/agent-hub/caddy.log`) and add the name to `HUB_ALLOWED_HOSTS`.
 
 ### Node (every laptop with an assistant)
 

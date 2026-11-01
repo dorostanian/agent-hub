@@ -1,0 +1,42 @@
+# The hub on its own domain, reachable only from the tailnet.
+# tailscale serve forwards tailnet TCP 443 here with the PROXY protocol, so Caddy sees the real
+# tailnet client IP; it listens on 127.0.0.1 only. Started by run.sh (launchd com.agent-hub.caddy).
+#   tailscale serve --bg --tcp=443 --proxy-protocol=2 tcp://127.0.0.1:8449
+{
+	admin off
+	https_port {$CADDY_PORT:8449}
+	default_bind 127.0.0.1
+	auto_https disable_redirects
+	servers {
+		listener_wrappers {
+			proxy_protocol {
+				timeout 5s
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+		# TCP only through tailscale serve, so no HTTP/3
+		protocols h1 h2
+	}
+}
+
+{$HUB_DOMAIN:agent.neuroship.nl} {
+	# Certificate by DNS challenge, so the host needs no public port
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1 1.0.0.1
+	}
+
+	# Tailscale WhoIs on the client IP: 401 for anything not on the tailnet or tagged.
+	# The hub reads the login like it does behind tailscale serve (HUB_ALLOWED_LOGINS).
+	tailscale_auth
+
+	reverse_proxy 127.0.0.1:{$HUB_PORT:8790} {
+		header_up Tailscale-User-Login {http.auth.user.tailscale_user}
+		header_up Tailscale-User-Name {http.auth.user.tailscale_name}
+		header_up -Tailscale-User-Profile-Pic
+		header_up -Tailscale-Funnel-Request
+		# SSE streams
+		flush_interval -1
+	}
+}
