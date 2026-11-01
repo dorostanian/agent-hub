@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Cpu, Eye, EyeOff, Keyboard, Command, MemoryStick, RotateCw, SquareTerminal, Hourglass } from '@lucide/svelte';
+  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Cpu, Eye, EyeOff, Keyboard, Command, MemoryStick, Moon, RotateCw, SquareTerminal, Sun, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts, workCount } from '../lib/effort';
   import { sidebarLine } from '../lib/status';
-  import { select, sidebarHosts, store, toggleHidden, toggleMute } from '../lib/store.svelte';
+  import { select, sidebarHosts, store, toggleHidden, toggleMute, toggleTheme } from '../lib/store.svelte';
   import { batteryTone, isStale, systemTitle, tone } from '../lib/system';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
@@ -35,6 +35,10 @@
       </button>
       <button class="hidden rounded-md p-1.5 hover:bg-line/50 md:block" title="Shortcuts (?)" onclick={() => (store.help = true)}>
         <Keyboard size={14} />
+      </button>
+      <!-- phones: the top bar has no room for the theme button -->
+      <button class="rounded-md p-1.5 hover:bg-line/50 md:hidden" title="Theme" aria-label="Theme" onclick={toggleTheme}>
+        {#if store.dark}<Sun size={14} />{:else}<Moon size={14} />{/if}
       </button>
       <button class="rounded-md p-1.5 hover:bg-line/50 md:hidden" title="Reload" aria-label="Reload" onclick={() => location.reload()}>
         <RotateCw size={14} />

@@ -37,7 +37,7 @@
 <!-- soft red like the Interrupt button while something is open, muted at 0 -->
 <button
   bind:this={btn}
-  class="relative rounded-lg p-1.5 transition-colors
+  class="relative mr-0.5 rounded-lg p-1.5 transition-colors
     {count ? 'text-danger hover:bg-danger/20' : 'text-mute/45 hover:bg-line/50'}
     {store.needs ? (count ? 'bg-danger/12' : 'bg-line/50') : ''}"
   onclick={toggle}

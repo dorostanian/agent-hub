@@ -31,17 +31,17 @@
 
 {#if host}
   <header class="safe-top-gap-sm z-10 border-b border-line bg-panel/85 backdrop-blur">
-    <div class="flex items-center gap-2 px-3 py-2 md:px-4">
+    <div class="flex items-center gap-1.5 px-3 py-2 sm:gap-2 md:px-4">
       <button class="relative -ml-1 rounded-md p-1.5 text-mute hover:bg-line/50 md:hidden" onclick={() => (store.sidebar = true)} aria-label="Hosts">
         <Menu size={17} />
         {#if store.hosts.some((h) => h.unread && h.name !== store.current)}
           <span class="absolute top-1 right-1 size-1.5 rounded-full bg-accent"></span>
         {/if}
       </button>
-      <!-- clips on a narrow phone instead of running under the right-side buttons -->
+      <!-- narrow phone: the name truncates; clipping is only a last resort -->
       <div class="min-w-0 overflow-hidden">
-        <div class="flex items-center gap-2">
-          <h1 class="max-w-[40vw] shrink-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <h1 class="max-w-[40vw] min-w-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
           <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} needsYou={needsYouCount(host)} />
           {#if acct}
             <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->
@@ -71,8 +71,9 @@
       </div>
       <div class="ml-auto flex items-center gap-1">
         <NeedsYouButton />
+        <!-- phones: bars only (none under 390px, Settings shows it), the word and subagents from sm up -->
         <button
-          class="flex items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] text-mute hover:bg-line/40"
+          class="hidden items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] text-mute hover:bg-line/40 min-[390px]:flex"
           onclick={() => (store.settings = true)}
           title={`Reasoning effort (all assistants): main ${store.effort.main}, subagents ${store.effort.agents}` +
             (store.effort.saved ? '' : ' (defaults, not sent yet)') +
@@ -80,14 +81,15 @@
           aria-label="Reasoning effort"
         >
           <EffortIcon level={store.effort.main} size={11} class={levelTone(store.effort.main)} />
-          <span>{store.effort.main}</span>
-          <span class="hidden items-center gap-1 min-[420px]:flex">
+          <span class="hidden sm:inline">{store.effort.main}</span>
+          <span class="hidden items-center gap-1 sm:flex">
             <span class="opacity-50">·</span>
             <Bot size={11} class="shrink-0 {levelTone(store.effort.agents)}" />
             <span>{store.effort.agents}</span>
           </span>
         </button>
-        <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={toggleTheme} title="Theme" aria-label="Theme">
+        <!-- phones: theme sits in the hosts drawer, no room here -->
+        <button class="hidden rounded-lg p-1.5 text-mute hover:bg-line/50 md:block" onclick={toggleTheme} title="Theme" aria-label="Theme">
           {#if store.dark}<Sun size={15} />{:else}<Moon size={15} />{/if}
         </button>
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.settings = true)} title="Settings">
