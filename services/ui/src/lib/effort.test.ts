@@ -70,4 +70,6 @@ test('needsYouCount counts open waiting items only', () => {
   const base = { online: true, master_state: 'idle' };
   assert.equal(needsYouCount(base), 0);
   assert.equal(needsYouCount({ ...base, status_waiting: [{ answer: null }, { answer: 'yes' }, {}] }), 2);
+  // replied to or dismissed: gone from the bell and the sidebar, so no bell on the pill either
+  assert.equal(needsYouCount({ ...base, status_waiting: [{ reply: 'paid' }, { dismissed: true }, {}] }), 1);
 });

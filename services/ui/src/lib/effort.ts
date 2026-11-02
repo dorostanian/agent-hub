@@ -1,6 +1,6 @@
 // Reasoning effort levels (hub-wide) and the host state shown in the UI.
 
-import { workingOnCount } from './status.ts';
+import { isOpen, workingOnCount } from './status.ts';
 
 export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Level = (typeof LEVELS)[number];
@@ -33,7 +33,7 @@ type HostLike = {
   master_state: string;
   activity?: { kind?: string };
   status_html?: string | null;
-  status_waiting?: { answer?: string | null }[];
+  status_waiting?: { answer?: string | null; reply?: string | null; dismissed?: boolean }[];
   agents?: { active?: { kind?: string }[]; background?: number; processes?: { running?: boolean }[] };
 };
 
@@ -64,5 +64,6 @@ export function hostState(h: HostLike): string {
   return h.master_state;
 }
 
-/** Open items in the pinned status under "Waiting on you" (not answered yet). */
-export const needsYouCount = (h: HostLike) => (h.status_waiting ?? []).filter((w) => !w.answer).length;
+/** Open items in the pinned status under "Waiting on you": not answered, replied to or
+ * dismissed, as in the bell and the sidebar line. */
+export const needsYouCount = (h: HostLike) => (h.status_waiting ?? []).filter(isOpen).length;

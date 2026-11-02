@@ -1,22 +1,11 @@
 <script lang="ts">
-  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Cpu, Eye, EyeOff, Keyboard, Command, MemoryStick, Moon, RotateCw, SquareTerminal, Sun, Hourglass } from '@lucide/svelte';
-  import { hostState, processCounts, workCount } from '../lib/effort';
-  import { sidebarLine } from '../lib/status';
+  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Clock, Cpu, Eye, EyeOff, Keyboard, Command, MemoryStick, Moon, RotateCw, SquareTerminal, Sun, Hourglass } from '@lucide/svelte';
+  import { hostState, processCounts } from '../lib/effort';
+  import { hostLine, stateDot, workAgents } from '../lib/status';
   import { select, sidebarHosts, store, toggleHidden, toggleMute, toggleTheme } from '../lib/store.svelte';
   import { batteryTone, isStale, systemTitle, tone } from '../lib/system';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
-
-  const stateDot = (s: string) =>
-    s === 'offline'
-      ? 'bg-line'
-      : s === 'busy' || s === 'working'
-        ? 'bg-busy'
-        : s === 'compacting'
-          ? 'bg-compact'
-          : s === 'waiting'
-            ? 'bg-mute/60'
-            : 'bg-idle';
 
   const hiddenCount = $derived(store.hosts.filter((h) => store.hidden.includes(h.name)).length);
 </script>
@@ -49,10 +38,10 @@
   <div class="px-4 pt-2 pb-1 text-[10px] font-medium tracking-wider text-mute uppercase">Assistants</div>
   <nav class="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2">
     {#each sidebarHosts() as h, i (h.name)}
-      {@const active = workCount(h)}
+      {@const active = workAgents(h).length}
       {@const procs = processCounts(h).total}
       {@const st = hostState(h)}
-      {@const line = sidebarLine(h, st, store.now)}
+      {@const line = hostLine(h, st, store.now)}
       {@const muted = store.muted.includes(h.name)}
       {@const hidden = store.hidden.includes(h.name)}
       <div
@@ -86,7 +75,7 @@
               {#if line.kind !== 'state'}
                 <!-- up to two lines: one line in the narrow desktop sidebar only showed "Waiting for CI on…" -->
                 <span class="flex min-w-0 items-start gap-0.5" title={`${line.kind === 'waiting' ? 'Waiting' : line.kind === 'done' ? 'Done' : 'Now'}: ${line.text}`} data-sidebar-line={line.kind}>
-                  {#if line.kind === 'waiting'}<Hourglass size={10} class="mt-[3px] shrink-0" />{:else if line.kind === 'done'}<Check size={10} class="mt-[3px] shrink-0" />{/if}
+                  {#if line.sched}<Clock size={10} class="mt-[3px] shrink-0" />{:else if line.kind === 'waiting'}<Hourglass size={10} class="mt-[3px] shrink-0" />{:else if line.kind === 'done'}<Check size={10} class="mt-[3px] shrink-0" />{/if}
                   <span class="line-clamp-4 min-w-0 leading-snug break-words">{line.text}</span>
                   {#if line.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
                   {#if line.kind === 'step' && active}<span class="flex shrink-0 items-center gap-0.5 opacity-70" title={`${active} running`}><Bot size={10} class="mt-px" />{active}</span>{/if}

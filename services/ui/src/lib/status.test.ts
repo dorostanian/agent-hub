@@ -68,16 +68,16 @@ test('needs you: every item across hosts, keeps each host index, counts only ope
 });
 
 test('needs you: dismissed items leave the bell and the sidebar, the others keep their index', async () => {
-  const { sidebarLine } = await import('./status.ts');
+  const { hostLine } = await import('./status.ts');
   const h = { name: 'bmw', online: true, status_at: 't1', status_waiting: [item('Sign timesheet', { dismissed: true }), item('Rent')] };
   assert.deepEqual(
     needsYou([h]).map((e) => [e.index, e.item.text, e.key]),
     [[1, 'Rent', 'bmw:t1:1']],
   );
   assert.deepEqual(openKeys(needsYou([h])), ['bmw\nRent']);
-  assert.equal(sidebarLine({ status_html: '', status_waiting: h.status_waiting }, 'idle').text, 'Rent');
+  assert.equal(hostLine({ status_html: '', status_waiting: h.status_waiting }, 'idle').text, 'Rent');
   const gone = { ...h, status_waiting: [item('Sign timesheet', { dismissed: true })] };
-  assert.equal(sidebarLine({ status_html: '', status_waiting: gone.status_waiting }, 'idle').kind, 'state');
+  assert.equal(hostLine({ status_html: '', status_waiting: gone.status_waiting }, 'idle').kind, 'state');
   assert.deepEqual(bell([gone]), []);
 });
 
@@ -171,40 +171,40 @@ test('message items: reply box only when asked for, gone once answered', () => {
 });
 
 test('sidebar line: current step, what it waits on, last done, else the state', async () => {
-  const { sidebarLine } = await import('./status.ts');
+  const { hostLine } = await import('./status.ts');
   const html = '<b>🛠 Working on</b>\n• Running hub tests for agent-hub#12\n• CI\n<b>✅ Done today</b>\n• Mail check\n• Deployed bunqer 🚀';
   const ask = { text: '⏳ Approve ASR payment', buttons: ['Paid'], answer: null };
-  assert.deepEqual(sidebarLine({ status_html: html }, 'busy'), { kind: 'step', text: 'Running hub tests for agent-hub#12', more: 1 });
-  assert.deepEqual(sidebarLine({ status_html: html, status_waiting: [ask] }, 'waiting'), { kind: 'waiting', text: 'Approve ASR payment', more: 0 });
-  assert.equal(sidebarLine({ status_html: html }, 'waiting').text, 'Running hub tests for agent-hub#12');
+  assert.deepEqual(hostLine({ status_html: html }, 'busy'), { kind: 'step', text: 'Running hub tests for agent-hub#12', more: 1 });
+  assert.deepEqual(hostLine({ status_html: html, status_waiting: [ask] }, 'waiting'), { kind: 'waiting', text: 'Approve ASR payment', more: 0 });
+  assert.equal(hostLine({ status_html: html }, 'waiting').text, 'Running hub tests for agent-hub#12');
   const idle = '<b>Done today</b>\n• Mail check\n• Deployed bunqer 🚀';
-  assert.deepEqual(sidebarLine({ status_html: idle }, 'idle'), { kind: 'done', text: 'Deployed bunqer', more: 0 });
-  assert.equal(sidebarLine({ status_html: idle, status_waiting: [{ ...ask, answer: 'Paid' }] }, 'idle').kind, 'done');
-  assert.equal(sidebarLine({ status_html: '', status_waiting: [ask] }, 'idle').kind, 'waiting');
-  assert.deepEqual(sidebarLine({ status_html: '' }, 'idle'), { kind: 'state', text: 'idle', more: 0 });
-  assert.equal(sidebarLine({ status_html: html }, 'offline').kind, 'state');
-  const long = sidebarLine({ status_html: `<b>Working on</b>\n• ${'x'.repeat(200)}` }, 'busy').text;
+  assert.deepEqual(hostLine({ status_html: idle }, 'idle'), { kind: 'done', text: 'Deployed bunqer', more: 0 });
+  assert.equal(hostLine({ status_html: idle, status_waiting: [{ ...ask, answer: 'Paid' }] }, 'idle').kind, 'done');
+  assert.equal(hostLine({ status_html: '', status_waiting: [ask] }, 'idle').kind, 'waiting');
+  assert.deepEqual(hostLine({ status_html: '' }, 'idle'), { kind: 'state', text: 'idle', more: 0 });
+  assert.equal(hostLine({ status_html: html }, 'offline').kind, 'state');
+  const long = hostLine({ status_html: `<b>Working on</b>\n• ${'x'.repeat(200)}` }, 'busy').text;
   assert.equal(long.length, 160);
   assert.ok(long.endsWith('…'));
 });
 
 test('sidebar line without a Working on item: live activity, else the subagent task (#w785)', async () => {
-  const { sidebarLine } = await import('./status.ts');
+  const { hostLine } = await import('./status.ts');
   const done = '✅ <b>Done today</b>\n• bunqer approvals redesign live';
   const agents = { active: [{ kind: 'scheduled', description: 'Hourly mail-watch' }, { kind: 'work', description: 'Build agent-hub battery stats' }, { description: 'Research VAT' }] };
-  assert.deepEqual(sidebarLine({ status_html: done, agents }, 'working'), { kind: 'step', text: 'Build agent-hub battery stats', more: 1 });
+  assert.deepEqual(hostLine({ status_html: done, agents }, 'working'), { kind: 'step', text: 'Build agent-hub battery stats', more: 1 });
   const activity = { now: 'Running… · Bash(npm test)' };
-  assert.deepEqual(sidebarLine({ status_html: done, agents, activity }, 'busy'), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
-  assert.deepEqual(sidebarLine({ status_html: done }, 'working'), { kind: 'state', text: 'working', more: 0 });
+  assert.deepEqual(hostLine({ status_html: done, agents, activity }, 'busy'), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
+  assert.deepEqual(hostLine({ status_html: done }, 'working'), { kind: 'state', text: 'working', more: 0 });
   // the live formats: emoji before or inside the bold heading, blank line between sections
   const bmw = '🛠 <b>Working on</b>\n• Waiting for CI on <a href="x">backend #600</a> (Wiz CVE fix)\n\n✅ <b>Done today</b>\n• Prod ALB';
-  assert.equal(sidebarLine({ status_html: bmw }, 'waiting').text, 'Waiting for CI on backend #600 (Wiz CVE fix)');
+  assert.equal(hostLine({ status_html: bmw }, 'waiting').text, 'Waiting for CI on backend #600 (Wiz CVE fix)');
   const mondrio = '<b>🛠 Working on</b>\n• Waiting on CI for #9683\n<b>✅ Done today</b>\n• Merged';
-  assert.equal(sidebarLine({ status_html: mondrio }, 'working').text, 'Waiting on CI for #9683');
+  assert.equal(hostLine({ status_html: mondrio }, 'working').text, 'Waiting on CI for #9683');
 });
 
-test('sidebarLine: a stale pinned step gives way to the live activity while busy', async () => {
-  const { sidebarLine, PIN_FRESH_MS } = await import('./status.ts');
+test('hostLine: a stale pinned step gives way to the live activity while busy', async () => {
+  const { hostLine, PIN_FRESH_MS } = await import('./status.ts');
   const html = '<b>🛠 Working on</b>\n• Sidebar status lag\n• CI';
   const now = Date.parse('2026-10-29T14:30:00Z');
   const fresh = new Date(now - 60_000).toISOString();
@@ -212,18 +212,18 @@ test('sidebarLine: a stale pinned step gives way to the live activity while busy
   const activity = { now: 'Running… · Bash(npm test)' };
   const agents = { active: [{ kind: 'work', description: 'Fix sidebar' }, { description: 'Research VAT' }] };
   // fresh pin wins, also over the live activity
-  assert.deepEqual(sidebarLine({ status_html: html, status_at: fresh, activity }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
+  assert.deepEqual(hostLine({ status_html: html, status_at: fresh, activity }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
   // stale pin: the live activity, or the working subagent's task
-  assert.deepEqual(sidebarLine({ status_html: html, status_at: stale, activity }, 'busy', now), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
-  assert.deepEqual(sidebarLine({ status_html: html, status_at: stale, agents }, 'working', now), { kind: 'step', text: 'Fix sidebar', more: 1 });
+  assert.deepEqual(hostLine({ status_html: html, status_at: stale, activity }, 'busy', now), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
+  assert.deepEqual(hostLine({ status_html: html, status_at: stale, agents }, 'working', now), { kind: 'step', text: 'Fix sidebar', more: 1 });
   // stale pin and nothing live: the pin still beats the bare state label
-  assert.deepEqual(sidebarLine({ status_html: html, status_at: stale }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
+  assert.deepEqual(hostLine({ status_html: html, status_at: stale }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
   // the line turns over by itself once the pin ages, without a new status
   const h = { status_html: html, status_at: fresh, activity };
-  assert.equal(sidebarLine(h, 'busy', now).text, 'Sidebar status lag');
-  assert.equal(sidebarLine(h, 'busy', now + PIN_FRESH_MS).text, 'Running… · Bash(npm test)');
+  assert.equal(hostLine(h, 'busy', now).text, 'Sidebar status lag');
+  assert.equal(hostLine(h, 'busy', now + PIN_FRESH_MS).text, 'Running… · Bash(npm test)');
   // waiting (idle, nothing running) keeps the pin whatever its age
-  assert.equal(sidebarLine({ status_html: html, status_at: stale }, 'waiting', now).text, 'Sidebar status lag');
+  assert.equal(hostLine({ status_html: html, status_at: stale }, 'waiting', now).text, 'Sidebar status lag');
 });
 
 const NOW = Date.parse('2026-10-29T12:00:00Z');
@@ -324,4 +324,109 @@ test('markWorkingOnStale: greys the Working on line with a stale tag, rest untou
   assert.equal(marked.replace(/<span[^>]*>stale<\/span>/, '').replace(/<\/?span[^>]*>/g, ''), html);
 
   assert.equal(markWorkingOnStale('<b>Done today</b>\n• a'), '<b>Done today</b>\n• a');
+});
+
+// What each surface renders from a host, as the components do: the sidebar line and its subagent
+// count, the chat header pill and its chips, and the status line above the composer.
+async function surfaces(h: Parameters<typeof import('./effort.ts').hostState>[0] & Record<string, unknown>, now: number) {
+  const { hostState } = await import('./effort.ts');
+  const { hostLine, pillLine, workAgents } = await import('./status.ts');
+  const st = hostState(h);
+  const line = hostLine(h as never, st, now);
+  const chips = workAgents(h as { agents?: { active?: { kind?: string; description?: string }[] } }).map((a) => a.description);
+  return {
+    state: st,
+    line,
+    sidebar: { text: line.kind === 'state' ? st : line.text, count: workAgents(h).length },
+    pill: pillLine(line, st)?.text ?? st,
+    statusLine: line.kind === 'state' ? '' : line.text,
+    chips,
+  };
+}
+
+test('sidebar, header pill, chips and status line say the same thing (#w4018)', async () => {
+  const now = Date.parse('2026-11-02T09:40:00Z');
+  const pin = '🛠 <b>Working on</b>\n• #10127 MON-9964 escalation DMs: in merge queue\n• Release v0.107.0 (#9893)\n✅ <b>Done today</b>\n• #10117, #10119 merged';
+  const agent = (description: string, kind = 'work') => ({ id: description.slice(0, 4), kind, description, last_at: '2026-11-02T09:40:35Z' });
+  const last = { text: 'Actualizing… · Ran 1 shell command', at: '2026-11-02T09:39:35Z', kind: 'work' };
+
+  // mondrio live: idle master, a subagent working, a pin from yesterday. Before: the sidebar said
+  // the subagent task, the pill "working" and the status line "last: Actualizing…"
+  const mondrio = await surfaces(
+    {
+      online: true,
+      master_state: 'idle',
+      status_html: pin,
+      status_at: '2026-11-01T13:24:16Z',
+      activity: { now: '', kind: 'work', last },
+      agents: { active: [agent('Build run-now recurring agent demo')], finished: [] },
+    },
+    now,
+  );
+  assert.equal(mondrio.state, 'working');
+  assert.equal(mondrio.sidebar.text, 'Build run-now recurring agent demo');
+  assert.equal(mondrio.pill, mondrio.sidebar.text);
+  assert.equal(mondrio.statusLine, mondrio.sidebar.text);
+  assert.deepEqual([mondrio.sidebar.count, mondrio.chips.length], [1, 1]);
+
+  // busy master, no subagents, stale pin: all show the live step; no subagent count without chips
+  const busy = await surfaces(
+    { online: true, master_state: 'busy', status_html: pin, status_at: '2026-11-02T09:00:00Z', activity: { now: 'Running… · Bash(task test)', kind: 'work' }, agents: { active: [] } },
+    now,
+  );
+  assert.deepEqual([busy.sidebar.text, busy.pill, busy.statusLine], Array(3).fill('Running… · Bash(task test)'));
+  assert.deepEqual([busy.sidebar.count, busy.chips.length], [0, 0]);
+
+  // fresh pin while busy: the pin everywhere, the pill no longer ignores its age
+  const fresh = await surfaces(
+    { online: true, master_state: 'busy', status_html: pin, status_at: '2026-11-02T09:38:00Z', activity: { now: 'Running… · Bash(task test)', kind: 'work' }, agents: { active: [] } },
+    now,
+  );
+  assert.deepEqual([fresh.sidebar.text, fresh.pill, fresh.statusLine], Array(3).fill('#10127 MON-9964 escalation DMs: in merge queue'));
+  assert.equal(fresh.line.more, 1);
+
+  // master on a scheduled job while a subagent works: the real work leads, scheduled ones are no chips
+  const sched = { now: 'Checking mail · Bash(gog gmail search)', kind: 'scheduled' };
+  const mixed = await surfaces(
+    { online: true, master_state: 'busy', status_html: '', activity: sched, agents: { active: [agent('Hourly mail-watch', 'scheduled'), agent('Fix status sync')] } },
+    now,
+  );
+  assert.deepEqual([mixed.sidebar.text, mixed.pill, mixed.statusLine], Array(3).fill('Fix status sync'));
+  assert.deepEqual([mixed.sidebar.count, mixed.chips], [1, ['Fix status sync']]);
+  // only the scheduled job: its step, marked as scheduled
+  const onlySched = await surfaces({ online: true, master_state: 'busy', status_html: '', activity: sched, agents: { active: [] } }, now);
+  assert.deepEqual(onlySched.line, { kind: 'step', text: 'Checking mail · Bash(gog gmail search)', more: 0, sched: true });
+  assert.equal(onlySched.pill, onlySched.statusLine);
+
+  // waiting with an open ask: the ask everywhere (the pill used to show the Working on item)
+  const ask = { text: 'Approve release v0.107.0', buttons: ['Go'], answer: null };
+  const waiting = await surfaces({ online: true, master_state: 'idle', status_html: pin, status_waiting: [ask], agents: { active: [] } }, now);
+  assert.equal(waiting.state, 'waiting');
+  assert.deepEqual([waiting.sidebar.text, waiting.pill, waiting.statusLine], Array(3).fill('Approve release v0.107.0'));
+
+  // idle: the last Done item in the sidebar and the status line; the pill keeps the word
+  const done = await surfaces(
+    { online: true, master_state: 'idle', status_html: '✅ <b>Done today</b>\n• Deployed hub', activity: { now: '', last }, agents: { active: [] } },
+    now,
+  );
+  assert.deepEqual([done.sidebar.text, done.statusLine, done.pill], ['Deployed hub', 'Deployed hub', 'idle']);
+});
+
+test('idle without a Done item: the newest finished subagent, else the last scheduled run, else the state', async () => {
+  const { hostLine } = await import('./status.ts');
+  const run = (description: string, kind = 'work') => ({ id: 'a1', kind, description });
+  const finished = [run('Hourly mail-watch', 'scheduled'), run('Build battery stats'), run('Older task')];
+  assert.deepEqual(hostLine({ status_html: '', agents: { finished } }, 'idle'), { kind: 'done', text: 'Build battery stats', more: 0 });
+  assert.deepEqual(hostLine({ status_html: '', agents: { finished: [finished[0]] } }, 'idle'), { kind: 'done', text: 'Mail-watch', more: 0, sched: true });
+  assert.deepEqual(hostLine({ status_html: '', agents: { finished: [] } }, 'idle'), { kind: 'state', text: 'idle', more: 0 });
+  // a Done item still wins
+  assert.equal(hostLine({ status_html: '<b>Done today</b>\n• Deployed hub', agents: { finished } }, 'idle').text, 'Deployed hub');
+});
+
+test('state dot: one color per state for the sidebar and the status line', async () => {
+  const { stateDot } = await import('./status.ts');
+  assert.deepEqual(
+    ['busy', 'working', 'compacting', 'idle', 'waiting', 'offline', 'unknown'].map(stateDot),
+    ['bg-busy', 'bg-busy', 'bg-compact', 'bg-idle', 'bg-mute/60', 'bg-line', 'bg-mute/60'],
+  );
 });

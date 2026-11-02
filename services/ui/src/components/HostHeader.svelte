@@ -4,7 +4,7 @@
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, needsYouCount, processCounts } from '../lib/effort';
-  import { workingOnTitle } from '../lib/status';
+  import { hostLine, workAgents } from '../lib/status';
   import { accountTitle } from '../lib/usage';
   import ConnectorsPill from './ConnectorsPill.svelte';
   import EffortIcon from './EffortIcon.svelte';
@@ -15,7 +15,10 @@
 
   const host = $derived(currentHost());
   const all = $derived(host?.agents?.active ?? []);
-  const active = $derived(all.filter((a) => a.kind !== 'scheduled'));
+  const active = $derived(host ? workAgents(host) : []);
+  // the same state and line as the sidebar and the status line
+  const st = $derived(host ? hostState(host) : 'unknown');
+  const line = $derived(host ? hostLine(host, st, store.now) : null);
   const scheduled = $derived(all.filter((a) => a.kind === 'scheduled'));
   const finished = $derived(host?.agents?.finished ?? []);
   const done = $derived(splitFinished(finished, store.now));
@@ -41,7 +44,7 @@
       <div class="min-w-0 overflow-hidden">
         <div class="flex items-center gap-1.5 sm:gap-2">
           <h1 class="max-w-[40vw] min-w-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
-          <StatePill state={hostState(host)} online={host.online} working={workingOnTitle(host.status_html)} needsYou={needsYouCount(host)} />
+          <StatePill state={st} online={host.online} {line} needsYou={needsYouCount(host)} />
           {#if acct}
             <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->
             <span

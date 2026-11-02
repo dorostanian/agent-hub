@@ -1,19 +1,20 @@
 <script lang="ts">
   import { BellDot, Hourglass } from '@lucide/svelte';
+  import { pillLine, type HostLine } from '../lib/status';
   let {
     state,
     online = true,
-    working = null,
+    line = null,
     needsYou = 0,
   }: {
     state: string;
     online?: boolean;
-    working?: { title: string; more: number } | null;
+    line?: HostLine | null;
     needsYou?: number;
   } = $props();
-  // busy or waiting with a "Working on" item: show what it works on instead of the word
-  const doing = $derived(online && (state === 'busy' || state === 'waiting') ? working : null);
-  const label = $derived(online ? (doing?.title ?? state) : 'offline');
+  // work in flight or waiting: the host line (as in the sidebar and status line) instead of the word
+  const doing = $derived(online && line ? pillLine(line, state) : null);
+  const label = $derived(online ? (doing?.text ?? state) : 'offline');
   const tone = $derived(
     !online
       ? 'text-mute bg-line/60'
@@ -31,7 +32,7 @@
 
 <span
   class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium {tone}"
-  title={doing ? `${state}: ${doing.title}` : undefined}
+  title={doing ? `${state}: ${doing.text}` : undefined}
 >
   {#if online && state === 'waiting'}
     <Hourglass size={10} class="shrink-0" />

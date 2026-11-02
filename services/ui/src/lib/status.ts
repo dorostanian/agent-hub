@@ -1,3 +1,5 @@
+import { runLabel } from './group.ts';
+
 export type WaitingItem = {
   text: string;
   buttons: string[];
@@ -32,7 +34,7 @@ export function buttonState(
 export const canReply = (item: WaitingItem, pending: string | null, replying: boolean) =>
   !item.answer && !item.reply && !pending && !replying;
 
-export const isOpen = (item: WaitingItem) => !item.answer && !item.reply && !item.dismissed;
+export const isOpen = (item: Partial<Pick<WaitingItem, 'answer' | 'reply' | 'dismissed'>>) => !item.answer && !item.reply && !item.dismissed;
 
 /** An item inside a message (hub-notify --items): a waiting item with an optional reply box. */
 export type MsgItem = WaitingItem & { input?: boolean; html?: string };
@@ -253,32 +255,52 @@ const noEmoji = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const SIDEBAR_MAX = 160;
-const clip = (s: string) => (s.length > SIDEBAR_MAX ? `${s.slice(0, SIDEBAR_MAX - 1)}…` : s);
+const LINE_MAX = 160;
+const clip = (s: string) => (s.length > LINE_MAX ? `${s.slice(0, LINE_MAX - 1)}…` : s);
 
-export type SidebarLine = { kind: 'step' | 'waiting' | 'done' | 'state'; text: string; more: number };
+export type HostLine = {
+  kind: 'step' | 'waiting' | 'done' | 'state';
+  text: string;
+  more: number;
+  /** the text is a scheduled job (the master runs one, or the last finished run): muted, clock */
+  sched?: true;
+};
+
+type LineAgent = { id?: string; kind?: string; description?: string };
+
+/** The subagents doing real work, in the order the header chips list them: scheduled jobs are
+ * left out. Their number is the subagent count on every surface. */
+export const workAgents = <A extends { kind?: string }>(h: { agents?: { active?: A[] } }): A[] =>
+  (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled');
+
+/** Dot color per host state, the same in the sidebar and the status line. */
+export const stateDot = (state: string) =>
+  ({ busy: 'bg-busy', working: 'bg-busy', compacting: 'bg-compact', idle: 'bg-idle', offline: 'bg-line' })[state] ??
+  'bg-mute/60';
 
 /** How long a pinned "Working on" item outranks the live activity while the host is busy. The
  * assistant rewrites its status only now and then, so an older pin would freeze the line. */
 export const PIN_FRESH_MS = 5 * 60_000;
 
-/** The concrete line under an assistant's name in the sidebar: busy = the current step (first
- * "Working on" item while the pin is fresh; else what the master does now or the running
- * subagent's task, falling back to the older pin), waiting on the user = the first open
- * "Needs you" item, else (idle) the last "Done" item.
+/** The one line that says what a host is doing, shown in the sidebar, the chat header pill and
+ * the status line above the composer, so they never disagree. Busy or working = the current
+ * step (first "Working on" item while the pin is fresh; else what the master does now, unless
+ * that is a scheduled job while subagents work, else the first working subagent's task, falling
+ * back to the older pin). Waiting on the user = the first open "Needs you" item, else the
+ * "Working on" item. Idle = the last "Done" item, else the last finished subagent.
  * The state label only when there is nothing more specific. */
-export function sidebarLine(
+export function hostLine(
   h: {
     status_html?: string | null;
     status_at?: string | null;
     status_waiting?: WaitingItem[] | null;
     activity?: { now?: string; kind?: string };
-    agents?: { active?: { kind?: string; description?: string }[] };
+    agents?: { active?: LineAgent[]; finished?: LineAgent[] };
   },
   state: string,
   now = Date.now(),
-): SidebarLine {
-  const fallback: SidebarLine = { kind: 'state', text: state, more: 0 };
+): HostLine {
+  const fallback: HostLine = { kind: 'state', text: state, more: 0 };
   if (state === 'offline' || state === 'compacting' || state === 'unknown') return fallback;
   const open = (h.status_waiting ?? []).filter(isOpen);
   const working = workingOnTitle(h.status_html);
@@ -288,20 +310,33 @@ export function sidebarLine(
     const fresh = now - Date.parse(h.status_at ?? '') < PIN_FRESH_MS;
     if (working && fresh) return { kind: 'step', text: clip(working.title), more: working.more };
     // no fresh "Working on" item: the live activity, else the task of the first working subagent
-    const agents = (h.agents?.active ?? []).filter((a) => a.kind !== 'scheduled' && a.description);
-    const act = state === 'busy' ? noEmoji(h.activity?.now ?? '') : '';
-    const live = act || noEmoji(agents[0]?.description ?? '');
-    if (live) return { kind: 'step', text: clip(live), more: act ? 0 : agents.length - 1 };
+    const work = workAgents(h);
+    const sched = h.activity?.kind === 'scheduled';
+    const act = state === 'busy' && !(sched && work.length) ? noEmoji(h.activity?.now ?? '') : '';
+    if (act) return { kind: 'step', text: clip(act), more: 0, ...(sched ? { sched: true as const } : {}) };
+    const task = work.map((a) => noEmoji(a.description ?? '')).find(Boolean);
+    if (task) return { kind: 'step', text: clip(task), more: work.length - 1 };
     if (working) return { kind: 'step', text: clip(working.title), more: working.more };
   }
   if (ask && state !== 'busy' && state !== 'working') return { kind: 'waiting', text: clip(ask), more: open.length - 1 };
   if (state === 'waiting' && working) return { kind: 'waiting', text: clip(working.title), more: working.more };
   if (state === 'idle') {
     const done = workingOnItems(h.status_html, /done/i).map(noEmoji).filter(Boolean);
-    return done.length ? { kind: 'done', text: clip(done[done.length - 1]), more: 0 } : fallback;
+    if (done.length) return { kind: 'done', text: clip(done[done.length - 1]), more: 0 };
+    // no "Done" item: the newest finished subagent, work before scheduled runs
+    const finished = h.agents?.finished ?? [];
+    const last = finished.find((a) => a.kind !== 'scheduled') ?? finished[0];
+    const name = last?.description || last?.id || '';
+    const text = noEmoji(last?.kind === 'scheduled' ? runLabel(name) : name);
+    if (text) return { kind: 'done', text: clip(text), more: 0, ...(last?.kind === 'scheduled' ? { sched: true as const } : {}) };
   }
   return fallback;
 }
+
+/** What the chat header pill shows instead of the state word: the host line while there is
+ * work in flight or the host waits (an idle host keeps the word plus its bell). */
+export const pillLine = (line: HostLine, state: string): HostLine | null =>
+  line.kind === 'step' || (line.kind === 'waiting' && state === 'waiting') ? line : null;
 
 /** How long a host sits idle before its pinned "Working on" line is shown as stale. */
 export const IDLE_STALE_MS = 5 * 60_000;

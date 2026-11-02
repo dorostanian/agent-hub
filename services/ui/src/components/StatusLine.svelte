@@ -1,15 +1,16 @@
 <script lang="ts">
-  import { Bot, Check, ChevronUp, Clock } from '@lucide/svelte';
+  import { Bot, Check, ChevronUp, Clock, Hourglass } from '@lucide/svelte';
   import { hostState } from '../lib/effort';
+  import { hostLine, stateDot, workAgents } from '../lib/status';
   import { currentHost, store } from '../lib/store.svelte';
-  import { groupRuns, runLabel } from '../lib/group';
+  import { groupRuns } from '../lib/group';
   import { clock, elapsed, ts } from '../lib/util';
   import Processes from './Processes.svelte';
   import StatusCard from './StatusCard.svelte';
 
   const host = $derived(currentHost());
   const all = $derived(host?.agents?.active ?? []);
-  const active = $derived(all.filter((a) => a.kind !== 'scheduled'));
+  const active = $derived(host ? workAgents(host) : []);
   const scheduled = $derived(all.filter((a) => a.kind === 'scheduled'));
   const finished = $derived(host?.agents?.finished ?? []);
   // work and scheduled runs grouped separately, work first
@@ -21,32 +22,19 @@
   const label = $derived(
     { busy: 'Busy', working: 'Working', waiting: 'Waiting', idle: 'Idle', compacting: 'Compacting', offline: 'Offline' }[mode] ?? 'Unknown',
   );
-  const dot = $derived(
-    { busy: 'bg-busy', working: 'bg-busy', waiting: 'bg-mute/60', idle: 'bg-idle', compacting: 'bg-compact' }[mode] ?? 'bg-mute/60',
-  );
+  const dot = $derived(stateDot(mode));
+  // the same line as the sidebar and the chat header pill
+  const line = $derived(host ? hostLine(host, mode, store.now) : null);
   const latest = $derived([...active].sort((a, b) => ts(b.last_at) - ts(a.last_at))[0]);
   const working = $derived(mode === 'busy' || mode === 'compacting');
   const masterSched = $derived(working && host?.activity?.kind === 'scheduled');
   // scheduled jobs only surface when no real work is running
   const schedOnly = $derived(!active.length && (!working || masterSched));
 
-  // Idle: the newer of the master's last activity and the last finished subagent, work first.
-  const lastDone = $derived.by(() => {
-    const ml = host?.activity?.last;
-    const m = ml?.kind === 'scheduled' ? null : ml;
-    const f = finished.find((a) => a.kind !== 'scheduled');
-    if (f && (!m?.text || ts(f.last_at) > ts(m.at))) return { text: `✓ ${f.description || f.id}`, at: f.last_at };
-    if (m?.text) return m;
-    const sf = finished[0];
-    return sf ? { text: `⏱ ${runLabel(sf.description || sf.id)}`, at: sf.last_at } : null;
-  });
-
   const doing = $derived.by(() => {
     if (!host) return '';
     if (mode === 'offline') return host.last_seen ? `last seen ${clock(host.last_seen)}` : '';
-    if (masterSched) return active.length ? 'scheduled job' : host.activity?.now || 'scheduled job';
-    if (working) return host.activity?.now || 'working…';
-    return lastDone ? `last: ${lastDone.text}` : '';
+    return line && line.kind !== 'state' ? line.text : '';
   });
 
   let open = $state(false);
@@ -126,8 +114,11 @@
         <span class="size-1.5 shrink-0 rounded-full {dot} {mode === 'busy' ? 'animate-pulse' : 'opacity-70'}"></span>
         <span class="shrink-0 font-medium">{label}</span>
         {#if doing}
-          <span class="flex min-w-0 items-center gap-1 {masterSched ? 'opacity-60' : ''}">
-            · {#if masterSched}<Clock size={10} class="shrink-0" />{/if}<span class="truncate">{doing}</span>
+          <span class="flex min-w-0 items-center gap-1 {line?.sched ? 'opacity-60' : ''}">
+            ·
+            {#if line?.sched}<Clock size={10} class="shrink-0" />{:else if line?.kind === 'waiting'}<Hourglass size={10} class="shrink-0" />{:else if line?.kind === 'done'}<Check size={10} class="shrink-0" />{/if}
+            <span class="truncate">{doing}</span>
+            {#if line?.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
           </span>
         {/if}
         {#if active.length}
