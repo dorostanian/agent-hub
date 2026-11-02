@@ -299,9 +299,9 @@ export const PIN_FRESH_MS = 5 * 60_000;
 
 /** The one line that says what a host is doing, shown in the sidebar, the chat header pill and
  * the status line above the composer, so they never disagree. Busy or working = the current
- * step (first "Working on" item while the pin is fresh; else what the master does now, unless
- * that is a scheduled job while subagents work, else the first working subagent's task, falling
- * back to the older pin). Waiting on the user = the first open "Needs you" item, else the
+ * step (first "Working on" item while the pin is fresh; else "N subagents working" with the
+ * newest one's task while any work, else what the master does now, falling back to the older
+ * pin). Waiting on the user = the first open "Needs you" item, else the
  * "Working on" item. Idle = the last "Done" item, else the last finished subagent.
  * The state label only when there is nothing more specific. */
 export function hostLine(
@@ -324,13 +324,17 @@ export function hostLine(
     // NaN (no status_at) is never fresh; a pin slightly ahead of this clock still is
     const fresh = now - Date.parse(h.status_at ?? '') < PIN_FRESH_MS;
     if (working && fresh) return { kind: 'step', text: clip(working.title), more: working.more };
-    // no fresh "Working on" item: the live activity, else the task of the first working subagent
+    // no fresh "Working on" item: subagents at work are summed up (the master's own tool line
+    // flips around while they run), else the live activity
     const work = workAgents(h);
+    if (work.length) {
+      const n = `${work.length} subagent${work.length > 1 ? 's' : ''} working`;
+      const task = work.map((a) => noEmoji(a.description ?? '')).filter(Boolean).at(-1);
+      return { kind: 'step', text: clip(task ? `${n} · ${task}` : n), more: 0 };
+    }
     const sched = h.activity?.kind === 'scheduled';
-    const act = state === 'busy' && !(sched && work.length) ? noEmoji(h.activity?.now ?? '') : '';
+    const act = state === 'busy' ? noEmoji(h.activity?.now ?? '') : '';
     if (act) return { kind: 'step', text: clip(act), more: 0, ...(sched ? { sched: true as const } : {}) };
-    const task = work.map((a) => noEmoji(a.description ?? '')).find(Boolean);
-    if (task) return { kind: 'step', text: clip(task), more: work.length - 1 };
     if (working) return { kind: 'step', text: clip(working.title), more: working.more };
   }
   if (ask && state !== 'busy' && state !== 'working') return { kind: 'waiting', text: clip(ask), more: open.length - 1 };
