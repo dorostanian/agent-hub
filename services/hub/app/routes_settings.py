@@ -20,7 +20,7 @@ from .core import enqueue, get_db, get_host, iso, now
 from .hostinfo import info_json
 from .models import Host, Setting
 from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
-from .schemas import HiddenIn, KnowledgeChangeIn, PeersIn, RefreshIn, TTSIn
+from .schemas import ConnectorToggleIn, HiddenIn, KnowledgeChangeIn, PeersIn, RefreshIn, TTSIn
 from .tts import VOICES, Speech, get_voice
 
 router = APIRouter(prefix="/api")
@@ -184,6 +184,25 @@ async def run_job(name: str, job: str, request: Request, s: Session = Depends(ge
     if not any(j.get("job") == job for j in jobs):
         raise HTTPException(404, f"{h.name} has no {job} job")
     payload = command("kickstart", job=job)
+    enqueue(request, s, h, payload)
+    return {"req": payload["req"]}
+
+
+@router.put("/hosts/{name}/settings/connectors")
+async def toggle_connector(
+    name: str, body: ConnectorToggleIn, request: Request, s: Session = Depends(get_db)
+):
+    """Switch an MCP server on or off for the assistant's project. The node writes its Claude
+    config and sends the checked list back (same req); the session applies it on restart."""
+    h = get_host(s, name)
+    capable(h, "mcp")
+    items = ((h.info or {}).get("connectors") or {}).get("items") or []
+    found = next((i for i in items if isinstance(i, dict) and i.get("name") == body.name), None)
+    if not found:
+        raise HTTPException(404, f"{h.name} has no connector {body.name}")
+    if found.get("toggle") is not True:
+        raise HTTPException(409, f"{body.name} cannot be switched from the app")
+    payload = command("connector", name=body.name, enabled=body.enabled)
     enqueue(request, s, h, payload)
     return {"req": payload["req"]}
 

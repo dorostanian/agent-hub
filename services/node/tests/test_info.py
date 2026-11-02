@@ -5,6 +5,7 @@ import asyncio
 import json
 import plistlib
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -510,3 +511,67 @@ def test_config_load_points_at_real_sources(monkeypatch):
     assert config.load().memory_dir == Path.home() / ".claude/projects/-Users-x-other/memory"
     monkeypatch.setenv("MEMORY_DIR", "~/facts")
     assert config.load().memory_dir == Path.home() / "facts"
+
+
+def test_connector_switch_writes_config_and_reports_restart(tmp_path, pane, monkeypatch):
+    puts, posts = [], []
+
+    def handler(req):
+        (puts if req.method == "PUT" else posts).append(json.loads(req.content))
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setenv("ASSISTANT_CWD", "/w")
+    mcp_list = "gist: https://kb.example/mcp (HTTP) - ✔ Connected\n"
+    monkeypatch.setattr(connectors, "run", lambda args, **kw: (0, mcp_list, ""))
+    monkeypatch.setattr(connectors.shutil, "which", lambda b: None)
+    monkeypatch.setattr(connectors, "CHROME_HOSTS", ())
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    started = sessions / "43.json"
+    started.write_text(json.dumps({"startedAt": int(time.time() * 1000) - 60_000}))
+    monkeypatch.setattr(tmux, "pane_process", lambda target: (42, "/w", "claude"))
+    monkeypatch.setattr(tmux, "children", lambda pid: [43])
+    # account B set up too: its config gets the same switch
+    b = tmp_path / "b"
+    b.mkdir()
+    (b / ".claude.json").write_text(json.dumps({"projects": {}}))
+    node = make_node(
+        tmp_path, handler, **full_setup(tmp_path), claude_sessions=sessions, account_b=b
+    )
+    node.caps = {"agent": "claude", "mcp": True}
+    now = datetime.now(UTC).isoformat()
+
+    async def go(p):
+        await node.handle({**p, "ttl": 120, "at": now})
+        await asyncio.gather(*node.tasks)
+
+    asyncio.run(go({"cmd": "connector", "name": "gist", "enabled": False, "req": "r9"}))
+    cj = json.loads((tmp_path / "claude.json").read_text())
+    assert cj["projects"]["/w"]["disabledMcpServers"] == ["noisy", "gist"]
+    assert cj["mcpServers"] == CLAUDE_JSON["mcpServers"]
+    assert json.loads((b / ".claude.json").read_text())["projects"]["/w"] == {
+        "disabledMcpServers": ["gist"]
+    }
+    [put] = puts
+    assert put["req"] == "r9" and put["parts"]["connectors"]["restart"] == ["gist"]
+    items = {i["name"]: i for i in put["parts"]["connectors"]["items"]}
+    assert (items["gist"]["health"], items["gist"]["disabled"]) == ("off", True)
+
+    # switched back: the running session already has that, nothing to apply
+    asyncio.run(go({"cmd": "connector", "name": "gist", "enabled": True, "req": "r10"}))
+    assert puts[-1]["parts"]["connectors"]["restart"] == [] and node.connector_changes == {}
+    asyncio.run(go({"cmd": "connector", "name": "gist", "enabled": False, "req": "r10"}))
+    assert puts[-1]["parts"]["connectors"]["restart"] == ["gist"]
+
+    # the session restarted after the switch: nothing left to apply
+    started.write_text(json.dumps({"startedAt": int(time.time() * 1000) + 1000}))
+    assert node.collect("connectors", "")["restart"] == [] and node.connector_changes == {}
+
+    # bad input is ignored; a broken config is reported in chat, the list still sent
+    count = len(puts)
+    asyncio.run(go({"cmd": "connector", "name": ["gist"], "enabled": True, "req": "r12"}))
+    assert len(puts) == count
+    (tmp_path / "claude.json").write_text("{nope")
+    asyncio.run(go({"cmd": "connector", "name": "gist", "enabled": True, "req": "r11"}))
+    assert "Could not switch gist" in posts[-1]["html"] and puts[-1]["req"] == "r11"
+    assert node.connector_changes == {}

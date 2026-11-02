@@ -280,3 +280,35 @@ def test_connector_health_cleaned_and_failing_ones_on_the_top_bar(client, app):
     # older nodes (MCP server list only) raise no alert
     client.put(f"{N}/info", json={"parts": {"connectors": {"servers": [{"name": "x"}]}}})
     assert client.get("/api/hosts").json()[0]["connector_alerts"] == []
+
+
+def test_connector_switch_queued_only_for_switchable_mcp_servers(client, app):
+    client.post(f"{N}/register", json={"capabilities": CAPS})
+    items = [
+        {"name": "claude.ai Slack", "kind": "cloud-mcp", "health": "ok", "toggle": True},
+        {"name": "gist", "kind": "local-mcp", "health": "off", "toggle": True, "disabled": True},
+        {"name": "computer-use", "kind": "local-mcp", "health": "ok", "scope": "built-in"},
+        {"name": "gog", "kind": "cli-oauth", "health": "ok", "toggle": "yes"},
+    ]
+    part = {"items": items, "restart": ["gist", 3, "x" * 300]}
+    client.put(f"{N}/info", json={"parts": {"connectors": part}})
+    stored = client.get("/api/hosts/n1/settings").json()["info"]["connectors"]
+    by = {i["name"]: i for i in stored["items"]}
+    assert by["gist"]["toggle"] is True and by["gist"]["disabled"] is True
+    assert "toggle" not in by["computer-use"] and "toggle" not in by["gog"]  # flags are bools
+    assert stored["restart"] == ["gist", "x" * 100]
+
+    url = "/api/hosts/n1/settings/connectors"
+    r = client.put(url, json={"name": "claude.ai Slack", "enabled": False})
+    assert r.status_code == 200
+    [d] = pending(client)
+    want = ("connector", "claude.ai Slack", False, 120)
+    assert (d["cmd"], d["name"], d["enabled"], d["ttl"]) == want
+    assert d["req"] == r.json()["req"]
+    assert client.put(url, json={"name": "nope", "enabled": False}).status_code == 404
+    assert client.put(url, json={"name": "computer-use", "enabled": False}).status_code == 409
+    assert client.put(url, json={"name": "gog", "enabled": False}).status_code == 409
+    assert client.put(url, json={"name": "gist"}).status_code == 422
+    # a host whose agent is not claude has no MCP config to write
+    client.post(f"{N}/register", json={"capabilities": {**CAPS, "mcp": False}})
+    assert client.put(url, json={"name": "gist", "enabled": True}).status_code == 409

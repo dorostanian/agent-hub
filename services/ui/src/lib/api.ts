@@ -91,6 +91,8 @@ export const api = {
   refreshHost: (host: string, parts: InfoPart[]) => req<{ req: string }>('POST', `${h(host)}/settings/refresh`, { parts }),
   runJob: (host: string, job: string) => req<{ req: string }>('POST', `${h(host)}/settings/schedules/${encodeURIComponent(job)}/run`),
   reloadRules: (host: string) => req<{ req: string }>('POST', `${h(host)}/settings/rules/reload`),
+  toggleConnector: (host: string, name: string, enabled: boolean) =>
+    req<{ req: string }>('PUT', `${h(host)}/settings/connectors`, { name, enabled }),
   proposeFact: (host: string, change: FactChange) => req<{ req: string }>('POST', `${h(host)}/settings/knowledge`, change),
   links: () => req<AppLink[]>('GET', '/api/links'),
   putLinks: (links: AppLink[]) => req<AppLink[]>('PUT', '/api/links', { links }),

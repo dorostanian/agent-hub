@@ -22,6 +22,8 @@ export const panel = $state({
   hosts: {} as Record<string, HostSettings>,
   /** sections waiting for the node, per host */
   refreshing: {} as Record<string, InfoPart[]>,
+  /** connector switches sent, per host and name, until the node reports them */
+  toggling: {} as Record<string, Record<string, { enabled: boolean; req?: string }>>,
   peers: null as PeerPolicy | null,
 });
 
@@ -41,6 +43,15 @@ export function onHostInfo(ev: { host: string; parts: HostInfo; req: string | nu
   if (cur) cur.info = mergeInfo(cur.info, ev.parts);
   const left = (panel.refreshing[ev.host] ?? []).filter((p) => !(p in ev.parts));
   panel.refreshing[ev.host] = left;
+  const items = ev.parts.connectors?.items;
+  const sent = panel.toggling[ev.host];
+  if (items && sent) {
+    // done: the node answered that switch, or reports the state it asked for
+    for (const [name, t] of Object.entries(sent)) {
+      const c = items.find((i) => i.name === name);
+      if ((t.req && t.req === ev.req) || (c && !c.disabled === t.enabled)) delete sent[name];
+    }
+  }
   const kicked = ev.parts.schedules?.kicked;
   if (kicked && ev.req) toast(kicked.ok ? `${kicked.job} started on ${ev.host}` : `${kicked.job} did not start on ${ev.host}`);
   const rejected = ev.parts.knowledge?.rejected;
@@ -56,6 +67,28 @@ export async function refresh(name: string, parts: InfoPart[]) {
     await api.refreshHost(name, parts);
   } catch (e) {
     panel.refreshing[name] = [];
+    toast(String(e));
+  }
+}
+
+/** Switch an MCP server on or off for the assistant; the node writes its config, checks the
+ * connectors again and reports them. The session applies it on restart. */
+export async function toggleConnector(host: string, name: string, enabled: boolean) {
+  panel.toggling[host] ??= {};
+  const sent = panel.toggling[host];
+  sent[name] = { enabled };
+  panel.refreshing[host] = [...new Set([...(panel.refreshing[host] ?? []), 'connectors' as InfoPart])];
+  clearTimeout(timers[host]);
+  timers[host] = setTimeout(() => {
+    panel.refreshing[host] = [];
+    panel.toggling[host] = {};
+  }, 75_000);
+  try {
+    const r = await api.toggleConnector(host, name, enabled);
+    if (sent[name]) sent[name].req = r.req;
+  } catch (e) {
+    delete sent[name];
+    panel.refreshing[host] = (panel.refreshing[host] ?? []).filter((p) => p !== 'connectors');
     toast(String(e));
   }
 }

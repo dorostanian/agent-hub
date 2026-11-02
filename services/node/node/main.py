@@ -224,6 +224,8 @@ class Node:
         self.usage = info.UsageProbe()
         self.collecting: set[str] = set()
         self.info_pushed = 0.0
+        # connectors switched from the app: name -> (when, off before); applied on session restart
+        self.connector_changes: dict[str, tuple[float, bool]] = {}
         # the listing is re-sent on file changes while the app looked at it lately
         self.knowledge_until = 0.0
         self.knowledge_sig: tuple | None = None
@@ -539,6 +541,8 @@ class Node:
         start a new session then and tell the user."""
         await asyncio.sleep(RESTART_CHECK)
         if await asyncio.to_thread(tmux.exists, self.cfg.tmux_target):
+            if self.connector_changes:  # applied now: the app drops its restart hint
+                await self.push_info(["connectors"])
             return
         log.warning("%s exited after the restart", self.cfg.tmux_target)
         started = await self.start_session()
@@ -686,6 +690,8 @@ class Node:
             self.spawn(self.run_job(str(p.get("job")), p.get("req")))
         elif cmd == "knowledge":
             self.spawn(self.knowledge_change(p.get("req")))
+        elif cmd == "connector":
+            self.spawn(self.toggle_connector(p.get("name"), p.get("enabled"), p.get("req")))
         else:
             log.warning("unknown command %s", cmd)
 
@@ -782,7 +788,8 @@ class Node:
             return self.usage.get(cfg.claude_bin, cfg.probe_dir)
         if part == "connectors" and (caps.get("mcp") or cfg.connectors_file):
             claude = cfg.claude_bin if caps.get("mcp") else ""
-            return connectors.collect(claude, cfg.claude_json, cwd, cfg.connectors_file)
+            found = connectors.collect(claude, cfg.claude_json, cwd, cfg.connectors_file)
+            return {**found, "restart": self.connectors_to_apply()}
         if part == "host":
             env = self.assistant_env()
             return info.host(cfg.project_dir, env, cfg.description, cfg.tmux_target, pane)
@@ -835,6 +842,58 @@ class Node:
             await self.client.put("/info", json={"parts": {"schedules": data}, "req": req})
         except Exception as e:  # noqa: BLE001
             log.warning("info push failed: %s", e)
+
+    # connectors: MCP servers on or off for the assistant's project
+
+    async def toggle_connector(self, name, enabled, req: str | None = None) -> None:
+        """A switch in the app's Connectors tab: written to the Claude config of the assistant's
+        project (and account B's, when set up), applied when the session restarts. The list is
+        checked again and sent with the req."""
+        cfg = self.cfg
+        if not self.caps.get("mcp") or not isinstance(name, str) or not isinstance(enabled, bool):
+            return
+        cwd = Path(os.path.expanduser(self.assistant_env()["ASSISTANT_CWD"]))
+        b = cfg.account_b / ".claude.json" if cfg.account_b else None
+        files = [f for f in (cfg.claude_json, b) if f and f.is_file()]
+        try:
+            if not files:
+                raise connectors.ToggleError("no Claude config (~/.claude.json) on this host")
+            await asyncio.to_thread(self.connectors_to_apply)  # forget what a restart applied
+            was = [
+                await asyncio.to_thread(connectors.set_enabled, f, cwd, name, enabled)
+                for f in files
+            ]
+            before = self.connector_changes.get(name, (0.0, was[0]))[1]
+            if before == (not enabled):  # back to what the running session has
+                self.connector_changes.pop(name, None)
+            else:
+                self.connector_changes[name] = (time.time(), before)
+        except (connectors.ToggleError, OSError) as e:
+            log.warning("switching connector %s failed: %s", name, e)
+            msg = f"⚠️ Could not switch {html.escape(name)}: {html.escape(str(e)[:200])}"
+            await self.report("post", "/messages", json={"html": msg})
+        while "connectors" in self.collecting:  # a check already running read the old config
+            await asyncio.sleep(1)
+        await self.push_info(["connectors"], req)
+
+    def connectors_to_apply(self) -> list[str]:
+        """Connectors switched after the running session started: they apply on its restart.
+        With no session the next start reads them; when its start is unknown they stay listed."""
+        if not self.connector_changes:
+            return []
+        try:
+            pid = tmux.pane_process(self.cfg.tmux_target)[0]
+            pids = [pid, *tmux.children(pid)]
+        except tmux.PaneMissing:
+            self.connector_changes = {}
+            return []
+        except Exception:  # noqa: BLE001
+            pids = []
+        started = connectors.session_started(self.cfg.claude_sessions, pids)
+        if started is not None:
+            changes = self.connector_changes.items()
+            self.connector_changes = {n: c for n, c in changes if c[0] > started}
+        return sorted(self.connector_changes)
 
     # knowledge: the memory dir, read and written only here
 

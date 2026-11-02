@@ -39,6 +39,8 @@ MAX_KNOWLEDGE_BYTES = 1024 * 1024
 LOCAL_TTL = 600.0
 KNOWLEDGE_MEMORY = ("facts", "sections", "proposals", "rejected")
 CONNECTOR_KEYS = ("name", "kind", "category", "health", "error", "detail", "scope", "checked_at")
+# an MCP server the app can switch (toggle), and whether it is off for the project (disabled)
+CONNECTOR_FLAGS = ("toggle", "disabled")
 # the top bar warns about these: a check failed, or it could not run
 ALERT_HEALTH = ("failing", "unknown")
 
@@ -84,6 +86,8 @@ def clean_part(name: str, data: dict) -> tuple[dict, Any]:
             data["oauth"] = {k: v for k, v in oauth.items() if k in OAUTH_KEYS}
     elif name == "connectors" and isinstance(data.get("items"), list):
         data = {**data, "items": [clean_connector(i) for i in data["items"] if isinstance(i, dict)]}
+        if isinstance(data.get("restart"), list):  # switched, waiting for a session restart
+            data["restart"] = [str(n)[:100] for n in data["restart"] if isinstance(n, str)][:300]
     elif name == "rules":
         data = dict(data)
         text = data.pop("local_text", None)
@@ -101,7 +105,8 @@ def clean_part(name: str, data: dict) -> tuple[dict, Any]:
 
 def clean_connector(i: dict) -> dict:
     """Known keys only, short strings (the node already sends no secrets, commands or URLs)."""
-    return {k: str(i[k])[:120] for k in CONNECTOR_KEYS if i.get(k) is not None}
+    out = {k: str(i[k])[:120] for k in CONNECTOR_KEYS if i.get(k) is not None}
+    return {**out, **{k: i[k] for k in CONNECTOR_FLAGS if isinstance(i.get(k), bool)}}
 
 
 def connector_alerts(info: dict | None) -> list[dict]:

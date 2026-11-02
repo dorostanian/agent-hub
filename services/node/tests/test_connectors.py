@@ -219,3 +219,86 @@ def test_chrome_turned_off_or_missing_host(setup, tmp_path, monkeypatch):
     assert connectors.chrome(cj)[0]["error"] == "native host missing"
     cj.write_text("{}")
     assert connectors.chrome(cj) == []
+
+
+def test_mcp_servers_can_be_switched_others_not(setup):
+    disabled = "claude.ai Kiwi: https://kiwi.example/mcp - ⊘ Disabled for this project (re-enable)"
+    _, cj, cwd, path = setup(
+        {"mcp list": (0, MCP_LIST + disabled + "\n", ""), "gog": (0, json.dumps(GOG_OK), "")}
+    )
+    items = by_name(connectors.collect("/bin/claude", cj, cwd, path))
+
+    def flags(name):
+        return items[name].get("toggle"), items[name].get("disabled")
+
+    for name in ("claude.ai Slack", "plugin:small-business:gmail", "superhuman", "gone"):
+        assert flags(name) == (True, False), name
+    assert flags("noisy") == (True, True) and items["noisy"]["error"] == "disabled"
+    assert flags("claude.ai Kiwi") == (True, True)
+    assert (items["claude.ai Kiwi"]["health"], items["claude.ai Kiwi"]["error"]) == (
+        "off",
+        "disabled",
+    )
+    assert flags("claude-in-chrome") == (True, False)
+    # built-in, CLI login and connectors-file entries: never switched from the app
+    for name in ("computer-use", "Google (gog)"):
+        assert flags(name) == (None, None), name
+
+
+def test_chrome_disabled_for_the_project_or_without_claude(setup):
+    _, cj, cwd, _ = setup({})
+    on = connectors.chrome(cj)[0]
+    assert "toggle" not in on and on["health"] == "ok"  # no claude: nothing to switch
+    off = connectors.chrome(cj, {"claude-in-chrome"})[0]
+    assert (off["health"], off["error"], off["toggle"], off["disabled"]) == (
+        "off",
+        "disabled",
+        True,
+        True,
+    )
+    cj.write_text(json.dumps({"claudeInChromeDefaultEnabled": False}))
+    assert "toggle" not in connectors.chrome(cj, set())[0]  # off for every project
+
+
+def test_set_enabled_writes_only_the_project_list(setup):
+    _, cj, cwd, _ = setup({})
+    data = json.loads(cj.read_text())
+    data["projects"]["/other"] = {"disabledMcpServers": ["x"]}
+    data["projects"][str(cwd)]["disabledMcpjsonServers"] = ["proj"]
+    data["note"] = "naïve ✔"
+    cj.write_text(json.dumps(data))
+    cj.chmod(0o600)
+
+    assert connectors.set_enabled(cj, cwd, "claude.ai Slack", False) is False  # was on
+    assert connectors.set_enabled(cj, cwd, "claude.ai Slack", False) is True  # listed once
+    got = json.loads(cj.read_text())
+    project = got["projects"][str(cwd)]
+    assert project["disabledMcpServers"] == ["noisy", "claude.ai Slack"]
+    assert project["enabledMcpServers"] == ["computer-use"]
+    assert got["projects"]["/other"] == {"disabledMcpServers": ["x"]}
+    assert got["mcpServers"] == CLAUDE_JSON["mcpServers"] and got["note"] == "naïve ✔"
+    assert "naïve ✔" in cj.read_text()  # written as is, like claude does
+    assert cj.stat().st_mode & 0o777 == 0o600
+    assert sorted(p.name for p in cj.parent.iterdir() if p.name.startswith(".")) == []
+
+    assert connectors.set_enabled(cj, cwd, "noisy", True) is True
+    assert connectors.set_enabled(cj, cwd, "proj", True) is True  # rejected .mcp.json: approved
+    project = json.loads(cj.read_text())["projects"][str(cwd)]
+    assert project["disabledMcpServers"] == ["claude.ai Slack"]
+    assert project["disabledMcpjsonServers"] == [] and project["enabledMcpjsonServers"] == ["proj"]
+
+    connectors.set_enabled(cj, cwd / "new", "gist", False)  # a project claude never opened
+    assert json.loads(cj.read_text())["projects"][str(cwd / "new")] == {
+        "disabledMcpServers": ["gist"]
+    }
+    cj.write_text("{nope")
+    with pytest.raises(connectors.ToggleError):
+        connectors.set_enabled(cj, cwd, "gist", False)
+
+
+def test_session_started_from_the_sessions_file(tmp_path):
+    (tmp_path / "12.json").write_text(json.dumps({"sessionId": "s", "startedAt": 1700000000500}))
+    (tmp_path / "11.json").write_text("{bad")
+    assert connectors.session_started(tmp_path, [11, 12]) == 1700000000.5
+    assert connectors.session_started(tmp_path, [13]) is None
+    assert connectors.session_started(None, [12]) is None

@@ -10,6 +10,10 @@ accounts and scripts come from CONNECTORS_FILE (default assistant/connectors.loc
 A check passes on exit 0. Each connector gets a category from its name (CATEGORIES), unless the
 file names one. Only names, kinds, health and a short scrubbed error leave the laptop:
 never tokens, commands, URLs or command output.
+
+MCP servers (claude.ai, plugin, user, local, project, the Chrome bridge) can be switched off for
+the assistant's project the way /mcp does it: the name in projects[cwd].disabledMcpServers of
+~/.claude.json (`toggle` and `disabled` on the item). The session reads it when it starts.
 """
 
 import ipaddress
@@ -18,6 +22,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -33,14 +38,24 @@ HEALTH = ("ok", "failing", "unknown", "off")
 CHECK_TIMEOUT = 15
 MCP_TIMEOUT = 60
 MAX_ITEMS = 300
-MCP_LINE = re.compile(r"^(?P<name>\S.*?): (?P<target>.*?) - (?P<mark>[✔✓✘✗!⚠-]) (?P<label>.*)$")
-MARKS = {"✔": "ok", "✓": "ok", "✘": "failing", "✗": "failing", "!": "auth", "⚠": "auth", "-": "off"}
+MCP_LINE = re.compile(r"^(?P<name>\S.*?): (?P<target>.*?) - (?P<mark>[✔✓✘✗!⚠⊘-]) (?P<label>.*)$")
+MARKS = {
+    "✔": "ok",
+    "✓": "ok",
+    "✘": "failing",
+    "✗": "failing",
+    "!": "auth",
+    "⚠": "auth",
+    "-": "off",
+    "⊘": "disabled",
+}
 CONFIGURED = ("user", "local", "project")
 CHROME_HOSTS = (
     Path.home() / "Library/Application Support/Google/Chrome/NativeMessagingHosts",
     Path.home() / ".config/google-chrome/NativeMessagingHosts",
 )
 CHROME_MANIFEST = "com.anthropic.claude_code_browser_extension.json"
+CHROME = "claude-in-chrome"
 # name, binary, read-only check
 CLIS = (
     ("Google (gog)", "gog", ["auth", "list", "--check", "--no-input", "--json"]),
@@ -199,7 +214,7 @@ def parse_mcp_list(text: str, known: dict, off: set) -> list[dict]:
         name, state = m["name"], MARKS[m["mark"]]
         scope = mcp_scope(name, known)
         kind = mcp_kind(name, m["target"], known.get(name, ("", {}))[1])
-        if name in off:
+        if name in off or state == "disabled":
             health, error = "off", "disabled"
         elif state == "ok":
             health, error = "ok", None
@@ -211,7 +226,8 @@ def parse_mcp_list(text: str, known: dict, off: set) -> list[dict]:
             health, error = "off", "not signed in"
         else:
             health, error = "off", "not configured"
-        out.append(item(name, kind, health, error, scope))
+        disabled = health == "off" and error == "disabled"
+        out.append({**item(name, kind, health, error, scope), "toggle": True, "disabled": disabled})
     return out[:MAX_ITEMS]
 
 
@@ -228,8 +244,9 @@ def mcp(claude: str, claude_json: Path | None, cwd: Path) -> list[dict]:
     listed = {i["name"] for i in items}
     for name, (scope, conf) in known.items():
         if name not in listed:
-            health = "off" if name in off else "unknown"
-            items.append(item(name, mcp_kind(name, "", conf), health, why, scope))
+            health, error = ("off", "disabled") if name in off else ("unknown", why)
+            found = item(name, mcp_kind(name, "", conf), health, error, scope)
+            items.append({**found, "toggle": True, "disabled": name in off})
     if failed and not known:
         items.append(item("MCP servers", "local-mcp", "unknown", why, "claude"))
     for name in builtin:
@@ -238,21 +255,79 @@ def mcp(claude: str, claude_json: Path | None, cwd: Path) -> list[dict]:
     return items
 
 
+# switching MCP servers on and off for the assistant's project
+
+
+class ToggleError(Exception):
+    pass
+
+
+def set_enabled(claude_json: Path, cwd: Path, name: str, enabled: bool) -> bool:
+    """What /mcp enable|disable writes: the name in or out of projects[cwd].disabledMcpServers.
+    Enabling also approves a .mcp.json server the project had rejected. Written atomically,
+    everything else in the file kept; the session applies it when it starts. True when the
+    server was off before."""
+    try:
+        data = json.loads(claude_json.read_text())
+    except (OSError, ValueError) as e:
+        raise ToggleError(f"cannot read {claude_json.name}: {e}") from None
+    projects = data.setdefault("projects", {}) if isinstance(data, dict) else None
+    if not isinstance(projects, dict):
+        raise ToggleError(f"unexpected {claude_json.name} layout")
+    project = projects.setdefault(str(cwd), {})
+    disabled = info.names(project.get("disabledMcpServers"))
+    rejected = info.names(project.get("disabledMcpjsonServers"))
+    was = name in disabled or name in rejected
+    off = [n for n in disabled if n != name]
+    project["disabledMcpServers"] = off if enabled else [*off, name]
+    if enabled and name in rejected:
+        project["disabledMcpjsonServers"] = [n for n in rejected if n != name]
+        approved = [n for n in info.names(project.get("enabledMcpjsonServers")) if n != name]
+        project["enabledMcpjsonServers"] = [*approved, name]
+    path = claude_json.resolve()
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(json.dumps(data, indent=2, ensure_ascii=False))
+    tmp.chmod(stat.S_IMODE(path.stat().st_mode))
+    os.replace(tmp, path)
+    return was
+
+
+def session_started(sessions_dir: Path | None, pids: list[int]) -> float | None:
+    """When the running agent CLI started (epoch seconds, `<sessions_dir>/<pid>.json`)."""
+    for pid in pids if sessions_dir else []:
+        try:
+            ms = json.loads((sessions_dir / f"{pid}.json").read_text()).get("startedAt")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(ms, int | float) and ms > 0:
+            return ms / 1000
+    return None
+
+
 # Chrome bridge and CLIs
 
 
-def chrome(claude_json: Path | None) -> list[dict]:
-    """claude-in-chrome: its native messaging host must point at an executable."""
+def chrome(claude_json: Path | None, off: set | None = None) -> list[dict]:
+    """claude-in-chrome: its native messaging host must point at an executable. `off`: the
+    project's disabled servers, when the agent is claude (then it can be switched). Turned off
+    for every project (/chrome) it cannot be switched on here."""
     enabled = info.read_json(claude_json).get("claudeInChromeDefaultEnabled")
     manifest = next((p for d in CHROME_HOSTS if (p := d / CHROME_MANIFEST).is_file()), None)
     if not manifest and not enabled:
         return []
     exe = info.read_json(manifest).get("path") if manifest else None
     if enabled is False:
-        return [item("claude-in-chrome", "local-mcp", "off", "turned off", "chrome")]
-    if isinstance(exe, str) and os.access(exe, os.X_OK):
-        return [item("claude-in-chrome", "local-mcp", "ok", None, "chrome", "bridge installed")]
-    return [item("claude-in-chrome", "local-mcp", "failing", "native host missing", "chrome")]
+        return [item(CHROME, "local-mcp", "off", "turned off", "chrome")]
+    if CHROME in (off or ()):
+        found = item(CHROME, "local-mcp", "off", "disabled", "chrome")
+    elif isinstance(exe, str) and os.access(exe, os.X_OK):
+        found = item(CHROME, "local-mcp", "ok", None, "chrome", "bridge installed")
+    else:
+        found = item(CHROME, "local-mcp", "failing", "native host missing", "chrome")
+    if off is None:
+        return [found]
+    return [{**found, "toggle": True, "disabled": CHROME in off}]
 
 
 def gog_result(code: int, out: str, err: str) -> tuple[str, str | None, str | None]:
@@ -354,7 +429,8 @@ def collect(claude: str, claude_json: Path | None, cwd: Path, config_file: Path 
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(lambda job: job(), jobs))
     items, seen = [], set()
-    for found in [*results, chrome(claude_json)]:
+    off = configured(claude_json, cwd)[1] if claude else None
+    for found in [*results, chrome(claude_json, off)]:
         for i in found if isinstance(found, list) else [found] if found else []:
             if i["name"] not in seen:
                 seen.add(i["name"])

@@ -184,6 +184,13 @@ class RefreshIn(BaseModel):
     parts: list[InfoPart] = Field(min_length=1, max_length=8)
 
 
+class ConnectorToggleIn(BaseModel):
+    """An MCP server on or off for the assistant's project (applies on session restart)."""
+
+    name: str = Field(min_length=1, max_length=100)
+    enabled: bool
+
+
 class KnowledgeChangeIn(BaseModel):
     """A fact change from the Settings tab, relayed to the node (never stored): add needs
     type, description and body; edit sends the fields it changes; delete only the file."""

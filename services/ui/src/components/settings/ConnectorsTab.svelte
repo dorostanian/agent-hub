@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { AppWindow, ChevronDown, CodeXml, House, KeyRound, ListTodo, Mail, MessagesSquare, Plane, Plug, Puzzle, Wallet } from '@lucide/svelte';
-  import { ago, connectorCounts, connectorGroups, KIND_LABEL, type Connector, type HostSettings } from '../../lib/hostinfo';
-  import { store } from '../../lib/store.svelte';
+  import { AppWindow, ChevronDown, CodeXml, House, KeyRound, ListTodo, Mail, MessagesSquare, Plane, Plug, Puzzle, RotateCcw, Wallet } from '@lucide/svelte';
+  import { ago, connectorCounts, connectorGroups, KIND_LABEL, toggleHint, type Connector, type HostSettings } from '../../lib/hostinfo';
+  import { panel, toggleConnector } from '../../lib/settings.svelte';
+  import { restartSession, store } from '../../lib/store.svelte';
   import InfoHead from './InfoHead.svelte';
   import Notice from './Notice.svelte';
 
@@ -10,6 +11,8 @@
   const g = $derived(connectorGroups(c?.items));
   const n = $derived(connectorCounts(c?.items));
   let showOff = $state(false);
+  const sent = $derived(panel.toggling[s.host] ?? {});
+  const online = $derived(store.hosts.find((h) => h.name === s.host)?.online ?? false);
 
   const ICON: Record<string, typeof Plug> = {
     'Mail & calendar': Mail,
@@ -29,7 +32,8 @@
 </script>
 
 {#snippet row(r: Connector)}
-  <div class="flex items-center gap-2 px-2.5 py-1.5" title={`${r.health}, checked ${ago(r.checked_at, store.now)}`}>
+  {@const on = sent[r.name]?.enabled ?? !r.disabled}
+  <div class="flex items-center gap-2 px-2.5 py-1.5 {on ? '' : 'opacity-55'}" title={`${r.health}, checked ${ago(r.checked_at, store.now)}`}>
     <span class="size-2 shrink-0 rounded-full {DOT[r.health] ?? DOT.unknown}" aria-label={r.health}></span>
     <div class="min-w-0 flex-1">
       <div class="truncate text-[12px]">{r.name}</div>
@@ -40,6 +44,17 @@
       {/if}
     </div>
     <span class="shrink-0 rounded px-1.5 py-px text-[10px] {preferred(r) ? 'bg-accent-soft text-accent' : 'bg-line/60 text-mute'}">{KIND_LABEL[r.kind] ?? r.kind}</span>
+    <span class="flex shrink-0" title={toggleHint(r)}>
+      <input
+        type="checkbox"
+        role="switch"
+        class="size-3.5 accent-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
+        aria-label={`${r.name} on for this assistant`}
+        checked={on}
+        disabled={!r.toggle || !online || r.name in sent}
+        onchange={(e) => toggleConnector(s.host, r.name, e.currentTarget.checked)}
+      />
+    </span>
   </div>
 {/snippet}
 
@@ -62,6 +77,20 @@
     <span class="ml-auto text-[10.5px]">token first, cloud MCP last</span>
   </div>
   {#if c.config_error}<div class="mb-2"><Notice tone="busy">Connectors file: {c.config_error}</Notice></div>{/if}
+  {#if c.restart?.length}
+    <div class="mb-2">
+      <Notice tone="busy">
+        <div class="flex items-center gap-2">
+          <span class="min-w-0 flex-1">Restart session to apply: {c.restart.join(', ')}</span>
+          <button
+            class="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium hover:bg-busy/15 disabled:opacity-40"
+            disabled={!online}
+            onclick={() => restartSession(s.host)}
+          ><RotateCcw size={12} /> Restart session</button>
+        </div>
+      </Notice>
+    </div>
+  {/if}
   <div class="space-y-3">
     {#each g.groups as grp (grp.category)}
       {@const Icon = ICON[grp.category] ?? Plug}

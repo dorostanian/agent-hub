@@ -51,10 +51,16 @@ export type Connector = {
   detail?: string | null;
   scope?: string | null;
   checked_at?: string | null;
+  /** an MCP server the app can switch on or off for this assistant */
+  toggle?: boolean;
+  /** switched off for this assistant's project */
+  disabled?: boolean;
 };
 export type ConnectorsInfo = Stamped & {
   items?: Connector[];
   checked_at?: string;
+  /** switched since the session started: applied when it restarts */
+  restart?: string[];
   /** the host's connectors file, when it has one */
   config?: string | null;
   config_error?: string | null;
@@ -197,12 +203,14 @@ const kindRank = (c: Connector) => {
 const byPreference = (a: Connector, b: Connector) => kindRank(a) - kindRank(b) || a.name.localeCompare(b.name);
 const categoryRank = (k: string) => (k === 'Other' ? 1000 : CATEGORIES.includes(k) ? CATEGORIES.indexOf(k) : 500);
 
-/** Set-up connectors by category, each sorted by preference then name; the ones not set up
- * on this host (off) apart, for one collapsed group. */
+const notSetUp = (c: Connector) => c.health === 'off' && !c.disabled;
+
+/** Set-up connectors by category, each sorted by preference then name (switched off ones stay
+ * in their category); the ones not set up on this host (off) apart, for one collapsed group. */
 export function connectorGroups(items: Connector[] | undefined): { groups: ConnectorGroup[]; off: Connector[] } {
   const by = new Map<string, Connector[]>();
   for (const c of items ?? []) {
-    if (c.health === 'off') continue;
+    if (notSetUp(c)) continue;
     const k = c.category || 'Other';
     by.set(k, [...(by.get(k) ?? []), c]);
   }
@@ -214,7 +222,17 @@ export function connectorGroups(items: Connector[] | undefined): { groups: Conne
       failing: list.filter((c) => c.health === 'failing').length,
       unknown: list.filter((c) => c.health === 'unknown').length,
     }));
-  return { groups, off: (items ?? []).filter((c) => c.health === 'off').sort(byPreference) };
+  return { groups, off: (items ?? []).filter(notSetUp).sort(byPreference) };
+}
+
+/** The on/off switch's tooltip: what it does, or why this connector cannot be switched here. */
+export function toggleHint(c: Connector): string {
+  if (c.toggle) return c.disabled ? 'Off for this assistant: turn on (applies on session restart)' : 'Turn off for this assistant (applies on session restart)';
+  if (c.scope === 'built-in') return 'Built-in: turn it on or off with /mcp in the session';
+  if (c.scope === 'chrome') return 'Chrome is off for every project: turn it on with /chrome in the session';
+  if (c.scope === 'cli') return 'A CLI login, not an MCP server: the session cannot switch it off';
+  if (c.scope === 'config') return 'From the connectors file, not an MCP server: remove it there';
+  return 'Update the node (task node:update) to switch it from here';
 }
 
 export function connectorCounts(items: Connector[] | undefined): Record<Health, number> {

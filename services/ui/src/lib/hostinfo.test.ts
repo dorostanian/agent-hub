@@ -18,6 +18,7 @@ import {
   peerAllowed,
   peerCell,
   pctTone,
+  toggleHint,
   tabState,
   toggleTrusted,
   togglePair,
@@ -90,6 +91,22 @@ test('connectors by category, preferred kind first, off ones apart', () => {
   );
   assert.deepEqual(connectorCounts(items), { ok: 4, failing: 1, unknown: 1, off: 2 });
   assert.deepEqual(connectorGroups(undefined), { groups: [], off: [] });
+});
+
+test('switched off connectors stay in their category, greyed; hints say why one cannot switch', () => {
+  const slack: Connector = { name: 'claude.ai Slack', kind: 'cloud-mcp', health: 'off', error: 'disabled', category: 'Messaging', toggle: true, disabled: true };
+  const tavily: Connector = { name: 'claude.ai Tavily', kind: 'cloud-mcp', health: 'off', category: 'Other', toggle: true };
+  const { groups, off } = connectorGroups([slack, tavily]);
+  assert.deepEqual(groups.map((g) => [g.category, g.items.map((i) => i.name), g.failing, g.unknown]), [['Messaging', ['claude.ai Slack'], 0, 0]]);
+  assert.deepEqual(off.map((i) => i.name), ['claude.ai Tavily']);
+  assert.match(toggleHint(slack), /turn on/);
+  assert.match(toggleHint(tavily), /Turn off/);
+  const base = { kind: 'local-mcp', health: 'ok' } as const;
+  assert.match(toggleHint({ ...base, name: 'computer-use', scope: 'built-in' }), /\/mcp/);
+  assert.match(toggleHint({ ...base, name: 'claude-in-chrome', scope: 'chrome' }), /\/chrome/);
+  assert.match(toggleHint({ ...base, name: 'gog', kind: 'cli-oauth', scope: 'cli' }), /not an MCP server/);
+  assert.match(toggleHint({ ...base, name: 'Bot', kind: 'api-token', scope: 'config' }), /connectors file/);
+  assert.match(toggleHint({ ...base, name: 'old', scope: 'user' }), /node:update/);
 });
 
 test('tokens, context and tones', () => {
