@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { Bot, Hash, Monitor, Search } from '@lucide/svelte';
   import { hostState } from '../lib/effort';
-  import { currentHost, runCommand, select, setView, store } from '../lib/store.svelte';
+  import { currentHost, isTouch, runCommand, select, setView, store } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
 
   type Item = { key: string; group: string; label: string; hint: string; icon?: string; kind: 'cmd' | 'host' | 'agent' | 'thread'; run: () => void };
@@ -57,6 +58,8 @@
     if (!i) return;
     store.palette = null;
     i.run();
+    // jumped to a thread or assistant: ready to type (not on phones, where focus pops the keyboard)
+    if ((i.kind === 'thread' || i.kind === 'host') && !isTouch()) tick().then(() => document.getElementById('composer-input')?.focus());
   }
   function onKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
