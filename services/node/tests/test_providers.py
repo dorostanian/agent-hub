@@ -215,8 +215,67 @@ def test_wrapped_claude_is_not_read_as_codex(tmp_path, monkeypatch):
     monkeypatch.setattr(tmux, "pane_process", lambda target: (42, "/work", WRAPPED))
     monkeypatch.setattr(tmux, "capture", lambda target: pane)
     node = Node(Config(name="test", hub_url="http://hub", assistant_dir=tmp_path))
-    assert tmux.provider(pane) == "codex"
+    assert tmux.provider(pane) == "claude"
     assert node.provider() == "claude"
+    assert tmux.provider("› Message from @x\n\n  gpt-6-luna medium · /work") == "codex"
+
+
+def test_resume_keeps_a_shell_wrapped_start_in_its_shell():
+    argv = restart.start_argv(WRAPPED)
+    assert restart.agent_name(argv) == "claude"
+    assert restart.agent_argv(argv)[:2] == ["claude", "--dangerously-skip-permissions"]
+    resumed = restart.resume_argv(argv, "sid")
+    assert resumed == [
+        "zsh",
+        "-ic",
+        'exec "$0" "$@"',
+        "claude",
+        "--dangerously-skip-permissions",
+        "--resume",
+        "sid",
+        restart.PROMPT,
+    ]
+    # the rewrapped command resumes the same way again
+    again = restart.start_argv(shlex.join(resumed))
+    assert restart.agent_argv(again) == resumed[3:]
+    assert restart.resume_argv(again, "sid") == resumed
+    assert restart.shell_wrapper(["zsh"]) is None
+    assert restart.shell_wrapper(["bash", "-lc", "echo hi"]) is None
+
+
+def test_switch_from_a_shell_wrapped_claude_to_copilot_and_back(tmp_path, monkeypatch):
+    calls, messages = [], []
+    start = {"command": WRAPPED}
+    monkeypatch.setattr(providers, "binary", lambda name: "/bin/" + name)
+    monkeypatch.setattr(tmux, "pane_process", lambda target: (42, "/work", start["command"]))
+    monkeypatch.setattr(tmux, "children", lambda pid: [])
+    monkeypatch.setattr(tmux, "capture", lambda target: "")
+    monkeypatch.setattr(restart, "session_id", lambda *args: "claude-id")
+    monkeypatch.setattr("node.info.cli_version", lambda binary: "test")
+
+    def respawn(target, cwd, command):
+        calls.append(shlex.split(command))
+        start["command"] = command
+
+    def handler(req):
+        if req.url.path == "/messages":
+            messages.append(json.loads(req.content)["html"])
+        return httpx.Response(200, json={"prefs": {}})
+
+    monkeypatch.setattr(tmux, "respawn", respawn)
+    node = Node(
+        Config(name="test", hub_url="http://hub", assistant_dir=tmp_path),
+        httpx.AsyncClient(base_url="http://hub", transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr(node, "spawn", lambda coro: coro.close())
+    asyncio.run(node.switch_provider("copilot"))
+    assert messages == []
+    assert "/bin/copilot" in calls[-1]
+    assert providers.load(tmp_path)["active"] == "copilot"
+    asyncio.run(node.switch_provider("claude"))
+    assert messages == []
+    assert calls[-1][:4] == ["zsh", "-ic", 'exec "$0" "$@"', "claude"]
+    assert calls[-1][-3:-1] == ["--resume", "claude-id"]
 
 
 def test_knowledge_for_any_provider_with_a_memory_dir(tmp_path, monkeypatch):

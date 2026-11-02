@@ -139,6 +139,9 @@ recorded session ID. Codex uses a dedicated `assistant/.codex` home and private 
 so resume cannot select your desktop or CLI conversations. It copies your initial config
 and shares the existing login through an auth-file link. OpenCode resumes its latest session
 in the working directory; avoid unrelated OpenCode sessions in that directory.
+A session started through a shell (`zsh -ic 'exec <cli> ... "$0"' '<boot>'`, to load the
+shell's rc files) is read through the wrapper and resumes in the same shell:
+`zsh -ic 'exec "$0" "$@"' <cli> ... --resume <id> <prompt>`.
 Chat history in the hub remains visible across providers; their private reasoning contexts
 are separate. Codex starts with `workspace-write`, network access for hub tools, and approvals disabled; commands outside
 its sandbox fail rather than waiting for a terminal approval.

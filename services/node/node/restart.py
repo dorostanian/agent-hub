@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -9,6 +10,9 @@ from pathlib import Path
 from . import copilot
 
 AGENTS = ("claude", "claude.exe", "opencode", "codex", "copilot")
+SHELLS = ("sh", "bash", "zsh")
+# how a resumed shell-wrapped start runs its agent: the argv follows as $0 "$@"
+REWRAP = 'exec "$0" "$@"'
 # claude flags that take a value (so the value is not mistaken for the boot prompt)
 VALUE_FLAGS = {
     "--add-dir",
@@ -55,6 +59,40 @@ def start_argv(command: str) -> list[str]:
     return parts
 
 
+def shell_wrapper(argv: list[str]) -> tuple[list[str], list[str]] | None:
+    """A launcher that runs the agent inside a shell (`zsh -ic 'exec claude ... "$0"' '<prompt>'`,
+    to load the shell's rc files): (the shell and its -c flags, the agent's own argv with $0..$9
+    and "$@" filled in). None for any other command line."""
+    if len(argv) < 3 or Path(argv[0]).name not in SHELLS or not re.fullmatch(r"-\w*c\w*", argv[1]):
+        return None
+    params, inner = argv[3:], []
+    try:
+        words = shlex.split(argv[2])
+    except ValueError:
+        return None
+    for word in words[1:] if words[:1] == ["exec"] else words:
+        if word == "$@":
+            inner += params[1:]
+        elif re.fullmatch(r"\$\d", word):
+            inner += params[int(word[1]) : int(word[1]) + 1]
+        else:
+            inner.append(word)
+    return (argv[:2], inner) if agent_at(inner) is not None else None
+
+
+def agent_argv(argv: list[str]) -> list[str]:
+    """The agent's own command line: the one inside a shell wrapper, else `argv` itself."""
+    wrapped = shell_wrapper(argv)
+    return wrapped[1] if wrapped else argv
+
+
+def agent_at(argv: list[str]) -> int | None:
+    """Where the agent CLI sits in a command line (after an env prefix)."""
+    return next(
+        (i for i, a in enumerate(argv) if "=" not in a and copilot.command_name(a) in AGENTS), None
+    )
+
+
 def session_id(sessions_dir: Path | None, pids: list[int]) -> str | None:
     """The chat a running agent CLI process writes to (`<sessions_dir>/<pid>.json`)."""
     for pid in pids if sessions_dir else []:
@@ -69,8 +107,8 @@ def session_id(sessions_dir: Path | None, pids: list[int]) -> str | None:
 
 def agent_name(argv: list[str]) -> str | None:
     """The agent CLI the command line runs (claude, opencode, ...)."""
-    names = [copilot.command_name(a) for a in argv if "=" not in a]
-    return next((n for n in names if n in AGENTS), None)
+    at = agent_at(argv := agent_argv(argv))
+    return None if at is None else copilot.command_name(argv[at])
 
 
 def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | None:
@@ -105,10 +143,11 @@ def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | No
 def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[str]:
     """The pane's command line with its flags and env prefix kept, the boot prompt and any old
     session choice dropped, plus `--resume <id>` (opencode: `--session <id>`, copilot:
-    `--resume=<id> -i <prompt>`), `--continue` without an id."""
-    at = next(
-        (i for i, a in enumerate(argv) if "=" not in a and copilot.command_name(a) in AGENTS), None
-    )
+    `--resume=<id> -i <prompt>`), `--continue` without an id. A shell-wrapped start stays in its
+    shell: `zsh -ic 'exec "$0" "$@"' claude ... --resume <id> <prompt>`."""
+    if wrapped := shell_wrapper(argv):
+        return [*wrapped[0], REWRAP, *resume_argv(wrapped[1], sid, prompt)]
+    at = agent_at(argv)
     if at is None:
         raise RestartError("no supported agent command found in the pane")
     out, args = argv[: at + 1], argv[at + 1 :]

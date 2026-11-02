@@ -445,7 +445,7 @@ class Node:
                 argv = restart.start_argv(tmux.pane_process(self.cfg.tmux_target)[2])
             except Exception:  # noqa: BLE001
                 argv = []
-        if found := copilot.home_of(argv):
+        if found := copilot.home_of(restart.agent_argv(argv)):
             return found
         if self.cfg.assistant_dir:
             return self.cfg.assistant_dir / ".copilot"
@@ -475,7 +475,7 @@ class Node:
             argv = restart.start_argv(start) if start else []
         except ValueError:
             argv = []
-        for a in argv:
+        for a in restart.agent_argv(argv):
             if restart.agent_name([a]):
                 break
             if "=" in a and not a.startswith("-"):
@@ -928,7 +928,8 @@ class Node:
             f"subagents (task tool) default to {settings['agents_model']} at "
             f"{settings['agents_effort']} effort"
         )
-        if copilot.flags(argv) != (settings["main_model"], settings["main_effort"]):
+        main_flags = (settings["main_model"], settings["main_effort"])
+        if copilot.flags(restart.agent_argv(argv)) != main_flags:
             pids = [pid, *await asyncio.to_thread(tmux.children, pid)]
             prompt = (
                 f"[web] [effort] Settings updated: this session runs on {settings['main_model']} "

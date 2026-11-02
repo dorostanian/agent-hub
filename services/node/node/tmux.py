@@ -54,7 +54,10 @@ def is_opencode(pane: str) -> bool:
 
 
 def is_codex(pane: str) -> bool:
-    return any(line.lstrip().startswith("›") for line in pane.splitlines())
+    """Codex's prompt starts with ›. Claude Code shows a subagent's message as "› Message from
+    @...", but its own prompt is ❯."""
+    lines = [line.lstrip() for line in pane.splitlines()]
+    return any(x.startswith("›") for x in lines) and not any(x.startswith("❯") for x in lines)
 
 
 def is_copilot(pane: str) -> bool:
