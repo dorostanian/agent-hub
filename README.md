@@ -259,6 +259,8 @@ Host settings, "Reasoning effort": two hub-wide levels (low, medium, high, xhigh
 
 A change is queued to every node at once (offline nodes get it on reconnect); a node that reconnects gets the levels only if they changed since it last got them. The defaults are not pushed into live sessions until someone saves a level. Older nodes ignore the command; they get the levels after `task node:update`. API: `GET/PUT /api/settings/effort`.
 
+With at least one Codex host the section becomes "Models & reasoning effort" and adds a Codex model picker per row (main default GPT-6 Luna, subagents GPT-6.1 Sol); saving resumes the Codex conversation with the new settings. API: `PUT /api/settings/effort` with `codex: {main, agents}`.
+
 ### Assistant settings and peer policy
 
 Each node reports what it can show at register (`capabilities`: agent, version, account, mcp, model, compact, schedules, rules, knowledge) and pushes a read-only snapshot per section (`PUT /api/nodes/{name}/info`): on connect, and when the app's Refresh asks for it (`info` command; commands carry `req` and a `ttl`, and the node ignores expired ones). Account uses `claude auth status --json` and allowlisted `oauthAccount` fields from `~/.claude.json`; usage runs `claude -p /usage` from `services/node/data/usage-probe` at most every 15 min; connectors are checked every 30 min and on Refresh ([Connectors](#connectors)). Only names and statuses leave the laptop: no tokens, env values, MCP commands or URLs. `rules.local.md` text is never stored on the hub, only held in memory for 10 minutes. Older nodes report nothing and the app asks to update them.

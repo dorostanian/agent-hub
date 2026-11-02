@@ -230,7 +230,13 @@ class HiddenIn(BaseModel):
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 
 
+class CodexModels(BaseModel):
+    main: Literal["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"] = "gpt-6-luna"
+    agents: Literal["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"] = "gpt-6.1-sol"
+
+
 class EffortIn(BaseModel):
+    codex: CodexModels | None = None
     main: EffortLevel | None = None
     agents: EffortLevel | None = None
 

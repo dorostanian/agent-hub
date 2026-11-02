@@ -4,7 +4,16 @@ import { isOpen, workingOnCount } from './status.ts';
 
 export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Level = (typeof LEVELS)[number];
-export type Effort = { main: Level; agents: Level; saved: boolean };
+export const CODEX_MODELS = [
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna · fast coordinator' },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol · capable worker' },
+  { id: 'gpt-6-astra', label: 'GPT-6 Astra · demanding work' },
+] as const;
+export type CodexModel = (typeof CODEX_MODELS)[number]['id'];
+export const DEFAULT_CODEX_MODELS: { main: CodexModel; agents: CodexModel } = {
+  main: 'gpt-6-luna', agents: 'gpt-6.1-sol',
+};
+export type Effort = { main: Level; agents: Level; saved: boolean; codex?: { main: CodexModel; agents: CodexModel } };
 
 export const DEFAULT_EFFORT: Effort = { main: 'low', agents: 'xhigh', saved: false };
 

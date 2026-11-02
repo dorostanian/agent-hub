@@ -707,10 +707,10 @@ export async function answer(m: Msg, type: string, value: unknown) {
   }
 }
 
-export async function setEffort(levels: Partial<Pick<Effort, 'main' | 'agents'>>) {
+export async function setEffort(levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) {
   try {
     const r = await api.putEffort(levels);
-    store.effort = { main: r.main, agents: r.agents, saved: r.saved };
+    store.effort = { main: r.main, agents: r.agents, saved: r.saved, codex: r.codex };
     const n = r.queued.length;
     toast(n ? `Effort sent to ${n} assistant${n > 1 ? 's' : ''}` : 'Effort saved');
   } catch (e) {

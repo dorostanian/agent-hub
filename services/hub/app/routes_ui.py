@@ -702,6 +702,10 @@ async def put_effort(body: EffortIn, request: Request, s: Session = Depends(get_
     """Hub-wide levels: stored, then queued to every host whose node does not have them yet."""
     current = get_effort(s)
     levels = {k: getattr(body, k) or current[k] for k in ("main", "agents")}
+    if body.codex is not None:
+        levels["codex"] = body.codex.model_dump()
+    elif current.get("codex"):
+        levels["codex"] = current["codex"]
     row = s.get(Setting, "effort")
     if row:
         row.value = levels

@@ -79,7 +79,7 @@ export const api = {
   // the assistant's replies to a message, with the thread each sits in ("Go to answer")
   replies: (id: number) => req<Answer[]>('GET', `/api/messages/${id}/replies`),
   effort: () => req<Effort>('GET', '/api/settings/effort'),
-  putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents'>>) =>
+  putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) =>
     req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),
   // settings: hub-wide under /api/settings, per assistant under /api/hosts/{name}/settings
   tts: () => req<TtsSettings>('GET', '/api/settings/tts'),

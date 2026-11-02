@@ -57,3 +57,19 @@ def test_old_node_gets_levels_after_update(client):
 
 def test_invalid_level_rejected(client):
     assert client.put("/api/settings/effort", json={"main": "turbo"}).status_code == 422
+
+
+def test_codex_models_saved_queued_and_retained_on_effort_change(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    models = {"main": "gpt-6-luna", "agents": "gpt-6.1-sol"}
+    result = client.put("/api/settings/effort", json={"codex": models})
+    assert result.status_code == 200
+    assert result.json()["codex"] == models
+    assert client.get("/api/settings/effort").json()["codex"] == models
+    assert [d for d in pending(client) if d["cmd"] == "effort"][-1]["codex"] == models
+    changed = client.put("/api/settings/effort", json={"main": "medium"}).json()
+    assert changed["codex"] == models and changed["main"] == "medium"
+    assert (
+        client.put("/api/settings/effort", json={"codex": {"main": "not-a-model"}}).status_code
+        == 422
+    )

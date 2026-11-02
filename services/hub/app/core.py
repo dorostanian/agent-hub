@@ -465,6 +465,8 @@ def get_effort(s: Session) -> dict:
 def queue_effort(request: Request, s: Session, h: Host, effort: dict) -> bool:
     """Queue the levels for the host's node unless it already got exactly these."""
     levels = {"main": effort["main"], "agents": effort["agents"]}
+    if effort.get("codex"):
+        levels["codex"] = effort["codex"]
     if h.effort_applied == levels:
         return False
     h.effort_applied = levels
