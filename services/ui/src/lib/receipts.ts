@@ -6,15 +6,17 @@ type ReceiptMsg = {
   direction: 'in' | 'out';
   kind: string;
   reactions: string[];
+  created_at?: string;
   delivered_at?: string | null;
   seen_at?: string | null;
   pending?: boolean;
   failed?: boolean;
 };
 
-export type Receipt = 'delivered' | 'seen' | 'working' | 'answered';
+export type Receipt = 'queued' | 'delivered' | 'seen' | 'working' | 'answered';
 
 export const RECEIPTS: Record<Receipt, { icon: string; label: string }> = {
+  queued: { icon: '🕓', label: "Waiting: not in the assistant's session yet" },
   delivered: { icon: '✓', label: 'Delivered to the assistant' },
   seen: { icon: '👀', label: 'Seen: the assistant took it' },
   working: { icon: '👨‍💻', label: 'Working on it' },
@@ -26,13 +28,18 @@ const RECEIPT_REACTIONS = ['👀', '👨‍💻'];
 
 const mine = (m: ReceiptMsg) => m.direction === 'in' && m.kind !== 'peer';
 
+// a message not typed into the session yet (node offline, session down) waits with a clock;
+// older ones without receipts (sent before receipts existed) are not waiting
+const QUEUED_FOR = 24 * 3600_000;
+
 /** Furthest step a user's message reached; null for others' messages and while sending. */
-export function receipt(m: ReceiptMsg, answered: boolean): Receipt | null {
+export function receipt(m: ReceiptMsg, answered: boolean, now = Date.now()): Receipt | null {
   if (!mine(m) || m.id <= 0 || m.pending || m.failed) return null;
   if (answered) return 'answered';
   if (m.reactions.includes('👨‍💻')) return 'working';
   if (m.seen_at || m.reactions.includes('👀')) return 'seen';
   if (m.delivered_at) return 'delivered';
+  if (m.created_at && now - new Date(m.created_at).getTime() < QUEUED_FOR) return 'queued';
   return null;
 }
 

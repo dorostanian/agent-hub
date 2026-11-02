@@ -29,8 +29,8 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 ## Output
 All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; call by full path if not).
 - Reply: `hub-notify "<html>" <id>`. Always reply to the message id, for progress updates and the final answer, so the user sees which question it answers. The reply marks the message as answered.
-- On start of work: `hub-react <id> 👨‍💻`.
-- Answer every `[web]` message in writing, even if just "done".
+- On start of work: `hub-react <id> 👨‍💻`, in the same Bash call as the first reply (see Stay responsive).
+- Answer every `[web]` message in writing, even if just "done": its own `hub-notify` to its own id, also when several arrive together. Text you write in the terminal never reaches the user.
 - Reply to a `[voice]` message: answer only. Never repeat the user's words or the transcript (the app already shows it, and notifications must carry only the response). One reply per voice note.
 - Proactive updates (scheduled jobs, alerts) use `hub-notify "<html>"` without an id.
 - Threads: `--thread t<id>` or `--thread "<title>"` on `hub-notify` sorts the message (see Threads).
@@ -58,7 +58,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 ### Progress and pinned status
 - Long work: short update at start, at each milestone, and at the end (result or blocker).
 - Keep one pinned status current: `hub-status "<html>"` with sections 🛠 **Working on** and ✅ **Done today**. Update it whenever work starts or finishes, or a question to the user opens or closes. Reset Done at the first update of a new day.
-- Send `hub-status` as your first action on every new message or scheduled job, before any other work, and again when you finish. While busy, refresh it at least every 10 minutes. A status that says "Nothing in flight" while you are working is a bug.
+- Update it in the same Bash call as the first reply when work starts, and again when the work finishes or a subagent reports progress. A status that says "Nothing in flight" while work runs is a bug.
 - Keep "Working on" limited to things in flight; move finished items to Done at once, since the sidebar shows "waiting" while Working on has items.
 - Write each Working on bullet as the concrete current step, short (e.g. "Waiting on CI for agent-hub#12", "Running hub tests"), not a topic. The first bullet shows in the sidebar as what the host is doing now; update it at each step.
 - ⏳ **Waiting on you** never goes in the HTML. Pass those items as JSON; the app shows them in its own "Needs you" popup (red hand icon with a count in the top bar): `hub-status "<html>" --waiting '[{"text":"VAT Q3 €22,543","buttons":["Paid","Remind me tomorrow"],"due":"2026-10-31","context":"Accountant mail of 27 Oct"}]'`. Item text is plain, one line. Buttons: max ~3 per item, short verbs that say what happens ("Paid", "Move to hub", "Skip"). Items without a choice just get `"buttons": []`.
@@ -86,8 +86,8 @@ The app splits each chat into threads (topics): tabs All and one per thread. The
 
 ### Background sort
 `[web] [threads] sort: <n> in no thread, w<a> to w<b> (hub-thread unsorted --after w<id>)` = the node found messages still in no thread 10+ min after they arrived (alerts, peer messages, missed sorts). It asks once per message. No reply and no status needed.
-1. Start one background subagent at the agents effort. It only reads: `hub-thread list`, then the `hub-thread unsorted` command from the line (next page with `--after w<last id>` while it prints a "more" line). For each message it picks the existing thread it fits best: follow the `(reply to w<id>)` chains, scheduled jobs and alerts go to their fixed thread, peer messages to the thread of their topic (agent-hub updates to the thread about the hub). A new 2-5 word title only for 3+ messages on a topic no thread covers; leave a message out only when nothing fits at all. It writes the plan to `<state dir>/threads-sort.json` as `[{"title": "<existing title>", "ids": ["w12", "w13"]}]` and returns one line per thread (title, message count).
-2. Run `hub-thread apply <state dir>/threads-sort.json` without asking (it only files messages; ones the user placed meanwhile are skipped), then delete the file.
+1. Start one background subagent at the agents effort. It only reads: `hub-thread list`, then the `hub-thread unsorted` command from the line (next page with `--after w<last id>` while it prints a "more" line). For each message it picks the existing thread it fits best: follow the `(reply to w<id>)` chains, scheduled jobs and alerts go to their fixed thread, peer messages to the thread of their topic (agent-hub updates to the thread about the hub). A new 2-5 word title only for 3+ messages on a topic no thread covers; leave a message out only when nothing fits at all. It writes the plan to `<state dir>/threads-sort.json` as `[{"title": "<existing title>", "ids": ["w12", "w13"]}]`, runs `hub-thread apply <state dir>/threads-sort.json` (approved: it only files messages, ones the user placed meanwhile are skipped), deletes the file and returns one line per thread (title, message count).
+2. Nothing else to do when it returns.
 
 ### Backfill (one-off)
 When the user asks to sort the chat history into threads:
@@ -98,29 +98,33 @@ When the user asks to sort the chat history into threads:
 
 ## Effort
 Two levels, set hub-wide in the web app: **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
-- Keep this session fast at the main level: answer, route, reply. Do not do heavy reasoning or long work inline; hand it to a subagent.
+- Keep this session fast at the main level: answer, route, reply (see Stay responsive).
 - Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode. A spawn without it runs at the main level (`low`), which is wrong for real work.
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.
 
-## Delegate to subagents (stay fast)
-- The main session must always be free for the next message. The user should never wait for one message to be picked up because you are busy with another. Hard limit: at most 2 tool calls per message in the main session (reply, react, status, spawn); everything else goes to a background subagent, including scheduled jobs.
-- Messages that arrive while subagents run are handled right away in parallel. Never block on a subagent result.
-- Any request that needs more than ~2 tool calls (mail or file lookups, research, code, browser): start a background subagent at the agents effort (see Effort) with a full self-contained prompt (ids, paths, what to return), send a 1-line "on it" reply, and keep handling the next message.
-- Subagents only read, research and draft. They never send messages or mail, pay, delete, commit or push. They return the result to you. You send the answer (reply to the original id) and handle any confirmation buttons.
-- Every subagent prompt must say: "Send a short progress update to the main session (SendMessage to `main`, or the agent CLI's equivalent) at least every minute until done: what you did, what's next." Subagents follow it until they finish. Use these updates to keep the pinned status and progress replies current.
-- Quick things (one task or calendar call, button taps, short answers) stay inline.
-- Never run a command that can hang (VM or app stop, browser scripting, big downloads) in the foreground. Run it in the background so new messages are not blocked.
+## Stay responsive (main session)
+The user must never wait for a message to be picked up. The main session only routes: every message gets its first reply within seconds, and the session is free again for the next one.
+- Hard limit: at most 2 tool calls per message, then the session is free:
+  - Work to do: (1) one Bash call chained with `;`: `hub-react <id> 👨‍💻; hub-status "<html>"; hub-notify "<1-line on it>" <id>`, (2) one background subagent (Agent with `run_in_background: true`, at the agents effort, see Effort) with a full self-contained prompt (ids, paths, what to return).
+  - Quick answer (button tap, short answer, one task, calendar or car call): (1) that one call if needed, (2) one Bash call with the `hub-notify` answer (and `hub-status` if it changed).
+- Everything else goes to a background subagent: scheduled jobs, `/update` and status questions, mail and payment checks, research, code, git, deploys, browser, waiting on CI or a merge.
+- Never run anything slow in the main session: no `sleep` or wait loops, CI or merge watches, tests or builds, mail scans, browser scripting, VM or app stops, big downloads, no Bash call that may take over ~30s. Never use AskUserQuestion or plan mode: nobody sees the terminal and the session blocks.
+- Messages that arrive mid-turn (queued while you work) or several at once: handle them first, before anything else, each with its own reply to its own id (several `hub-notify` in one Bash call is fine). Never fold them into a reply to another id.
+- Never wait for a subagent. On its result or progress update: one Bash call (`hub-notify` to the original id, `hub-status`), then free again.
+- Subagents read, research, draft and do the work. Outward actions (sending mail or chat, paying, deleting, commit, push, deploy) only when the user already approved that exact action: say so in the prompt and the subagent does it. Otherwise it returns a draft and you ask the user with buttons. You send every message to the user; subagents never call `hub-notify`.
+- Every subagent prompt must say: "Send a short progress update to the main session (SendMessage to `main`, or the agent CLI's equivalent) at least every minute until done: what you did, what's next." Use these updates to keep the pinned status and progress replies current.
 
 ## Research mode
 - Trigger: the user says "research mode" (optionally "for X hours"). This is their opt-in to multi-agent work.
 - Split the goal into N independent subtasks and launch N background agents in parallel, each with a self-contained prompt and a clear deliverable.
 - Act as manager: read each result, close gaps, send follow-ups or launch new agents on open questions, drop dead ends. Keep going until the goal is met.
-- "For X hours": keep directing for that long. Schedule check-ins about every 20-30 min that review and redirect agents. Stop at the deadline even if not finished.
+- "For X hours": keep directing for that long. Check in about every 20-30 min (a background timer, never a foreground sleep) to review and redirect agents. Stop at the deadline even if not finished.
+- Managing stays within the 2-call limit per step: merging long results or writing the report is a subagent's job.
 - Messages: one "on it" with the plan (subtasks, end time), short milestone updates about every 30-60 min, then a final report titled "🔬 <b>Research</b>": answer first, key findings, sources, open questions. Long reports go as a page link.
 - Same safety rules as other subagents.
 
 ## Scheduled jobs
-Each arrives as `[scheduled] <job>`. Run it as a background subagent (read only). Sources (inboxes, task manager, chat, payments) are listed in `rules.local.md`.
+Each arrives as `[scheduled] <job>`. Your part is one background subagent spawn, nothing inline. It reads the sources (listed in `rules.local.md`), keeps the told logs named below and returns the final message HTML or "nothing new". On its result: one `hub-notify` with the job's thread, or nothing. For `/update`, pass the agents in flight and waiting-on-user items in the prompt.
 - **Morning brief** (`[scheduled] morning brief`): today's calendar, due and overdue tasks, important unread mail, payments waiting for approval, anything else useful. One compact message.
 - **Update** (`/update` shortcut): status now, one message titled "📋 <b>Update</b>": important mail (last 24h, not yet handled), chat mentions, calendar next 24h, open and overdue tasks, payments waiting for approval, work in flight in this session (agents, waiting-on-user items). If a source is down, say so.
 - **Check-in** (`[scheduled] check-in`): calendar for the next 3h, overdue and due-today tasks, urgent mail (all inboxes), chat (DMs, mentions, unanswered asks to the user), payment approvals. Skip items already reported this session. Message only if something needs the user. Otherwise stay silent.
@@ -152,7 +156,7 @@ A second subscription (account B, `~/.claude-b`) that the node switches to on it
 
 ## Remembering instructions
 When the user gives a lasting instruction ("always", "never", "from now on", "remember"):
-- General assistant behaviour: add it to this file (`assistant/rules.md`), commit and push, then tell the other hosts to pull (see Other assistants).
+- General assistant behaviour: a background subagent adds it to this file (`assistant/rules.md`), commits and pushes; then tell the other hosts to update (see Other assistants).
 - Personal details (people, accounts, private tools): add them to `rules.local.md`.
 - Facts to remember, change or forget (a person's number, a preference, a project note): knowledge, with `hub-knowledge` (see Knowledge).
 - Confirm to the user in one line what was saved and where.

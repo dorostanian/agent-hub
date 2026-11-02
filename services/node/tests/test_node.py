@@ -1391,6 +1391,103 @@ def test_message_still_waiting_alerts_the_user_once(typed, monkeypatch):
     assert typed["typed"] == [] and len(node.backlog) == 1
 
 
+def fake_hub(node: Node, payloads: list, posts: list, replay_acked: bool = False) -> list:
+    """Like the hub: each stream connection sends the unacked deliveries again (or all of them
+    with `replay_acked`, as when an ack got lost). Returns the list of connections."""
+    connects = []
+
+    def handler(req: httpx.Request):
+        path = req.url.path.removeprefix("/api/nodes/n1")
+        if path == "/stream":
+            connects.append(1)
+            acked = {i for m, p, b in posts if p == "/ack" for i in b["ids"]}
+            rows = [p for p in payloads if replay_acked or p["delivery"] not in acked]
+            return httpx.Response(200, text="".join(f"data: {json.dumps(p)}\n\n" for p in rows))
+        posts.append((req.method, path, json.loads(req.content) if req.content else None))
+        return httpx.Response(200, json={"prefs": {}})
+
+    node.client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://hub/api/nodes/n1"
+    )
+    return connects
+
+
+def acks(posts: list) -> list[int]:
+    return [i for m, p, b in posts if p == "/ack" for i in b["ids"]]
+
+
+async def until(check, timeout: float = 5) -> None:
+    async with asyncio.timeout(timeout):
+        while not check():
+            await asyncio.sleep(0.01)
+
+
+def test_stop_and_later_messages_never_wait_for_a_slow_one(typed, monkeypatch):
+    """2026-11-02 (w4256): the node took hub commands one at a time, so a voice note being
+    transcribed (or a download, or the typing check) held up the next message and even Stop."""
+    monkeypatch.setattr("node.main.ORDER_WAIT", 0.05)
+    node, release, keys = typed["node"], asyncio.Event(), []
+    monkeypatch.setattr("node.tmux.interrupt", lambda target: keys.append("Escape"))
+
+    async def slow_transcribe(url):
+        await release.wait()
+        return "late words"
+
+    node.transcribe = slow_transcribe
+    voice = {"cmd": "voice", "id": 20, "audio_url": "/m/a.webm", "delivery": 7}
+    text = {**DELIVER, "id": 21, "text": "quick", "delivery": 8}
+    posts = []
+    fake_hub(node, [voice, text, {"cmd": "interrupt", "delivery": 9}], posts)
+
+    async def run():
+        task = asyncio.create_task(node.stream_loop())
+        await until(lambda: {8, 9} <= set(acks(posts)))
+        assert keys == ["Escape"] and typed["typed"] == ["[web] [#w21] quick"]
+        assert 7 not in acks(posts)
+        release.set()
+        await until(lambda: 7 in acks(posts))
+        task.cancel()
+
+    asyncio.run(run())
+    assert typed["typed"] == ["[web] [#w21] quick", "[web] [#w20] [voice] late words"]
+    assert sorted(acks(posts)) == [7, 8, 9]
+
+
+def test_messages_typed_in_the_order_sent(typed):
+    """A message a bit slower to prepare than the next one (within ORDER_WAIT) still goes first."""
+    node = typed["node"]
+
+    async def transcribe(url):
+        await asyncio.sleep(0.2)
+        return "first"
+
+    node.transcribe = transcribe
+    voice = {"cmd": "voice", "id": 20, "audio_url": "/m/a.webm", "delivery": 7}
+    posts = []
+    fake_hub(node, [voice, {**DELIVER, "id": 21, "text": "second", "delivery": 8}], posts)
+
+    async def run():
+        task = asyncio.create_task(node.stream_loop())
+        await until(lambda: len(acks(posts)) == 2)
+        task.cancel()
+
+    asyncio.run(run())
+    assert typed["typed"] == ["[web] [#w20] [voice] first", "[web] [#w21] second"]
+
+
+def test_a_replayed_message_is_acked_again_not_typed_twice(typed):
+    node, posts = typed["node"], []
+    connects = fake_hub(node, [DELIVER], posts, replay_acked=True)
+
+    async def run():
+        task = asyncio.create_task(node.stream_loop())
+        await until(lambda: len(connects) >= 2 and len(acks(posts)) >= 2)
+        task.cancel()
+
+    asyncio.run(run())
+    assert typed["typed"] == ["[web] [#w12] hi"] and set(acks(posts)) == {5}
+
+
 def test_pane_process_of_a_missing_session(monkeypatch):
     # tmux 3.6 `display -p -t gone:` prints empty fields and exits 0
     monkeypatch.setattr(tmux, "tmux", lambda *a: "\t\t\n")

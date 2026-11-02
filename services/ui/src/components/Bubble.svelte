@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bell, Bot, Check, ChevronUp, Copy, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Clock, Copy, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
@@ -307,8 +307,8 @@
         </button>
       {/if}
       {#if rc}
-        <span class="flex items-center text-[11px] leading-none {rc === 'delivered' ? 'text-mute' : ''}" title={RECEIPTS[rc].label} aria-label={RECEIPTS[rc].label} data-receipt={rc}>
-          {#if rc === 'delivered'}<Check size={12} strokeWidth={2.25} />{:else}{RECEIPTS[rc].icon}{/if}
+        <span class="flex items-center text-[11px] leading-none {rc === 'delivered' || rc === 'queued' ? 'text-mute' : ''}" title={RECEIPTS[rc].label} aria-label={RECEIPTS[rc].label} data-receipt={rc}>
+          {#if rc === 'delivered'}<Check size={12} strokeWidth={2.25} />{:else if rc === 'queued'}<Clock size={11} strokeWidth={2.25} />{:else}{RECEIPTS[rc].icon}{/if}
         </span>
       {/if}
       {#if m.id > 0}

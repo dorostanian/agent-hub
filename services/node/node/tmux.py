@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+import threading
 import time
 
 SPINNER = re.compile(r"^\s*[✻✶✳✢✽·]\s+\S[^\n]*…", re.M)
@@ -144,17 +145,22 @@ def input_line(pane: str) -> str:
     return " ".join(out)
 
 
+# one line at a time: the node types messages and commands from several tasks
+_typing = threading.Lock()
+
+
 def send_text(target: str, text: str, retries: int = 3) -> None:
-    tmux("send-keys", "-t", target, "-l", "--", text)
-    time.sleep(0.3)
-    tmux("send-keys", "-t", target, "Enter")
-    probe = text[:40]
-    for _ in range(retries):
-        time.sleep(0.5)
-        if probe and probe in input_line(capture(target)):
-            tmux("send-keys", "-t", target, "Enter")
-        else:
-            break
+    with _typing:
+        tmux("send-keys", "-t", target, "-l", "--", text)
+        time.sleep(0.3)
+        tmux("send-keys", "-t", target, "Enter")
+        probe = text[:40]
+        for _ in range(retries):
+            time.sleep(0.5)
+            if probe and probe in input_line(capture(target)):
+                tmux("send-keys", "-t", target, "Enter")
+            else:
+                break
 
 
 def queued_visible(pane: str, tag: str) -> bool:

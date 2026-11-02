@@ -13,6 +13,15 @@ test('receipt steps: delivered, seen, working, answered', () => {
   assert.equal(receipt({ ...sent, seen_at: 't' }, true), 'answered');
 });
 
+test('a message not typed into the session yet waits with a clock, old ones do not', () => {
+  const now = Date.parse('2026-11-02T10:00:00Z');
+  const at = (iso: string) => ({ ...sent, created_at: iso });
+  assert.equal(receipt(at('2026-11-02T09:59:58Z'), false, now), 'queued');
+  assert.equal(receipt({ ...at('2026-11-02T09:59:58Z'), delivered_at: 't' }, false, now), 'delivered');
+  assert.equal(receipt(at('2026-10-29T08:00:00Z'), false, now), null);
+  assert.equal(receipt(at('2026-11-02T09:59:58Z'), true, now), 'answered');
+});
+
 test('no receipt on assistant, peer or unsent messages', () => {
   assert.equal(receipt({ ...sent, direction: 'out', delivered_at: 't' }, true), null);
   assert.equal(receipt({ ...sent, kind: 'peer', delivered_at: 't' }, false), null);

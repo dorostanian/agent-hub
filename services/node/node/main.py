@@ -86,6 +86,11 @@ SORT_GRACE = 10 * 60
 RETRY_FIRST = 2.0
 RETRY_MAX = 30.0
 ALERT_AFTER = 120
+# user and peer messages are each taken in their own task, so Stop and other commands never wait
+# for a voice transcript, a download or the typing check (2026-11-02, w4256). They still go into
+# the pane in the order sent, but one waits at most ORDER_WAIT seconds for the one before it.
+MESSAGE_CMDS = ("deliver", "voice", "photo", "file")
+ORDER_WAIT = 5.0
 # seconds after a restart to check that the resumed agent CLI is still running
 RESTART_CHECK = 15
 
@@ -237,16 +242,20 @@ class Node:
         self.thread_at: dict[int, float] = {}
         # background sorting: the newest message id the assistant was asked to file
         self.sort_after = 0
-        # messages waiting for the pane, oldest first (see RETRY_FIRST), and the hub deliveries
-        # that ever waited: the hub sends unacked ones again on reconnect, never type them twice
+        # messages waiting for the pane, oldest first (see RETRY_FIRST), and the message
+        # deliveries taken (id -> acked): the hub sends unacked ones again on reconnect, never
+        # type them twice; an acked one is only acked again (that ack may have been lost)
         self.backlog: list[dict] = []
-        self.held: set[int] = set()
+        self.taken: dict[int, bool] = {}
         self.draining = False
+        # the task of the message taken last (see ORDER_WAIT)
+        self.last_message: asyncio.Task | None = None
 
-    def spawn(self, coro) -> None:
+    def spawn(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+        return task
 
     # inbound: hub -> agent
 
@@ -433,10 +442,9 @@ class Node:
                 log.warning("message %s not typed, kept: %s", p["id"], (e.stderr or "").strip())
         m = TAG.search(f"{prefix}{line}")
         tag = m.group(0)[1:-1] if m else f"message {p['id']}"
-        d = p.get("delivery")
         self.backlog.append(
             {
-                "delivery": d,
+                "delivery": p.get("delivery"),
                 "id": p["id"],
                 "tag": tag,
                 "line": line,
@@ -445,8 +453,6 @@ class Node:
                 "alerted": False,
             }
         )
-        if d is not None:
-            self.held.add(d)
         if not self.draining:
             self.draining = True
             self.spawn(self.drain())
@@ -470,7 +476,7 @@ class Node:
                     self.backlog.pop(0)
                     delay = RETRY_FIRST
                     if m["delivery"] is not None:
-                        await self.report("post", "/ack", json={"ids": [m["delivery"]]})
+                        await self.ack(m["delivery"])
                 for m in self.backlog:
                     if not m["alerted"] and time.monotonic() - m["since"] >= ALERT_AFTER:
                         m["alerted"] = True
@@ -483,6 +489,43 @@ class Node:
                         )
         finally:
             self.draining = False
+
+    async def ack(self, d: int) -> None:
+        self.taken[d] = True
+        await self.report("post", "/ack", json={"ids": [d]})
+
+    async def take_message(self, p: dict, before: asyncio.Task | None) -> None:
+        """A message delivery in its own task (see ORDER_WAIT): prepared at once, typed after
+        the one before it, acked unless it waits for the pane."""
+        try:
+            line, prefix = await self.message_line(p)
+            if before:
+                await asyncio.wait([before], timeout=ORDER_WAIT)
+            await self.send(p, line, prefix)
+        except Exception:
+            log.exception("handling %s failed", p.get("cmd"))
+        if not any(m["delivery"] == p["delivery"] for m in self.backlog):
+            await self.ack(p["delivery"])
+
+    async def message_line(self, p: dict) -> tuple[str, str]:
+        """The line and prefix a user or peer message is typed as: a voice note transcribed,
+        photos and files downloaded, the thread's context added when due."""
+        cmd = p.get("cmd")
+        if cmd == "deliver" and p.get("kind") == "peer":
+            # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
+            return one_line(p["line"]), ""
+        if cmd == "voice":
+            text = await self.transcribe(p["audio_url"])
+            await self.client.post(f"/messages/{p['id']}/transcript", json={"text": text})
+            p = {**p, "kind": "voice", "text": text}
+        if cmd == "photo":
+            paths = await self.save_photos(p["id"], p.get("images") or [])
+            return await self.thread_line(p, lambda q: format_photo(q, paths)), "[web] "
+        if cmd == "file":
+            paths = await self.save_files(p["id"], p.get("files") or [])
+            line = await self.thread_line(p, lambda q: format_photo(q, paths, kind="file"))
+            return line, "[web] "
+        return await self.thread_line(p, format_inbound), "[web] "
 
     async def report(self, method: str, path: str, **kw) -> None:
         try:
@@ -649,23 +692,8 @@ class Node:
         cmd, target = p.get("cmd"), self.cfg.tmux_target
         if expired(p):
             log.info("ignoring expired %s (req %s)", cmd, p.get("req"))
-        elif cmd == "deliver" and p.get("kind") == "peer":
-            # another assistant: hub-built `[peer <host>] [#p<id>] ...`, no [web] (not the user)
-            await self.send(p, one_line(p["line"]), prefix="")
-        elif cmd == "deliver":
-            await self.send(p, await self.thread_line(p, format_inbound))
-        elif cmd == "voice":
-            text = await self.transcribe(p["audio_url"])
-            await self.client.post(f"/messages/{p['id']}/transcript", json={"text": text})
-            voice = {**p, "kind": "voice", "text": text}
-            await self.send(p, await self.thread_line(voice, format_inbound))
-        elif cmd == "photo":
-            paths = await self.save_photos(p["id"], p.get("images") or [])
-            await self.send(p, await self.thread_line(p, lambda q: format_photo(q, paths)))
-        elif cmd == "file":
-            paths = await self.save_files(p["id"], p.get("files") or [])
-            line = await self.thread_line(p, lambda q: format_photo(q, paths, kind="file"))
-            await self.send(p, line)
+        elif cmd in MESSAGE_CMDS:
+            await self.send(p, *await self.message_line(p))
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
         elif cmd == "restart":
@@ -733,15 +761,21 @@ class Node:
                             continue
                         p = json.loads(line[5:])
                         d = p["delivery"]
-                        # a message kept for the pane is acked once typed (see drain); the hub
-                        # sends it again after a reconnect until then
-                        if d not in self.held:
-                            try:
-                                await self.handle(p)
-                            except Exception:
-                                log.exception("handling %s failed", p.get("cmd"))
-                        if not any(m["delivery"] == d for m in self.backlog):
-                            await self.client.post("/ack", json={"ids": [d]})
+                        if p.get("cmd") in MESSAGE_CMDS:
+                            # acked once typed (see take_message and drain); the hub sends it
+                            # again after a reconnect until then
+                            if d not in self.taken:
+                                self.taken[d] = False
+                                before = self.last_message
+                                self.last_message = self.spawn(self.take_message(p, before))
+                            elif self.taken[d]:
+                                await self.ack(d)
+                            continue
+                        try:
+                            await self.handle(p)
+                        except Exception:
+                            log.exception("handling %s failed", p.get("cmd"))
+                        await self.client.post("/ack", json={"ids": [d]})
             except Exception as e:  # noqa: BLE001
                 log.warning("hub connection lost: %s (retry in %.0fs)", e, backoff)
             await asyncio.sleep(backoff)
