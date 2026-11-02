@@ -995,8 +995,9 @@ class Node:
     async def watch_loop(self) -> None:
         last, last_post, system_at, account_at = None, 0.0, 0.0, 0.0
         sort_at = time.monotonic()
-        # the first connector check a minute after start, once registered
-        connectors_at = time.monotonic() - CONNECTORS_SECONDS + 60
+        # the first connector check as soon as the node is registered (info_pushed): until then
+        # the hub shows the list the previous node checked, maybe without switches
+        connectors_at: float | None = None
         await asyncio.to_thread(sysstat.collect)  # prime the CPU counter
         while True:
             try:
@@ -1016,7 +1017,9 @@ class Node:
                 if time.monotonic() - account_at >= ACCOUNT_SECONDS:
                     account_at = time.monotonic()
                     await self.check_account()
-                if time.monotonic() - connectors_at >= CONNECTORS_SECONDS:
+                if self.info_pushed and (
+                    connectors_at is None or time.monotonic() - connectors_at >= CONNECTORS_SECONDS
+                ):
                     connectors_at = time.monotonic()
                     self.spawn(self.push_info(["connectors"]))
                 if snap["master_state"] == "idle" and time.monotonic() - sort_at >= SORT_SECONDS:

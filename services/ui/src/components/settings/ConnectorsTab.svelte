@@ -1,6 +1,6 @@
 <script lang="ts">
   import { AppWindow, ChevronDown, CodeXml, House, KeyRound, ListTodo, Mail, MessagesSquare, Plane, Plug, Puzzle, RotateCcw, Wallet } from '@lucide/svelte';
-  import { ago, connectorCounts, connectorGroups, KIND_LABEL, toggleHint, type Connector, type HostSettings } from '../../lib/hostinfo';
+  import { ago, checkedWithoutSwitches, connectorCounts, connectorGroups, KIND_LABEL, toggleHint, type Connector, type HostSettings } from '../../lib/hostinfo';
   import { panel, toggleConnector } from '../../lib/settings.svelte';
   import { restartSession, store } from '../../lib/store.svelte';
   import InfoHead from './InfoHead.svelte';
@@ -77,6 +77,9 @@
     <span class="ml-auto text-[10.5px]">token first, cloud MCP last</span>
   </div>
   {#if c.config_error}<div class="mb-2"><Notice tone="busy">Connectors file: {c.config_error}</Notice></div>{/if}
+  {#if checkedWithoutSwitches(c.items)}
+    <div class="mb-2"><Notice tone="busy">Checked by a node that could not switch connectors yet. Tap Refresh; if the switches stay grey, update the node on that laptop: <code class="font-mono">task node:update</code>.</Notice></div>
+  {/if}
   {#if c.restart?.length}
     <div class="mb-2">
       <Notice tone="busy">

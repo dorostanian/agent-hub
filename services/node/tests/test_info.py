@@ -575,3 +575,33 @@ def test_connector_switch_writes_config_and_reports_restart(tmp_path, pane, monk
     asyncio.run(go({"cmd": "connector", "name": "gist", "enabled": True, "req": "r11"}))
     assert "Could not switch gist" in posts[-1]["html"] and puts[-1]["req"] == "r11"
     assert node.connector_changes == {}
+
+
+def test_first_connector_check_right_after_register(tmp_path, monkeypatch):
+    """After a restart (an update) the hub still shows the list the previous node checked,
+    maybe without switches: the new node checks as soon as it is registered."""
+    node = make_node(tmp_path, lambda req: httpx.Response(200, json={}), poll_seconds=0.01)
+    node.enrolled = "approved"
+    pushed = []
+
+    async def push_info(parts, req=None):
+        pushed.append(parts)
+
+    async def noop(*a, **kw):
+        return None
+
+    monkeypatch.setattr(node, "push_info", push_info)
+    for name in ("push_system", "watch_knowledge", "check_account", "sort_unsorted"):
+        monkeypatch.setattr(node, name, noop)
+    monkeypatch.setattr(node, "snapshot", lambda: {"master_state": "busy"})
+
+    async def run():
+        task = asyncio.create_task(node.watch_loop())
+        await asyncio.sleep(0.1)
+        assert pushed == []  # not registered yet
+        node.info_pushed = time.monotonic()
+        await asyncio.sleep(0.1)
+        task.cancel()
+
+    asyncio.run(run())
+    assert pushed == [["connectors"]]  # once, the next one 30 min later

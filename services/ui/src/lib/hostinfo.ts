@@ -232,8 +232,15 @@ export function toggleHint(c: Connector): string {
   if (c.scope === 'chrome') return 'Chrome is off for every project: turn it on with /chrome in the session';
   if (c.scope === 'cli') return 'A CLI login, not an MCP server: the session cannot switch it off';
   if (c.scope === 'config') return 'From the connectors file, not an MCP server: remove it there';
-  return 'Update the node (task node:update) to switch it from here';
+  return 'Checked by a node without switches: Refresh, or update the node (task node:update)';
 }
+
+const MCP_SCOPES = ['claude.ai', 'plugin', 'user', 'local', 'project', 'other'];
+
+/** The list was checked by a node that could not switch connectors yet (before its update, or
+ * an older one): MCP servers without the switch flag. */
+export const checkedWithoutSwitches = (items: Connector[] | undefined) =>
+  (items ?? []).some((c) => c.toggle === undefined && MCP_SCOPES.includes(c.scope ?? ''));
 
 export function connectorCounts(items: Connector[] | undefined): Record<Health, number> {
   const n: Record<Health, number> = { ok: 0, failing: 0, unknown: 0, off: 0 };

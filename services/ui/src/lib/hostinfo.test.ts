@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ago,
+  checkedWithoutSwitches,
   connectorCounts,
   connectorGroups,
   factChange,
@@ -106,7 +107,16 @@ test('switched off connectors stay in their category, greyed; hints say why one 
   assert.match(toggleHint({ ...base, name: 'claude-in-chrome', scope: 'chrome' }), /\/chrome/);
   assert.match(toggleHint({ ...base, name: 'gog', kind: 'cli-oauth', scope: 'cli' }), /not an MCP server/);
   assert.match(toggleHint({ ...base, name: 'Bot', kind: 'api-token', scope: 'config' }), /connectors file/);
-  assert.match(toggleHint({ ...base, name: 'old', scope: 'user' }), /node:update/);
+  assert.match(toggleHint({ ...base, name: 'old', scope: 'user' }), /Refresh.*node:update/);
+});
+
+test('a list checked by a node without switches is told apart', () => {
+  const old: Connector = { name: 'railway', kind: 'local-mcp', health: 'failing', scope: 'user' };
+  const cli: Connector = { name: 'gh', kind: 'cli-oauth', health: 'ok', scope: 'cli' };
+  assert.equal(checkedWithoutSwitches([cli, old]), true);
+  assert.equal(checkedWithoutSwitches([cli, { ...old, toggle: true, disabled: false }]), false);
+  assert.equal(checkedWithoutSwitches([cli, { ...old, scope: 'built-in' }]), false);
+  assert.equal(checkedWithoutSwitches(undefined), false);
 });
 
 test('tokens, context and tones', () => {
