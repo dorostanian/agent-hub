@@ -64,23 +64,6 @@
       </div>
       <div class="ml-auto flex items-center gap-1">
         <NeedsYouButton />
-        <!-- phones: bars only (none under 390px, Settings shows it), the word and subagents from sm up -->
-        <button
-          class="hidden items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] text-mute hover:bg-line/40 min-[390px]:flex"
-          onclick={() => (store.settings = true)}
-          title={`Reasoning effort (all assistants): main ${store.effort.main}, subagents ${store.effort.agents}` +
-            (store.effort.saved ? '' : ' (defaults, not sent yet)') +
-            (host.agents?.effort ? `. This session last ran at ${host.agents.effort}.` : '')}
-          aria-label="Reasoning effort"
-        >
-          <EffortIcon level={store.effort.main} size={11} class={levelTone(store.effort.main)} />
-          <span class="hidden sm:inline">{store.effort.main}</span>
-          <span class="hidden items-center gap-1 sm:flex">
-            <span class="opacity-50">·</span>
-            <Bot size={11} class="shrink-0 {levelTone(store.effort.agents)}" />
-            <span>{store.effort.agents}</span>
-          </span>
-        </button>
         <!-- phones: theme sits in the hosts drawer, no room here -->
         <button class="hidden rounded-lg p-1.5 text-mute hover:bg-line/50 md:block" onclick={toggleTheme} title="Theme" aria-label="Theme">
           {#if store.dark}<Sun size={15} />{:else}<Moon size={15} />{/if}
