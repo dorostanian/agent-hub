@@ -285,6 +285,7 @@ export type HostLine = {
 };
 
 const AGENT_WORDS = 5;
+const shortTask = (s: string) => s.split(' ').slice(0, AGENT_WORDS).join(' ');
 
 type LineAgent = { id?: string; kind?: string; description?: string };
 
@@ -334,7 +335,7 @@ export function hostLine(
     const work = workAgents(h);
     if (work.length) {
       const task = work.map((a) => noEmoji(a.description ?? '')).filter(Boolean).at(-1) ?? '';
-      return { kind: 'step', text: clip(task.split(' ').slice(0, AGENT_WORDS).join(' ')), more: 0, agents: work.length };
+      return { kind: 'step', text: clip(shortTask(task)), more: 0, agents: work.length };
     }
     const sched = h.activity?.kind === 'scheduled';
     const act = state === 'busy' ? noEmoji(h.activity?.now ?? '') : '';
@@ -354,6 +355,25 @@ export function hostLine(
     if (text) return { kind: 'done', text: clip(text), more: 0, ...(last?.kind === 'scheduled' ? { sched: true as const } : {}) };
   }
   return fallback;
+}
+
+/** What the status card shows instead of the pin while work subagents run, so an old "Idle" pin
+ * never stands next to running work: the goal (the "Working on" items of a pin written at most
+ * PIN_FRESH_MS before the oldest running subagent started, or later) and each subagent's task in a
+ * few words, in chip order. Null when no work subagent runs. */
+export function inFlight(h: {
+  status_html?: string | null;
+  status_at?: string | null;
+  agents?: { active?: (LineAgent & { started_at?: string | null })[] };
+}): { goal: string[]; count: number; tasks: string[] } | null {
+  const work = workAgents(h);
+  if (!work.length) return null;
+  const starts = work.map((a) => Date.parse(a.started_at ?? '')).filter(Number.isFinite);
+  const pinAt = Date.parse(h.status_at ?? '');
+  const current = Number.isFinite(pinAt) && (!starts.length || pinAt >= Math.min(...starts) - PIN_FRESH_MS);
+  const goal = current ? workingOnItems(h.status_html).map(noEmoji).filter(Boolean) : [];
+  const tasks = work.map((a) => shortTask(noEmoji(a.description ?? ''))).filter(Boolean);
+  return { goal, count: work.length, tasks };
 }
 
 /** What the chat header pill shows instead of the state word: the host line while there is

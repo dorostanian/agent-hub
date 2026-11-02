@@ -469,3 +469,25 @@ test('state dot: one color per state for the sidebar and the status line', async
     ['bg-busy', 'bg-busy', 'bg-compact', 'bg-idle', 'bg-mute/60', 'bg-line', 'bg-mute/60'],
   );
 });
+
+test('status card while subagents run: goal and tasks, never an older Idle pin (#w5196)', async () => {
+  const { inFlight } = await import('./status.ts');
+  const agent = (description: string, started_at: string, kind = 'work') => ({ kind, description, started_at });
+  const active = [
+    agent('Hourly mail-watch', '2026-11-02T15:30:00Z', 'scheduled'),
+    agent('Push wave 2 PRs', '2026-11-02T15:50:00Z'),
+    agent('Rebase and retarget wave 2 PRs onto develop', '2026-11-02T16:22:00Z'),
+  ];
+  const tasks = ['Push wave 2 PRs', 'Rebase and retarget wave 2'];
+  // mondrio live: the pin said "Idle" at 12:49, two subagents started after 16:00
+  assert.deepEqual(inFlight({ status_html: 'Idle', status_at: '2026-11-02T11:49:00Z', agents: { active } }), { goal: [], count: 2, tasks });
+  // a pin written just before the work started: its Working on items are the goal
+  const pin = '<b>🛠 Working on</b>\n• Ship wave 2 of the MON-99 PRs\n<b>✅ Done today</b>\n• #10170 merged';
+  assert.deepEqual(inFlight({ status_html: pin, status_at: '2026-11-02T15:47:00Z', agents: { active } }).goal, ['Ship wave 2 of the MON-99 PRs']);
+  assert.deepEqual(inFlight({ status_html: pin, status_at: '2026-11-02T16:30:00Z', agents: { active } }).goal, ['Ship wave 2 of the MON-99 PRs']);
+  // the same pin from long before the work: not the goal
+  assert.deepEqual(inFlight({ status_html: pin, status_at: '2026-11-02T09:00:00Z', agents: { active } }).goal, []);
+  // nothing running (or only scheduled jobs): the pin as is
+  assert.equal(inFlight({ status_html: 'Idle', agents: { active: [active[0]] } }), null);
+  assert.equal(inFlight({ status_html: 'Idle' }), null);
+});
