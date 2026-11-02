@@ -12,14 +12,22 @@ import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import vault
 from .core import enqueue, get_db, get_host, iso, now
 from .hostinfo import info_json
-from .models import Host, Setting
+from .models import Host, HostSecret, Setting
 from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
-from .schemas import ConnectorToggleIn, HiddenIn, KnowledgeChangeIn, PeersIn, RefreshIn, TTSIn
+from .schemas import (
+    ConnectorToggleIn,
+    HiddenIn,
+    KnowledgeChangeIn,
+    PeersIn,
+    RefreshIn,
+    SecretIn,
+    TTSIn,
+)
 from .tts import VOICES, Speech, get_voice
 
 router = APIRouter(prefix="/api")
@@ -28,6 +36,7 @@ COMMAND_TTL = 120
 RUN_JOBS = ("brief", "checkin", "mailwatch")
 PAIR = re.compile(r"^([A-Za-z0-9._-]{1,100})>([A-Za-z0-9._-]{1,100})$")
 RULES_RELOAD = "[web] [rules] re-read"
+SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 
 
 def command(cmd: str, **fields) -> dict:
@@ -140,16 +149,20 @@ async def put_tts(body: TTSIn, request: Request, s: Session = Depends(get_db)):
     return out
 
 
-@router.get("/settings/secrets")
-async def get_secrets():
-    """Declared 1Password refs and whether each is set in the hub env. Never a value."""
-    try:
-        return vault.status()
-    except vault.SyncError as e:
-        raise HTTPException(500, str(e)) from None
-
-
 # Assistant scope (per host)
+
+
+def secret_json(row: HostSecret) -> dict:
+    """Name, masked value (last 4 characters once long enough) and its change time. No value."""
+    v = row.value
+    masked = "•••• " + v[-4:] if len(v) >= 12 else "••••"
+    return {"name": row.name, "masked": masked, "updated_at": iso(row.updated_at)}
+
+
+def secret_name(name: str) -> str:
+    if not SECRET_NAME.match(name):
+        raise HTTPException(422, "a secret name is an env var style name, e.g. GITHUB_TOKEN")
+    return name
 
 
 @router.get("/hosts/{name}/settings")
@@ -160,6 +173,42 @@ async def host_settings(name: str, request: Request, s: Session = Depends(get_db
         "capabilities": h.capabilities,
         "info": info_json(request.app.state.local_rules, h, request.app.state.knowledge),
     }
+
+
+@router.get("/hosts/{name}/settings/secrets")
+async def list_secrets(name: str, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    rows = s.scalars(select(HostSecret).where(HostSecret.host_id == h.id).order_by(HostSecret.name))
+    return {"items": [secret_json(r) for r in rows]}
+
+
+@router.put("/hosts/{name}/settings/secrets/{secret}")
+async def put_secret(name: str, secret: str, body: SecretIn, s: Session = Depends(get_db)):
+    """Add or replace one secret of this assistant. Returns it masked."""
+    h = get_host(s, name)
+    secret = secret_name(secret)
+    t = now()
+    row = s.scalar(select(HostSecret).where(HostSecret.host_id == h.id, HostSecret.name == secret))
+    if row:
+        row.value, row.updated_at = body.value, t
+    else:
+        row = HostSecret(host_id=h.id, name=secret, value=body.value, created_at=t, updated_at=t)
+        s.add(row)
+    s.commit()
+    return secret_json(row)
+
+
+@router.delete("/hosts/{name}/settings/secrets/{secret}")
+async def delete_secret(name: str, secret: str, s: Session = Depends(get_db)):
+    h = get_host(s, name)
+    row = s.scalar(
+        select(HostSecret).where(HostSecret.host_id == h.id, HostSecret.name == secret_name(secret))
+    )
+    if not row:
+        raise HTTPException(404, f"{name} has no secret {secret}")
+    s.delete(row)
+    s.commit()
+    return {"ok": True}
 
 
 @router.post("/hosts/{name}/settings/refresh")

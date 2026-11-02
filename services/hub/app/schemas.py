@@ -258,6 +258,12 @@ class TTSIn(BaseModel):
     voice: str = Field(min_length=1, max_length=40)
 
 
+class SecretIn(BaseModel):
+    """A secret of one assistant. The value is stored as given and never sent back whole."""
+
+    value: str = Field(min_length=1, max_length=4096)
+
+
 class MenuItemIn(BaseModel):
     action: str = Field(pattern=r"^[a-z][a-z-]{0,23}$")
     on: bool = True

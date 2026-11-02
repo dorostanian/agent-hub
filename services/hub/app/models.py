@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -214,3 +214,17 @@ class DeviceRequest(Base):
     origin: Mapped[str] = mapped_column(String(200))  # tailscale login and IP
     status: Mapped[str] = mapped_column(String(10), default="pending")  # approved | denied
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HostSecret(Base):
+    """A secret one assistant holds (e.g. its own API token). Shown masked, never returned whole."""
+
+    __tablename__ = "host_secrets"
+    __table_args__ = (UniqueConstraint("host_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id"), index=True)
+    name: Mapped[str] = mapped_column(String(64))  # env var style: GITHUB_TOKEN
+    value: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)

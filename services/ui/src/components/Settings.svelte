@@ -56,13 +56,13 @@
     schedules: { label: 'Jobs', icon: CalendarClock },
     rules: { label: 'Rules', icon: ScrollText },
     knowledge: { label: 'Knowledge', icon: Brain },
+    secrets: { label: 'Secrets', icon: KeyRound },
   };
   const HUB: Record<HubTab, { label: string; icon: typeof Bot }> = {
     peers: { label: 'Peers', icon: Users },
     menu: { label: 'Menu', icon: SquareMenu },
     voice: { label: 'Voice', icon: AudioLines },
     apps: { label: 'Apps', icon: LayoutGrid },
-    secrets: { label: 'Secrets', icon: KeyRound },
     pin: { label: 'PIN', icon: LockKeyhole },
     devices: { label: 'Devices', icon: Smartphone },
   };
@@ -83,6 +83,7 @@
     schedules: 'launchd jobs',
     rules: 'assistant rules',
     knowledge: 'a memory directory (set MEMORY_DIR on the node if it lives elsewhere)',
+    secrets: '',
   };
 </script>
 
@@ -140,8 +141,6 @@
           <VoiceSettings />
         {:else if hubTab === 'apps'}
           <AppsSettings />
-        {:else if hubTab === 'secrets'}
-          <SecretsSettings />
         {:else if hubTab === 'pin'}
           <PinSettings />
         {:else}
@@ -166,7 +165,7 @@
             </button>
           {/each}
         </div>
-        <div class="-mx-1.5 mt-2.5 grid grid-cols-8" role="tablist" aria-label="Assistant settings">
+        <div class="-mx-1.5 mt-2.5 grid grid-cols-9" role="tablist" aria-label="Assistant settings">
           {#each HOST_TABS as t (t)}
             {@const st = tabState(caps, t)}
             {@const T = TABS[t]}
@@ -194,6 +193,13 @@
       {:else if panel.tab === 'effort'}
         <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
           <EffortSettings {host} />
+        </div>
+        <div class="safe-bottom flex border-t border-line px-4 pt-2">
+          <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
+        </div>
+      {:else if panel.tab === 'secrets'}
+        <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
+          <SecretsSettings host={host.name} />
         </div>
         <div class="safe-bottom flex border-t border-line px-4 pt-2">
           <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>

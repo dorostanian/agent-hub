@@ -2,7 +2,8 @@ import type { AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
 import type { Answer } from './msgmenu';
-import type { SecretsStatus, TtsSettings } from './readaloud';
+import type { TtsSettings } from './readaloud';
+import type { SecretItem } from './secrets';
 import { viewQuery } from './threads';
 import type { AppLink, Command, Host, Msg, PushSettings, Thread, View } from './types';
 
@@ -83,13 +84,18 @@ export const api = {
   // settings: hub-wide under /api/settings, per assistant under /api/hosts/{name}/settings
   tts: () => req<TtsSettings>('GET', '/api/settings/tts'),
   putTts: (voice: string) => req<TtsSettings>('PUT', '/api/settings/tts', { voice }),
-  secrets: () => req<SecretsStatus>('GET', '/api/settings/secrets'),
   peers: () => req<PeerPolicy>('GET', '/api/settings/peers'),
   putPeers: (patch: PeerPatch) => req<PeerPolicy & { dropped: number }>('PUT', '/api/settings/peers', patch),
   hostSettings: (host: string) => req<HostSettings>('GET', `${h(host)}/settings`),
   refreshHost: (host: string, parts: InfoPart[]) => req<{ req: string }>('POST', `${h(host)}/settings/refresh`, { parts }),
   runJob: (host: string, job: string) => req<{ req: string }>('POST', `${h(host)}/settings/schedules/${encodeURIComponent(job)}/run`),
   reloadRules: (host: string) => req<{ req: string }>('POST', `${h(host)}/settings/rules/reload`),
+  // secrets of one assistant: names and masked values only, the hub never returns a value
+  hostSecrets: (host: string) => req<{ items: SecretItem[] }>('GET', `${h(host)}/settings/secrets`),
+  putHostSecret: (host: string, name: string, value: string) =>
+    req<SecretItem>('PUT', `${h(host)}/settings/secrets/${encodeURIComponent(name)}`, { value }),
+  deleteHostSecret: (host: string, name: string) =>
+    req<{ ok: boolean }>('DELETE', `${h(host)}/settings/secrets/${encodeURIComponent(name)}`),
   toggleConnector: (host: string, name: string, enabled: boolean) =>
     req<{ req: string }>('PUT', `${h(host)}/settings/connectors`, { name, enabled }),
   proposeFact: (host: string, change: FactChange) => req<{ req: string }>('POST', `${h(host)}/settings/knowledge`, change),

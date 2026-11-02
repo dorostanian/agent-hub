@@ -2,8 +2,8 @@
 // hub-wide peer policy. Pure helpers only, so they run under node --test.
 
 export type Capabilities = {
-  agent: 'claude' | 'opencode' | 'codex' | null;
-  providers?: ('claude' | 'opencode' | 'codex')[];
+  agent: 'claude' | 'opencode' | 'codex' | 'copilot' | null;
+  providers?: ('claude' | 'opencode' | 'codex' | 'copilot')[];
   version: string | null;
   account: boolean;
   mcp: boolean;
@@ -139,11 +139,21 @@ export type HostSettings = { host: string; capabilities: Capabilities | null; in
 
 // tabs
 
-export const HOST_TABS = ['chat', 'effort', 'host', 'account', 'connectors', 'schedules', 'rules', 'knowledge'] as const;
+export const HOST_TABS = [
+  'chat',
+  'effort',
+  'host',
+  'account',
+  'connectors',
+  'schedules',
+  'rules',
+  'knowledge',
+  'secrets',
+] as const;
 export type HostTab = (typeof HOST_TABS)[number];
 
 /** What a tab refreshes. */
-export const TAB_PARTS: Record<Exclude<HostTab, 'chat' | 'effort'>, InfoPart[]> = {
+export const TAB_PARTS: Record<Exclude<HostTab, 'chat' | 'effort' | 'secrets'>, InfoPart[]> = {
   host: ['host'],
   account: ['account', 'usage'],
   connectors: ['connectors'],
@@ -154,8 +164,8 @@ export const TAB_PARTS: Record<Exclude<HostTab, 'chat' | 'effort'>, InfoPart[]> 
 
 /** 'ok' shows the tab, 'off' greys it (the host does not report it), 'update' = older node. */
 export function tabState(caps: Capabilities | null | undefined, tab: HostTab): 'ok' | 'off' | 'update' {
-  // chat and effort live on the hub, so they show for any node
-  if (tab === 'chat' || tab === 'effort') return 'ok';
+  // chat, effort and secrets live on the hub, so they show for any node
+  if (tab === 'chat' || tab === 'effort' || tab === 'secrets') return 'ok';
   if (!caps || (tab === 'knowledge' && caps.knowledge == null)) return 'update';
   const on = {
     host: true,

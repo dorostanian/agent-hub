@@ -1,4 +1,4 @@
-"""Secrets from 1Password into the hub's .env, and their status for the Settings panel.
+"""Secrets from 1Password into the hub's .env (the hub-wide keys, e.g. GEMINI_API_KEY).
 
 Every name in `secrets.list` is read from op://assistant/agent-hub/<NAME> with `op read` and
 written into services/hub/.env (mode 0600) as NAME=value, plus a SECRETS_SYNCED_AT line.
@@ -67,20 +67,6 @@ def env_values(path: Path | None = None) -> dict[str, str | None]:
 def secret(name: str) -> str | None:
     """The current value: the .env file first (a sync takes effect at once), then the process."""
     return env_values().get(name) or os.environ.get(name) or None
-
-
-def status() -> dict:
-    """What Settings shows: names, refs, set or missing, last sync. Never a value."""
-    values = env_values()
-    return {
-        "vault": VAULT,
-        "item": ITEM,
-        "synced_at": values.get(SYNCED_AT) or None,
-        "items": [
-            {"env": n, "ref": ref(n), "set": bool(values.get(n) or os.environ.get(n))}
-            for n in declared()
-        ],
-    }
 
 
 def quote(value: str) -> str:

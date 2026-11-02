@@ -2,8 +2,6 @@
 
 export type Voice = { name: string; style: string };
 export type TtsSettings = { voice: string; voices: Voice[]; configured: boolean; model: string };
-export type SecretItem = { env: string; ref: string; set: boolean };
-export type SecretsStatus = { vault: string; item: string; synced_at: string | null; items: SecretItem[] };
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const EMOJI = /[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFF}←-⇿⌀-⏿①-⓿■-➿⤀-⥿⬀-⯿︎️‍⃣]/gu;

@@ -93,42 +93,12 @@ def test_failed_reads_are_reported_and_nothing_read_keeps_the_file(files):
     assert dotenv_values(env)["SECRETS_SYNCED_AT"] == stamp
 
 
-def test_status_never_returns_values(files, monkeypatch):
+def test_file_value_wins_over_process_env(files, monkeypatch):
     env, _ = files
-    assert vault.status() == {
-        "vault": "assistant",
-        "item": "agent-hub",
-        "synced_at": None,
-        "items": [
-            {
-                "env": "GEMINI_API_KEY",
-                "ref": "op://assistant/agent-hub/GEMINI_API_KEY",
-                "set": False,
-            },
-            {"env": "OTHER_TOKEN", "ref": "op://assistant/agent-hub/OTHER_TOKEN", "set": False},
-        ],
-    }
-    vault.upsert(env, {"GEMINI_API_KEY": SECRET, "SECRETS_SYNCED_AT": "2026-10-29T10:00:00Z"})
-    monkeypatch.setenv("OTHER_TOKEN", "from-process")
-    out = vault.status()
-    assert [i["set"] for i in out["items"]] == [True, True]
-    assert out["synced_at"] == "2026-10-29T10:00:00Z"
-    assert SECRET not in json.dumps(out) and "from-process" not in json.dumps(out)
+    vault.upsert(env, {"GEMINI_API_KEY": SECRET})
     # the file wins over the process env, so a sync works without a restart
     monkeypatch.setenv("GEMINI_API_KEY", "stale")
     assert vault.secret("GEMINI_API_KEY") == SECRET
-
-
-def test_secrets_endpoint(app, client, anon, files):
-    vault.upsert(files[0], {"GEMINI_API_KEY": SECRET})
-    r = client.get("/api/settings/secrets")
-    assert r.status_code == 200 and SECRET not in r.text
-    assert r.json()["items"][0] == {
-        "env": "GEMINI_API_KEY",
-        "ref": "op://assistant/agent-hub/GEMINI_API_KEY",
-        "set": True,
-    }
-    assert anon.get("/api/settings/secrets").status_code == 401
 
 
 def test_main_reads_with_op_value_never_on_argv_or_printed(files, fake_op, capsys):
