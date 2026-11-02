@@ -1,16 +1,31 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { ArrowLeft, Check, ChevronRight, Inbox, MessagesSquare, Plus } from '@lucide/svelte';
+  import { api } from '../lib/api';
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
-  import { LABELS, forwardText, messageText, msgRef, placeMenu, type MenuAction } from '../lib/msgmenu';
-  import { moveMessage, newThread, pinThread, select, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
+  import { LABELS, forwardText, mergeAnswers, messageText, msgRef, nextAnswer, placeMenu, type Answer, type MenuAction } from '../lib/msgmenu';
+  import { answersTo } from '../lib/receipts';
+  import { goToMessage, moveMessage, newThread, pinThread, select, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
   import { clock, copy } from '../lib/util';
   import { toggleRead } from '../lib/player.svelte';
 
   // one menu for every bubble: a popover at the pointer on desktop, a bottom sheet on touch
   const o = $derived(menu.open);
   const others = $derived(o ? store.hosts.filter((h) => h.name !== o.m.host) : []);
-  const items = $derived(o ? itemsFor(o.m, others.length) : []);
+  // "Go to answer" on the user's own message: its assistant replies in the open tab, and in a
+  // thread tab also the ones the hub knows in other threads
+  const own = $derived(!!o && o.m.id > 0 && o.m.direction === 'in' && o.m.kind !== 'peer');
+  let fetched = $state<{ id: number; list: Answer[] } | null>(null);
+  $effect(() => {
+    if (!o || !own || viewOf(o.m.host) === 'all') return;
+    const id = o.m.id;
+    api.replies(id).then((list) => (fetched = { id, list })).catch(() => {});
+  });
+  const answers = $derived(
+    o && own ? mergeAnswers(answersTo(store.messages[o.m.host] ?? [], o.m.id), fetched?.id === o.m.id ? fetched.list : []) : [],
+  );
+  const nextAt = $derived(o ? nextAnswer(menu.answerAt, o.m.id, answers.length) : 0);
+  const items = $derived(o ? itemsFor(o.m, others.length, answers.length) : []);
   const threads = $derived(o ? (store.threads[o.m.host] ?? []) : []);
   let step = $state<'main' | 'forward' | 'move'>('main');
   // "New thread…" in the move step: the title being typed (null = not open)
@@ -82,8 +97,11 @@
       step = a;
       return;
     }
+    const answer = answers[nextAt];
+    if (a === 'answer' && answer) menu.answerAt = { id: m.id, i: nextAt };
     closeMenu();
-    if (a === 'reply') {
+    if (a === 'answer' && answer) goToMessage(m.host, answer.id, answer.thread_id);
+    else if (a === 'reply') {
       store.replyTo = m;
       document.getElementById('composer-input')?.focus();
     } else if (a === 'copy') toast((await copy(text)) ? 'Copied' : 'Copy needs https');
@@ -176,6 +194,7 @@
         <button role="menuitem" class={row} onclick={() => run(a)}>
           <I size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
           <span class="flex-1">{LABELS[a]}</span>
+          {#if a === 'answer' && answers.length > 1}<span class="text-[10.5px] text-mute tabular-nums">{nextAt + 1}/{answers.length}</span>{/if}
           {#if a === 'forward' || a === 'move'}<ChevronRight size={size - 2} class="text-mute/70" />{/if}
         </button>
       {/each}

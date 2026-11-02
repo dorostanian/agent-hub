@@ -43,10 +43,17 @@ export const shownReactions = (m: ReceiptMsg) =>
 // the node's own alert when it could not confirm a message (node/main.py deliver) is no answer
 const UNCONFIRMED = /^⚠️ #[wp]\d+ may not have reached the assistant$/;
 
+type ReplyMsg = { direction: string; kind: string; reply_to: number | null; text?: string };
+const isAnswer = (m: ReplyMsg) => m.direction === 'out' && m.kind !== 'peer' && !!m.reply_to && !UNCONFIRMED.test(m.text ?? '');
+
 /** Ids of user messages the assistant replied to. */
-export function answeredIds(list: { direction: string; kind: string; reply_to: number | null; text?: string }[]) {
-  const replies = list.filter((m) => m.direction === 'out' && m.kind !== 'peer' && m.reply_to && !UNCONFIRMED.test(m.text ?? ''));
-  return new Set(replies.map((m) => m.reply_to!));
+export function answeredIds(list: ReplyMsg[]) {
+  return new Set(list.filter(isAnswer).map((m) => m.reply_to!));
+}
+
+/** The assistant's replies to message `id` in `list`, oldest first, with their thread ("Go to answer"). */
+export function answersTo(list: (ReplyMsg & { id: number; thread_id?: number | null })[], id: number) {
+  return list.filter((m) => m.reply_to === id && isAnswer(m)).map((m) => ({ id: m.id, thread_id: m.thread_id ?? null }));
 }
 
 const show = (v: unknown) => (Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v ?? ''));

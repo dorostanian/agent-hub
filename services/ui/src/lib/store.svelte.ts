@@ -412,21 +412,31 @@ export function openLink(url: string) {
   const name = host ?? store.current;
   const id = Number(/^m(\d+)$/.exec(target)?.[1]);
   if (name && id && viewOf(name) !== 'all' && !store.messages[name]?.some((m) => m.id === id)) setView(name, 'all');
-  if (target) {
-    let tries = 0;
-    const find = () => {
-      const el = document.getElementById(target);
-      if (el) {
-        el.scrollIntoView({ block: 'center' });
-        // brief highlight; remove first so a second jump to the same message plays it again
-        el.classList.remove('jump-flash');
-        void el.offsetWidth;
-        el.classList.add('jump-flash');
-      } else if (tries++ < 20) setTimeout(find, 150);
-    };
-    setTimeout(find, 100);
-  }
+  if (target) flash(target);
   if (location.search || location.hash) history.replaceState(null, '', '/');
+}
+
+/** Scroll element `target` (a message: `m12`) into view once it renders, with a brief highlight. */
+function flash(target: string) {
+  let tries = 0;
+  const find = () => {
+    const el = document.getElementById(target);
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      // brief highlight; remove first so a second jump to the same message plays it again
+      el.classList.remove('jump-flash');
+      void el.offsetWidth;
+      el.classList.add('jump-flash');
+    } else if (tries++ < 20) setTimeout(find, 150);
+  };
+  setTimeout(find, 100);
+}
+
+/** Jump to `host`'s message `id`, highlighted; when the open tab lacks it, first open its thread
+ * (`thread`, null: All). */
+export function goToMessage(host: string, id: number, thread: number | null) {
+  if (viewOf(host) !== 'all' && !store.messages[host]?.some((m) => m.id === id)) setView(host, thread ?? 'all');
+  flash(`m${id}`);
 }
 
 /** Open a ref written in one of `host`'s messages: #w12 and #p12 jump to that message, t5 opens the thread. */

@@ -1,6 +1,7 @@
 import type { AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
+import type { Answer } from './msgmenu';
 import type { SecretsStatus, TtsSettings } from './readaloud';
 import { viewQuery } from './threads';
 import type { AppLink, Command, Host, Msg, PushSettings, Thread, View } from './types';
@@ -75,6 +76,8 @@ export const api = {
   // null = back to Unsorted; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),
+  // the assistant's replies to a message, with the thread each sits in ("Go to answer")
+  replies: (id: number) => req<Answer[]>('GET', `/api/messages/${id}/replies`),
   effort: () => req<Effort>('GET', '/api/settings/effort'),
   putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents'>>) =>
     req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),

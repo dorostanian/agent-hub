@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACTIONS, applyPrefs, forwardText, htmlText, menuActions, messageText, moved, msgRef, peerPreview, normalizePrefs, placeMenu } from './msgmenu.ts';
+import { ACTIONS, applyPrefs, forwardText, htmlText, menuActions, mergeAnswers, messageText, moved, msgRef, nextAnswer, peerPreview, normalizePrefs, placeMenu } from './msgmenu.ts';
 import type { Msg } from './types.ts';
 
 const msg = (over: Partial<Msg> = {}): Msg => ({
@@ -58,6 +58,40 @@ test('assistant text message: everything but select on desktop', () => {
 
 test('own message: no read-aloud', () => {
   assert.deepEqual(menuActions(msg({ direction: 'in' }), env), ['reply', 'copy', 'forward', 'move', 'copy-id']);
+});
+
+test('go to answer: own sent messages the assistant replied to, right after reply', () => {
+  const own = msg({ direction: 'in' });
+  assert.deepEqual(menuActions(own, { ...env, answers: 2 }), ['reply', 'answer', 'copy', 'forward', 'move', 'copy-id']);
+  assert.ok(!menuActions(own, env).includes('answer'));
+  assert.ok(!menuActions(own, { ...env, answers: 0 }).includes('answer'));
+  // assistant and peer messages, and an unsent bubble, never offer it
+  assert.ok(!menuActions(msg(), { ...env, answers: 1 }).includes('answer'));
+  assert.ok(!menuActions(msg({ direction: 'in', kind: 'peer' }), { ...env, answers: 1 }).includes('answer'));
+  assert.ok(!menuActions(msg({ id: -1, direction: 'in' }), { ...env, answers: 1 }).includes('answer'));
+});
+
+test('answers from the open tab and the hub merge once each, oldest first', () => {
+  const local = [{ id: 20, thread_id: 3 }];
+  const hub = [
+    { id: 31, thread_id: 5 },
+    { id: 20, thread_id: 3 },
+  ];
+  assert.deepEqual(mergeAnswers(local, hub), [
+    { id: 20, thread_id: 3 },
+    { id: 31, thread_id: 5 },
+  ]);
+  assert.deepEqual(mergeAnswers([], []), []);
+});
+
+test('go to answer opens the first reply, then cycles on the same message', () => {
+  assert.equal(nextAnswer(null, 12, 3), 0);
+  assert.equal(nextAnswer({ id: 12, i: 0 }, 12, 3), 1);
+  assert.equal(nextAnswer({ id: 12, i: 2 }, 12, 3), 0);
+  // another message starts at its first reply; a shrunk list still lands inside it
+  assert.equal(nextAnswer({ id: 12, i: 1 }, 13, 3), 0);
+  assert.equal(nextAnswer({ id: 12, i: 4 }, 12, 2), 1);
+  assert.equal(nextAnswer({ id: 12, i: 0 }, 12, 0), 0);
 });
 
 test('peer messages are read aloud like assistant messages, both directions', () => {
@@ -128,7 +162,7 @@ test('prefs: saved order wins, unknown and duplicate entries drop, new actions a
   ];
   assert.deepEqual(
     normalizePrefs(saved).map((p) => `${p.action}:${p.on}`),
-    ['copy-id:true', 'reply:false', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true', 'pin:true'],
+    ['copy-id:true', 'reply:false', 'answer:true', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true', 'pin:true'],
   );
   assert.deepEqual(applyPrefs(['reply', 'copy', 'forward', 'copy-id'], saved), ['copy-id', 'copy', 'forward']);
 });

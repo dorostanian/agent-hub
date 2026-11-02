@@ -1,11 +1,12 @@
 import type { Msg } from './types';
 
 /** Actions of the message context menu (right-click, long-press or the ⋯ button), default order. */
-export const ACTIONS = ['reply', 'copy', 'speak', 'select', 'forward', 'move', 'pin', 'copy-id'] as const;
+export const ACTIONS = ['reply', 'answer', 'copy', 'speak', 'select', 'forward', 'move', 'pin', 'copy-id'] as const;
 export type MenuAction = (typeof ACTIONS)[number];
 
 export const LABELS: Record<MenuAction, string> = {
   reply: 'Reply',
+  answer: 'Go to answer',
   copy: 'Copy text',
   speak: 'Read aloud',
   select: 'Select text',
@@ -61,6 +62,8 @@ export type MenuEnv = {
   tts: boolean;
   /** number of other assistants to forward to */
   others: number;
+  /** assistant replies known for this message ("Go to answer" on the user's own messages) */
+  answers?: number;
 };
 
 /** Menu items that make sense for this message, in display order. */
@@ -70,6 +73,7 @@ export function menuActions(m: Msg, env: MenuEnv): MenuAction[] {
   const mine = m.direction === 'in' && m.kind !== 'peer';
   const out: MenuAction[] = [];
   if (real) out.push('reply');
+  if (real && mine && (env.answers ?? 0) > 0) out.push('answer');
   if (text) out.push('copy');
   // own words and messages that already carry audio need no read-aloud
   if (text && env.tts && !mine && !m.audio_url) out.push('speak');
@@ -101,6 +105,20 @@ export function applyPrefs(available: MenuAction[], prefs: MenuPref[]): MenuActi
 /** Composer prefill when forwarding a message to another assistant (never sent automatically). */
 export function forwardText(m: Msg, from: string): string {
   return `[forwarded from ${from} #${msgRef(m)}]\n${messageText(m)}\n\n`;
+}
+
+/** An assistant reply and the thread it sits in (null: none, shows under All). */
+export type Answer = { id: number; thread_id: number | null };
+
+/** Replies found in the open tab and by the hub (other threads), each once, oldest first. */
+export function mergeAnswers(...lists: Answer[][]): Answer[] {
+  const byId = new Map(lists.flat().map((a) => [a.id, a]));
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
+/** Which reply "Go to answer" opens: the first, then the next one each time on the same message, wrapping. */
+export function nextAnswer(last: { id: number; i: number } | null, id: number, n: number): number {
+  return last?.id === id && n > 0 ? (last.i + 1) % n : 0;
 }
 
 /** Popover position at the pointer, kept inside the viewport (flips above when there is no room below). */

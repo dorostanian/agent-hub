@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { answerText, answeredIds, receipt, shownReactions } from './receipts.ts';
+import { answerText, answeredIds, answersTo, receipt, shownReactions } from './receipts.ts';
 
 const sent = { id: 5, direction: 'in' as const, kind: 'text', reactions: [] as string[], delivered_at: null, seen_at: null };
 
@@ -32,6 +32,23 @@ test('answered ids come from assistant replies', () => {
     { direction: 'out', kind: 'text', reply_to: 5, text: '⚠️ #w5 may not have reached the assistant' },
   ];
   assert.deepEqual([...answeredIds(list)], [3]);
+});
+
+test('answers to a message: assistant replies only, with their thread', () => {
+  const list = [
+    { id: 3, direction: 'in', kind: 'text', reply_to: null },
+    { id: 4, direction: 'out', kind: 'text', reply_to: 3, thread_id: 7 },
+    { id: 5, direction: 'in', kind: 'text', reply_to: 3 },
+    { id: 6, direction: 'out', kind: 'peer', reply_to: 3 },
+    { id: 7, direction: 'out', kind: 'text', reply_to: 3, text: '⚠️ #w3 may not have reached the assistant' },
+    { id: 8, direction: 'out', kind: 'text', reply_to: 9 },
+    { id: 10, direction: 'out', kind: 'text', reply_to: 3 },
+  ];
+  assert.deepEqual(answersTo(list, 3), [
+    { id: 4, thread_id: 7 },
+    { id: 10, thread_id: null },
+  ]);
+  assert.deepEqual(answersTo(list, 4), []);
 });
 
 test('answer text for buttons, lists and forms', () => {

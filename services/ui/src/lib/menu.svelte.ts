@@ -1,8 +1,8 @@
-import { Copy, FolderInput, Forward, Hash, Pin, Reply, TextCursor, Volume2 } from '@lucide/svelte';
+import { Copy, CornerDownRight, FolderInput, Forward, Hash, Pin, Reply, TextCursor, Volume2 } from '@lucide/svelte';
 import { applyPrefs, menuActions, type MenuAction, type MenuPref } from './msgmenu';
 import type { Msg } from './types';
 
-export const ICONS = { reply: Reply, copy: Copy, speak: Volume2, select: TextCursor, forward: Forward, move: FolderInput, pin: Pin, 'copy-id': Hash };
+export const ICONS = { reply: Reply, answer: CornerDownRight, copy: Copy, speak: Volume2, select: TextCursor, forward: Forward, move: FolderInput, pin: Pin, 'copy-id': Hash };
 
 /** Message context menu state, kept apart from the main store. */
 export const menu = $state({
@@ -10,6 +10,8 @@ export const menu = $state({
   open: null as null | { m: Msg; x: number; y: number; sheet: boolean; from: HTMLElement | null },
   /** message whose bubble is selectable right now ("Select text" on touch) */
   selecting: null as number | null,
+  /** "Go to answer": the message and which of its replies it opened last, so the next pick goes on */
+  answerAt: null as null | { id: number; i: number },
   /** composer prefill, taken (and cleared) by the composer: "Forward to" */
   draft: null as string | null,
   /** hub-wide action order and on/off, synced over SSE; empty = defaults */
@@ -20,10 +22,11 @@ export function openMenu(m: Msg, x: number, y: number, sheet: boolean, from: HTM
   menu.open = { m, x, y, sheet, from };
 }
 
-/** Menu items for a message on this device, after the hub-wide prefs. `others` = assistants to forward to. */
-export function itemsFor(m: Msg, others: number): MenuAction[] {
+/** Menu items for a message on this device, after the hub-wide prefs. `others` = assistants to forward to,
+ * `answers` = assistant replies to it. */
+export function itemsFor(m: Msg, others: number, answers = 0): MenuAction[] {
   const touch = matchMedia('(pointer: coarse)').matches;
-  return applyPrefs(menuActions(m, { touch, tts: 'speechSynthesis' in window, others }), menu.prefs);
+  return applyPrefs(menuActions(m, { touch, tts: 'speechSynthesis' in window, others, answers }), menu.prefs);
 }
 
 export function closeMenu() {

@@ -382,6 +382,24 @@ async def move(mid: int, body: MoveIn, request: Request, s: Session = Depends(ge
     return {"moved": [x.id for x in moved]}
 
 
+@router.get("/messages/{mid}/replies")
+async def replies(mid: int, s: Session = Depends(get_db)):
+    """The assistant's replies to a message, oldest first, with the thread each sits in ("Go to
+    answer"). The node's own "may not have reached the assistant" alert is no answer."""
+    m = s.get(Message, mid)
+    if not m:
+        raise HTTPException(404, "message not found")
+    q = select(Message).where(
+        Message.host_id == m.host_id,
+        Message.reply_to == m.id,
+        Message.direction == "out",
+        Message.kind != "peer",
+    )
+    rows = s.scalars(q.order_by(Message.id))
+    alert = " may not have reached the assistant"
+    return [{"id": r.id, "thread_id": r.thread_id} for r in rows if not r.text.endswith(alert)]
+
+
 @router.post("/hosts/{name}/read")
 async def read(name: str, body: ReadIn, request: Request, s: Session = Depends(get_db)):
     h = get_host(s, name)
