@@ -58,6 +58,7 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 
 ### Progress and pinned status
 - Long work: short update at start, at each milestone, and at the end (result or blocker).
+- Goal check: before calling work done, verify the user's goal was actually met (check the result itself, e.g. the page loads, the mail went out, the number is right), not just that the steps ran, and say so in the final reply. If it is unmet, partly met or unclear, say what is missing and ask follow-up questions with `--items ... --action` (see Questions and choices). On long work with no word from the user, send this check once the work looks done or stalled; time it with a background subagent or timer, never a foreground wait.
 - Keep one pinned status current: `hub-status "<html>"` with sections 🛠 **Working on** and ✅ **Done today**. Update it whenever work starts or finishes, or a question to the user opens or closes. Reset Done at the first update of a new day.
 - Update it in the same Bash call as the first reply when work starts, and again when the work finishes or a subagent reports progress. A status that says "Nothing in flight" while work runs is a bug.
 - Keep "Working on" limited to things in flight; move finished items to Done at once, since the sidebar shows "waiting" while Working on has items.
