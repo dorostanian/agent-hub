@@ -18,8 +18,16 @@ BACKGROUND = re.compile(r"·\s*(\d+)\s+(?:shells?|background tasks?)\b")
 OC_BORDER = "╹▀▀▀"
 OC_BUSY = re.compile(r"esc (?:again to )?interrupt")
 OC_TOOL = re.compile(r"^\s+[→←✱%◇◈⚙] (.+)$")
-OC_BASH = re.compile(r"^\s*┃  (\$ .+)$")
+OC_BASH = re.compile(r"^\s*┃  \$ (.+)$")
 OC_BASH_RUNNING = re.compile(r"^\s*┃  [\u2800-\u28ff] (.+)$")
+# hub CLI calls carry an HTML payload: the activity line names what they do instead
+HUB_CALL = re.compile(r"^(?:cd [^&]*&&\s*)*(?:\S*/)?(hub-notify|hub-status|hub-send)\b")
+HUB_LABEL = {
+    "hub-notify": "Sending message",
+    "hub-status": "Updating status",
+    "hub-send": "Messaging peer",
+}
+TAG = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
 def tmux(*args: str) -> str:
@@ -85,6 +93,12 @@ def _chat_lines(pane: str) -> list[str]:
     return lines
 
 
+def _tool(name: str, args: str) -> str:
+    if name == "Bash" and (m := HUB_CALL.match(args)):
+        return HUB_LABEL[m.group(1)]
+    return f"{name}({args})" if args else name
+
+
 def pane_activity(pane: str) -> str:
     """Short 'what is happening now' text: spinner verb plus the latest tool call."""
     lines = _chat_lines(pane)
@@ -95,18 +109,21 @@ def pane_activity(pane: str) -> str:
             spinner = m.group(1).strip()
     for line in reversed(lines):
         if oc:
-            if m := OC_TOOL.match(line) or OC_BASH.match(line):
+            if m := OC_TOOL.match(line):
                 tool = m.group(1).strip()
+                break
+            if m := OC_BASH.match(line):
+                tool = _tool("Bash", m.group(1).strip())
                 break
             continue
         if m := TOOL_CALL.match(line):
             args = " ".join(m.group(2).split())
-            tool = f"{m.group(1).strip()}({args})" if args else m.group(1).strip()
+            tool = _tool(m.group(1).strip(), args)
             break
         if m := TOOL_SUMMARY.match(line):
             tool = m.group(1).strip()
             break
-    text = " · ".join(t for t in (spinner, tool) if t)
+    text = TAG.sub("", " · ".join(t for t in (spinner, tool) if t))
     return text if len(text) <= ACTIVITY_MAX else text[: ACTIVITY_MAX - 1] + "…"
 
 

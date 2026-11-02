@@ -186,6 +186,17 @@ def test_pane_activity():
     assert len(long) == 140 and long.endswith("…")
 
 
+def test_pane_activity_hub_calls_and_tags():
+    def act(call):
+        return pane_activity(f"⏺ {call}\n❯ ")
+
+    assert act('Bash(cd /x/agent-hub && ./hub-notify "<b>Done</b>\\n• x")') == "Sending message"
+    assert act('Bash(services/node/bin/hub-status --set "<b>Working on</b>")') == "Updating status"
+    assert act('Bash(hub-send peer "hi")') == "Messaging peer"
+    assert act("Bash(grep -n hub-notify README.md)") == "Bash(grep -n hub-notify README.md)"
+    assert act('Bash(echo "<b>bold</b> <code>x</code>")') == 'Bash(echo "bold x")'
+
+
 OC_BOX = """\
   ┃
   ┃
@@ -314,10 +325,13 @@ def test_opencode_input_line():
 def test_opencode_pane_activity():
     assert pane_activity(OC_BUSY_TOOLS) == 'Grep "hub-status" in /home/me (4 matches)'
     assert pane_activity(OC_BASH_BUSY) == (
-        "Waits thirty seconds then prints slept · $ sleep 30; echo slept"
+        "Waits thirty seconds then prints slept · Bash(sleep 30; echo slept)"
     )
     assert pane_activity(OC_QUEUED) == pane_activity(OC_BASH_BUSY)
-    assert pane_activity(OC_IDLE) == '$ hub-notify "test"'
+    assert pane_activity(OC_IDLE) == "Sending message"
+    call = "$ hub-notify $'🛠 <b>Target UI certificate</b>\\n• Run from <code>FARE/…"
+    bmw = OC_IDLE.replace('$ hub-notify "test"', call)
+    assert pane_activity(bmw) == "Sending message"
     assert pane_activity(OC_INPUT) == ""
 
 
@@ -338,7 +352,7 @@ def test_snapshot_opencode_without_transcripts(tmp_path, monkeypatch):
     monkeypatch.setattr("node.tmux.capture", lambda target: OC_BASH_BUSY)
     snap = node.snapshot()
     assert snap["master_state"] == "busy" and snap["agents"]["active"] == []
-    assert snap["activity"]["now"].endswith("$ sleep 30; echo slept")
+    assert snap["activity"]["now"].endswith("Bash(sleep 30; echo slept)")
 
 
 def test_snapshot_reports_activity(tmp_path, monkeypatch):
