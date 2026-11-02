@@ -420,7 +420,15 @@ async def control(name: str, body: ControlIn, request: Request, s: Session = Dep
         raise HTTPException(400, "agent_id required")
     if body.action == "stop_process" and not body.process_id:
         raise HTTPException(400, "process_id required")
+    if body.action == "provider" and not body.provider:
+        raise HTTPException(400, "provider required")
     payload = {
+        "provider": lambda: {
+            "cmd": "provider",
+            "provider": body.provider,
+            "ttl": RESTART_TTL,
+            "at": iso(now()),
+        },
         "interrupt": lambda: {"cmd": "interrupt"},
         # a node offline for longer must not restart the session when it comes back
         "restart": lambda: {"cmd": "restart", "ttl": RESTART_TTL, "at": iso(now())},

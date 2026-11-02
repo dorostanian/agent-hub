@@ -10,6 +10,7 @@ from tests.conftest import drain
 
 N = "/api/nodes/n1"
 CAPS = {
+    "providers": [],
     "agent": "claude",
     "version": "2.1.312",
     "account": True,

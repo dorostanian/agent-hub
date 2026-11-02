@@ -4,7 +4,7 @@
   import { api } from '../../lib/api';
   import { NAME_RE, cleanCommands, draftKey, isBlank, newCommand, validCommands } from '../../lib/commands';
   import { playBlip, setSoundOn, soundOn } from '../../lib/sound';
-  import { interrupt, restartSession, store, toast } from '../../lib/store.svelte';
+  import { control, interrupt, restartSession, store, toast } from '../../lib/store.svelte';
   import type { Command, Host } from '../../lib/types';
   import Icon, { ICON_NAMES } from '../Icon.svelte';
   import NotifySettings from '../NotifySettings.svelte';
@@ -69,12 +69,28 @@
   async function voiceReplies(on: boolean) {
     await api.putPrefs(host.name, { voice_replies: on }).catch((e) => toast(String(e)));
   }
+  const caps = $derived(host.capabilities);
+  const providerNames: Record<string, string> = { claude: 'Claude Code', opencode: 'OpenCode', codex: 'Codex' };
+  function switchProvider(provider: string) {
+    if (provider === caps?.agent) return;
+    if (confirm(`Switch ${host.name} to ${providerNames[provider]}? This stops the current turn. Each provider keeps its own conversation.`))
+      control('provider', { provider }, host.name);
+  }
   const field = 'w-full rounded-md border border-line bg-panel px-2 py-1 text-[12px] outline-none focus:border-accent/60';
 </script>
 
 <div class="scroll-thin flex-1 space-y-5 overflow-y-auto px-4 py-4">
   <div>
     <div class="text-[12.5px] font-medium">Session</div>
+    {#if caps?.providers?.length}
+      <label class="my-2 flex items-center gap-2 text-[12px]">Provider
+        <select class={field} value={caps.agent ?? 'claude'} onchange={(e) => { switchProvider(e.currentTarget.value); e.currentTarget.value = caps?.agent ?? 'claude'; }}>
+          {#each ['claude', 'opencode', 'codex'] as provider}
+            <option value={provider} disabled={!caps.providers.includes(provider as 'claude' | 'opencode' | 'codex')}>{providerNames[provider]}{caps.providers.includes(provider as 'claude' | 'opencode' | 'codex') ? '' : ' (not installed)'}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
     <div class="text-[11px] text-mute">Interrupt stops the current turn (Ctrl/Cmd+Shift+I). Restart relaunches the agent in its tmux pane on the same chat.</div>
     <div class="mt-2 flex gap-1.5">
       <button

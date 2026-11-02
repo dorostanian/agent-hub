@@ -677,7 +677,7 @@ export async function runCommand(cmd: Command, args?: string) {
 
 export async function control(
   action: string,
-  extra: { agent_id?: string; process_id?: string; text?: string } = {},
+  extra: { agent_id?: string; process_id?: string; text?: string; provider?: string } = {},
   host = store.current,
 ) {
   if (!host) return;

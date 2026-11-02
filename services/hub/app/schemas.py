@@ -83,8 +83,16 @@ class ReadIn(BaseModel):
 
 class ControlIn(BaseModel):
     action: Literal[
-        "interrupt", "restart", "compact", "stop_agent", "tell_agent", "stop_process", "raw"
+        "interrupt",
+        "restart",
+        "compact",
+        "stop_agent",
+        "tell_agent",
+        "stop_process",
+        "raw",
+        "provider",
     ]
+    provider: Literal["claude", "opencode", "codex"] | None = None
     agent_id: str | None = None
     # a background shell of the assistant session (its task id)
     process_id: str | None = Field(None, pattern=r"^[\w-]{1,64}$")
@@ -148,7 +156,8 @@ class AnswerIn(BaseModel):
 class Capabilities(BaseModel):
     """What the node can report and do; the UI hides or greys what a host does not report."""
 
-    agent: Literal["claude", "opencode"] | None = None
+    agent: Literal["claude", "opencode", "codex"] | None = None
+    providers: list[Literal["claude", "opencode", "codex"]] = []
     version: str | None = Field(None, max_length=80)
     account: bool = False
     mcp: bool = False

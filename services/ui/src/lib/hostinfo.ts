@@ -2,7 +2,8 @@
 // hub-wide peer policy. Pure helpers only, so they run under node --test.
 
 export type Capabilities = {
-  agent: 'claude' | 'opencode' | null;
+  agent: 'claude' | 'opencode' | 'codex' | null;
+  providers?: ('claude' | 'opencode' | 'codex')[];
   version: string | null;
   account: boolean;
   mcp: boolean;
