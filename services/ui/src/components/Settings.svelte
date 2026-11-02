@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Bot, Brain, CalendarClock, MessageSquare, Network, Plug, ScrollText, Server, UserRound, X } from '@lucide/svelte';
+  import { AudioLines, Bot, Brain, CalendarClock, Gauge, KeyRound, LayoutGrid, LockKeyhole, MessageSquare, Network, Plug, ScrollText, Server, Smartphone, SquareMenu, UserRound, Users, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { HOST_TABS, tabState, type HostTab } from '../lib/hostinfo';
+  import { loadHubTab, pickHubTab, saveHubTab, visibleHubTabs, type HubTab } from '../lib/hubtabs';
   import { loadHost, loadPeers, panel } from '../lib/settings.svelte';
   import { store } from '../lib/store.svelte';
   import AppsSettings from './AppsSettings.svelte';
@@ -39,7 +40,7 @@
   const s = $derived(panel.host ? panel.hosts[panel.host] : undefined);
   // fresh capabilities come with every host event; the snapshot only on load and refresh
   const caps = $derived(host?.capabilities ?? null);
-  const state = $derived(tabState(caps, panel.tab));
+  const hostState = $derived(tabState(caps, panel.tab));
 
   $effect(() => {
     const name = store.settings && panel.scope === 'assistant' ? panel.host : null;
@@ -55,6 +56,24 @@
     rules: { label: 'Rules', icon: ScrollText },
     knowledge: { label: 'Knowledge', icon: Brain },
   };
+  const HUB: Record<HubTab, { label: string; icon: typeof Bot }> = {
+    effort: { label: 'Effort', icon: Gauge },
+    peers: { label: 'Peers', icon: Users },
+    menu: { label: 'Menu', icon: SquareMenu },
+    voice: { label: 'Voice', icon: AudioLines },
+    apps: { label: 'Apps', icon: LayoutGrid },
+    secrets: { label: 'Secrets', icon: KeyRound },
+    pin: { label: 'PIN', icon: LockKeyhole },
+    devices: { label: 'Devices', icon: Smartphone },
+  };
+  const hubTabs = $derived(visibleHubTabs(store.hosts.length));
+  let hubSaved = $state(loadHubTab());
+  const hubTab = $derived(pickHubTab(hubSaved, hubTabs));
+  function pickHub(t: HubTab) {
+    hubSaved = t;
+    saveHubTab(t);
+  }
+
   const WHAT: Record<HostTab, string> = {
     chat: '',
     host: 'host details',
@@ -93,17 +112,42 @@
     </div>
 
     {#if panel.scope === 'hub'}
-      <div class="scroll-thin flex-1 space-y-6 overflow-y-auto border-t border-line px-4 py-4">
-        <div class="text-[11px] text-mute">One value for the whole app and every assistant.</div>
-        <EffortSettings />
-        <PeersSettings />
-        <!-- Message menu (hub-wide): MessageMenuSettings.svelte -->
-        <MessageMenuSettings />
-        <VoiceSettings />
-        <AppsSettings />
-        <SecretsSettings />
-        <PinSettings />
-        <DevicesSettings />
+      <div class="border-t border-line px-4 pt-2">
+        <div class="no-scrollbar -mx-1.5 flex overflow-x-auto" role="tablist" aria-label="Agent-hub settings">
+          {#each hubTabs as t (t)}
+            {@const T = HUB[t]}
+            <button
+              role="tab"
+              aria-selected={hubTab === t}
+              class="flex min-w-13 shrink-0 flex-1 flex-col items-center gap-0.5 border-b-2 px-1.5 pb-1.5 pt-1 text-[10px] tracking-tight transition-colors
+                {hubTab === t ? 'border-accent text-accent' : 'border-transparent text-mute hover:text-ink'}"
+              onclick={() => pickHub(t)}
+            >
+              <T.icon size={14} />
+              <span>{T.label}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
+        {#if hubTab === 'effort'}
+          <EffortSettings />
+        {:else if hubTab === 'peers'}
+          <PeersSettings />
+        {:else if hubTab === 'menu'}
+          <!-- Message menu (hub-wide): MessageMenuSettings.svelte -->
+          <MessageMenuSettings />
+        {:else if hubTab === 'voice'}
+          <VoiceSettings />
+        {:else if hubTab === 'apps'}
+          <AppsSettings />
+        {:else if hubTab === 'secrets'}
+          <SecretsSettings />
+        {:else if hubTab === 'pin'}
+          <PinSettings />
+        {:else}
+          <DevicesSettings />
+        {/if}
       </div>
       <div class="safe-bottom flex border-t border-line px-4 pt-2">
         <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
@@ -150,9 +194,9 @@
         </div>
       {:else}
         <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
-          {#if state === 'update'}
+          {#if hostState === 'update'}
             <Notice tone="busy">{host.name} runs an older node that does not report {caps ? WHAT[panel.tab].split(' (')[0] : 'settings'}. Update it on that laptop: <code class="font-mono">task node:update</code>.</Notice>
-          {:else if state === 'off'}
+          {:else if hostState === 'off'}
             <Notice>{host.name} does not report {WHAT[panel.tab]}.</Notice>
           {:else if !s}
             <div class="text-[11px] text-mute">Loading…</div>
