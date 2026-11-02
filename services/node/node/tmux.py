@@ -245,6 +245,20 @@ def send_key(target: str, key: str) -> None:
     tmux("send-keys", "-t", target, key)
 
 
+def confirm_model_switch(target: str, wait: float = 2.0, step: float = 0.25) -> bool:
+    """`/model` asks "Switch model?" while the prompt cache is warm; Enter picks the first
+    option, "Yes, switch to <model>". False when no such prompt showed up within `wait`."""
+    deadline = time.monotonic() + wait
+    while True:
+        pane = capture(target)
+        if "Switch model?" in pane and "Yes, switch to" in pane:
+            send_key(target, "Enter")
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(step)
+
+
 def interrupt(target: str) -> None:
     """Escape; opencode only interrupts on a second one ("esc again to interrupt")."""
     send_key(target, "Escape")

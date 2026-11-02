@@ -703,10 +703,11 @@ async def put_effort(name: str, body: EffortIn, request: Request, s: Session = D
     h = get_host(s, name)
     current = get_effort(h)
     levels = {k: getattr(body, k) or current[k] for k in ("main", "agents")}
-    if body.codex is not None:
-        levels["codex"] = body.codex.model_dump()
-    elif current.get("codex"):
-        levels["codex"] = current["codex"]
+    for key in ("codex", "claude"):
+        if (models := getattr(body, key)) is not None:
+            levels[key] = models.model_dump()
+        elif current.get(key):
+            levels[key] = current[key]
     h.effort = levels
     s.commit()
     effort = get_effort(h)

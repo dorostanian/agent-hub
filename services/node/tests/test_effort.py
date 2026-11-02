@@ -103,6 +103,89 @@ def test_effort_keeps_saved_default(tmp_path, monkeypatch):
     assert path.stat().st_mode & 0o777 == 0o600
 
 
+CLAUDE = {"main": "claude-haiku-5-5", "agents": "claude-opus-5-5"}
+
+
+def test_claude_models_switch_main_and_tell_assistant(tmp_path, sent, monkeypatch):
+    """`/model` before `/effort` (effort is kept per model); the subagent model goes to the
+    assistant as the Agent tool alias."""
+    monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: sent.append((target, "<ok>")))
+    node = make_node(tmp_path)
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh", "claude": CLAUDE}))
+    assert [t for _, t in sent] == [
+        "/model claude-haiku-5-5",
+        "<ok>",
+        "/effort low",
+        "[web] [effort] main low",
+        "[web] [effort] agents xhigh",
+        "[web] [model] agents opus",
+    ]
+
+
+def test_claude_models_typed_once_and_default_left_alone(tmp_path, sent, monkeypatch):
+    monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: False)
+    node = make_node(tmp_path)
+    for main in ("low", "medium"):  # an effort change alone does not retype the model
+        p = {"cmd": "effort", "main": main, "agents": "xhigh", "claude": CLAUDE}
+        asyncio.run(node.handle(p))
+    assert [t for _, t in sent].count("/model claude-haiku-5-5") == 1
+    sent.clear()
+    claude = {"main": "default", "agents": "default"}
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh", "claude": claude}))
+    assert [t for _, t in sent if t.startswith(("/model", "[web] [model]"))] == [
+        "[web] [model] agents default"
+    ]
+    # back to a model after another one was typed (no reply in between) types it again
+    for main in ("claude-opus-5-5", "claude-haiku-5-5"):
+        p = {"cmd": "effort", "main": "low", "agents": "xhigh", "claude": {**CLAUDE, "main": main}}
+        asyncio.run(node.handle(p))
+    assert [t for _, t in sent if t.startswith("/model")] == [
+        "/model claude-opus-5-5",
+        "/model claude-haiku-5-5",
+    ]
+
+
+def test_claude_models_ignore_unknown_ids(tmp_path, sent):
+    node = make_node(tmp_path)
+    bad = {"main": "gpt-6-luna; rm -rf /", "agents": "claude-opus-4"}
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh", "claude": bad}))
+    assert not [t for _, t in sent if "model" in t]
+
+
+def test_model_switch_keeps_saved_default_model(tmp_path, monkeypatch):
+    """`/model` saves the model as the default for new sessions; the node puts it back."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps(SETTINGS, indent=2) + "\n")
+
+    def fake_cli(target, text):
+        def write():
+            time.sleep(0.3)
+            data = json.loads(path.read_text())
+            data["model"] = text.split()[1]
+            path.write_text(json.dumps(data, indent=2) + "\n")
+
+        if text.startswith("/model"):
+            threading.Thread(target=write).start()
+
+    monkeypatch.setattr(tmux, "send_text", fake_cli)
+    monkeypatch.setattr(tmux, "capture", lambda target: "")
+    monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: False)
+    node = make_node(tmp_path, settings=path)
+    claude = {"main": "claude-sonnet-5-5", "agents": "default"}
+    asyncio.run(node.handle({"cmd": "effort", "main": None, "agents": None, "claude": claude}))
+    assert json.loads(path.read_text()) == SETTINGS
+
+
+def test_confirm_model_switch_presses_enter_on_prompt(monkeypatch):
+    keys = []
+    pane = "Switch model?\n ❯ 1. Yes, switch to Haiku 5.5\n   2. No, go back"
+    monkeypatch.setattr(tmux, "capture", lambda target: pane)
+    monkeypatch.setattr(tmux, "send_key", lambda target, key: keys.append(key))
+    assert tmux.confirm_model_switch("t", wait=0.1, step=0.05) is True and keys == ["Enter"]
+    monkeypatch.setattr(tmux, "capture", lambda target: "Set model to Haiku 5.5")
+    assert tmux.confirm_model_switch("t", wait=0.1, step=0.05) is False and keys == ["Enter"]
+
+
 def test_restore_puts_back_top_level_and_removes_added_keys(tmp_path):
     path = tmp_path / "settings.json"
     before = effort.saved_levels(SETTINGS)
@@ -110,7 +193,8 @@ def test_restore_puts_back_top_level_and_removes_added_keys(tmp_path):
     path.write_text(json.dumps(changed))
     assert effort.restore(path, before) is True
     data = json.loads(path.read_text())
-    assert data["effortLevel"] == "xhigh" and data["modelSettings"]["x"] == {}
+    assert data["effortLevel"] == "xhigh" and "x" not in data["modelSettings"]
+    assert data["model"] == "opus"
     assert effort.restore(path, before) is False  # already equal
     assert effort.keep_default(path, before, wait=0.2, step=0.05) is False
 

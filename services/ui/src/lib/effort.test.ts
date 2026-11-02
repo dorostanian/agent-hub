@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, needsYouCount, processCounts, workCount } from './effort.ts';
+import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, needsYouCount, processCounts, workCount } from './effort.ts';
 
 test('defaults: main low, agents xhigh, not saved', () => {
   assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', saved: false });
   assert.deepEqual([...LEVELS], ['low', 'medium', 'high', 'xhigh', 'max']);
+});
+
+test('Claude models: default leaves both alone, ids match the hub list', () => {
+  assert.deepEqual(DEFAULT_CLAUDE_MODELS, { main: 'default', agents: 'default' });
+  assert.deepEqual(
+    CLAUDE_MODELS.map((m) => m.id),
+    ['default', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'],
+  );
 });
 
 test('level bars, tone and validation', () => {

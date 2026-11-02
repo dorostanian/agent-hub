@@ -704,11 +704,11 @@ export async function answer(m: Msg, type: string, value: unknown) {
   }
 }
 
-export async function setEffort(host: string, levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) {
+export async function setEffort(host: string, levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex' | 'claude'>>) {
   try {
     const r = await api.putEffort(host, levels);
     const h = store.hosts.find((x) => x.name === host);
-    if (h) h.effort = { main: r.main, agents: r.agents, saved: r.saved, codex: r.codex };
+    if (h) h.effort = { main: r.main, agents: r.agents, saved: r.saved, codex: r.codex, claude: r.claude };
     toast(r.queued ? `Effort sent to ${host}` : 'Effort saved');
   } catch (e) {
     toast(String(e));

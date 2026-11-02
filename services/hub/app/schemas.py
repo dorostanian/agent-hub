@@ -235,7 +235,20 @@ class CodexModels(BaseModel):
     agents: Literal["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"] = "gpt-6.1-sol"
 
 
+ClaudeModel = Literal[
+    "default", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1"
+]
+
+
+class ClaudeModels(BaseModel):
+    """`default` leaves that model as it is."""
+
+    main: ClaudeModel = "default"
+    agents: ClaudeModel = "default"
+
+
 class EffortIn(BaseModel):
+    claude: ClaudeModels | None = None
     codex: CodexModels | None = None
     main: EffortLevel | None = None
     agents: EffortLevel | None = None

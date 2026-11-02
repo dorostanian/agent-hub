@@ -13,7 +13,25 @@ export type CodexModel = (typeof CODEX_MODELS)[number]['id'];
 export const DEFAULT_CODEX_MODELS: { main: CodexModel; agents: CodexModel } = {
   main: 'gpt-6-luna', agents: 'gpt-6.1-sol',
 };
-export type Effort = { main: Level; agents: Level; saved: boolean; codex?: { main: CodexModel; agents: CodexModel } };
+// Claude models per role; `default` leaves that model as it is (the hub sends nothing for it)
+export const CLAUDE_MODELS = [
+  { id: 'default', label: 'Default · leave as is' },
+  { id: 'claude-haiku-5-5', label: 'Haiku 5.5 · fast' },
+  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 · balanced' },
+  { id: 'claude-opus-5-5', label: 'Opus 5.5 · deep work' },
+  { id: 'claude-fable-5-1', label: 'Fable 5.1' },
+] as const;
+export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
+export const DEFAULT_CLAUDE_MODELS: { main: ClaudeModel; agents: ClaudeModel } = {
+  main: 'default', agents: 'default',
+};
+export type Effort = {
+  main: Level;
+  agents: Level;
+  saved: boolean;
+  codex?: { main: CodexModel; agents: CodexModel };
+  claude?: { main: ClaudeModel; agents: ClaudeModel };
+};
 
 export const DEFAULT_EFFORT: Effort = { main: 'low', agents: 'xhigh', saved: false };
 

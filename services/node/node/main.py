@@ -228,6 +228,8 @@ class Node:
         if cfg.token_file:
             self.client.headers["Authorization"] = f"Bearer {hub_token(cfg.token_file)}"
         self.prefs: dict = {}
+        # the main model last typed with `/model` (the hub only resends it with other changes)
+        self.main_model: str | None = None
         self.tasks: set[asyncio.Task] = set()
         self.last_activity: dict = {"text": "", "at": None}
         pat = cfg.scheduled_pattern
@@ -825,7 +827,7 @@ class Node:
         elif cmd == "prefs":
             self.prefs = p["prefs"]
         elif cmd == "effort":
-            await self.apply_effort(p.get("main"), p.get("agents"), p.get("codex"))
+            await self.apply_effort(p.get("main"), p.get("agents"), p.get("codex"), p.get("claude"))
         elif cmd == "info":
             self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
         elif cmd == "kickstart":
@@ -865,30 +867,48 @@ class Node:
         self.spawn(self.check_restarted())
 
     async def apply_effort(
-        self, main: str | None, agents_level: str | None, models: dict | None = None
+        self,
+        main: str | None,
+        agents_level: str | None,
+        models: dict | None = None,
+        claude: dict | None = None,
     ) -> None:
-        """Main level: `/effort <level>` in the session. Both levels also go to the assistant
-        as `[web] [effort] main|agents <level>`; it spawns subagents at the agents level."""
+        """Main level: `/effort <level>` in the session, after `/model <id>` when a Claude main
+        model is picked. Both levels also go to the assistant as `[web] [effort] main|agents
+        <level>`, the Claude subagent model as `[web] [model] agents <alias|default>`; it spawns
+        subagents with those."""
         if self.work and agents_level in effort.LEVELS:
             self.work.set_effort(agents_level)
         if self.cfg.assistant_dir and not self.cfg.inbox_log and self.provider() == "codex":
             await self.apply_codex_settings(main, agents_level, models)
             return
-        if main in effort.LEVELS and not self.cfg.inbox_log:
+        model = (claude or {}).get("main")
+        model = model if model in effort.CLAUDE_MODELS else None
+        if (main in effort.LEVELS or model) and not self.cfg.inbox_log:
             pane = await asyncio.to_thread(tmux.capture, self.cfg.tmux_target)
             if self.provider(pane) != "claude":
-                log.info("Provider has no Claude /effort command; skipping %s", main)
+                log.info("Provider has no Claude /effort or /model command; skipping")
             else:
-                path = self.cfg.claude_settings
+                target, path = self.cfg.tmux_target, self.cfg.claude_settings
                 before = None
                 if path and path.exists():
                     before = effort.saved_levels(effort.read_settings(path))
-                await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, f"/effort {main}")
-                if before is not None:
-                    await asyncio.to_thread(effort.keep_default, path, before)
+                if model and model != self.main_model:
+                    self.main_model = model
+                    await asyncio.to_thread(tmux.send_text, target, f"/model {model}")
+                    await asyncio.to_thread(tmux.confirm_model_switch, target)
+                    if before is not None:
+                        await asyncio.to_thread(effort.keep_default, path, before)
+                if main in effort.LEVELS:
+                    await asyncio.to_thread(tmux.send_text, target, f"/effort {main}")
+                    if before is not None:
+                        await asyncio.to_thread(effort.keep_default, path, before)
         for scope, level in (("main", main), ("agents", agents_level)):
             if level in effort.LEVELS:
                 await self.inject(f"[effort] {scope} {level}")
+        agents_model = (claude or {}).get("agents")
+        if agents_model == "default" or agents_model in effort.CLAUDE_MODELS:
+            await self.inject(f"[model] agents {effort.CLAUDE_MODELS.get(agents_model, 'default')}")
 
     async def stream_loop(self) -> None:
         backoff = 1.0

@@ -97,6 +97,22 @@ def test_codex_models_saved_queued_and_retained_on_effort_change(client):
     assert client.put(url(), json={"codex": {"main": "not-a-model"}}).status_code == 422
 
 
+def test_claude_models_saved_queued_and_kept_next_to_codex(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    models = {"main": "claude-haiku-5-5", "agents": "claude-opus-5-5"}
+    result = client.put(url(), json={"claude": models})
+    assert result.status_code == 200 and result.json()["queued"] is True
+    assert client.get(url()).json()["claude"] == models
+    assert [d for d in pending(client) if d["cmd"] == "effort"][-1]["claude"] == models
+    assert client.put(url(), json={"claude": models}).json()["queued"] is False
+    codex = {"main": "gpt-6-luna", "agents": "gpt-6.1-sol"}
+    both = client.put(url(), json={"codex": codex, "main": "high"}).json()
+    assert both["claude"] == models and both["codex"] == codex
+    partial = client.put(url(), json={"claude": {"main": "claude-fable-5-1"}}).json()
+    assert partial["claude"] == {"main": "claude-fable-5-1", "agents": "default"}
+    assert client.put(url(), json={"claude": {"main": "gpt-6-luna"}}).status_code == 422
+
+
 def test_migration_copies_hub_wide_effort_to_every_host(tmp_path):
     db = tmp_path / "hub.db"
     cfg = Config()

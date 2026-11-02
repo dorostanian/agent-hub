@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Bot, MessageSquare } from '@lucide/svelte';
-  import { CODEX_MODELS, DEFAULT_CODEX_MODELS, DEFAULT_EFFORT, LEVELS, LEVEL_HINT, levelTone, type CodexModel, type Level } from '../lib/effort';
+  import { CLAUDE_MODELS, CODEX_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_CODEX_MODELS, DEFAULT_EFFORT, LEVELS, LEVEL_HINT, levelTone, type ClaudeModel, type CodexModel, type Level } from '../lib/effort';
   import { setEffort } from '../lib/store.svelte';
   import type { Host } from '../lib/types';
   import EffortIcon from './EffortIcon.svelte';
@@ -9,6 +9,7 @@
   let busy = $state<string | null>(null);
   const effort = $derived(host.effort ?? DEFAULT_EFFORT);
   const codexOn = $derived(host.capabilities?.agent === 'codex');
+  const claudeOn = $derived(host.capabilities?.agent === 'claude');
   const rows = [
     { key: 'main', label: 'Main assistant', hint: 'Answers and routes. Keep it fast.', icon: MessageSquare },
     { key: 'agents', label: 'Subagents', hint: 'The background agents doing the real work.', icon: Bot },
@@ -17,6 +18,12 @@
   async function pickModel(key: 'main' | 'agents', model: CodexModel) {
     busy = `${key}:model`;
     await setEffort(host.name, { codex: { ...(effort.codex ?? DEFAULT_CODEX_MODELS), [key]: model } });
+    busy = null;
+  }
+
+  async function pickClaude(key: 'main' | 'agents', model: ClaudeModel) {
+    busy = `${key}:model`;
+    await setEffort(host.name, { claude: { ...(effort.claude ?? DEFAULT_CLAUDE_MODELS), [key]: model } });
     busy = null;
   }
 
@@ -30,10 +37,13 @@
 
 <div>
   <div class="mb-2">
-    <div class="text-[12.5px] font-medium">{#if codexOn}Models &amp; reasoning effort{:else}Reasoning effort{/if}</div>
+    <div class="text-[12.5px] font-medium">{#if codexOn || claudeOn}Models &amp; reasoning effort{:else}Reasoning effort{/if}</div>
     <div class="text-[11px] text-mute">
       {#if codexOn}
         For {host.name} only. Saving restarts Codex on the same conversation; current work stops.
+      {:else if claudeOn}
+        For {host.name} only, no restart. The main model switches at once (its next reply re-reads
+        the chat once); the subagent model applies to the next subagent. Default leaves a model as it is.
       {:else}
         For {host.name} only. A change goes to its node right away (on reconnect when offline).
       {/if}
@@ -57,6 +67,18 @@
               value={(effort.codex ?? DEFAULT_CODEX_MODELS)[r.key]}
               onchange={(e) => pickModel(r.key, e.currentTarget.value as CodexModel)}>
               {#each CODEX_MODELS as model}
+                <option value={model.id}>{model.label}</option>
+              {/each}
+            </select>
+          </label>
+        {:else if claudeOn}
+          <label class="mb-2 flex items-center gap-2 text-[11px] text-mute">
+            Claude model
+            <select aria-label="{r.label} Claude model" disabled={busy !== null}
+              class="min-w-0 flex-1 rounded-md border border-line bg-panel px-2 py-1.5 text-[12px] text-ink"
+              value={(effort.claude ?? DEFAULT_CLAUDE_MODELS)[r.key]}
+              onchange={(e) => pickClaude(r.key, e.currentTarget.value as ClaudeModel)}>
+              {#each CLAUDE_MODELS as model}
                 <option value={model.id}>{model.label}</option>
               {/each}
             </select>

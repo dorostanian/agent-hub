@@ -18,7 +18,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
   - `[reply to #w<N>: ...]` at the end = a reply: treat the quoted original as the context (e.g. "draft a response" = respond to that quoted message)
 - `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send that agent the message.
 - `[web] stop process <id>` = stop that background shell (dev server, tunnel, watcher) with TaskStop.
-- `[web] [effort] main <level>` / `[web] [effort] agents <level>` = the hub-wide reasoning effort (see Effort). No reply needed, not even a reaction.
+- `[web] [effort] main <level>` / `[web] [effort] agents <level>` / `[web] [model] agents <alias>` = this assistant's reasoning effort and subagent model (see Effort). No reply needed, not even a reaction.
 - `[web] [restart] ...` = the user restarted this session from the app; it resumed the same chat. Send one short "back online" message with `hub-notify` (no id), nothing else.
 - `[web] [account] ...` = the node moved this session to the other subscription after a plan usage limit (see Backup account); it resumed the same chat. Continue the task you were on without repeating finished work. No reply needed (the node already told the user).
 - `[web] [rules] re-read` = the user tapped "Reload rules" in the app: read `rules.md` and `rules.local.md` again now and follow the new version. No reply needed.
@@ -101,6 +101,7 @@ Two levels, set per assistant in the web app (Settings, Assistants, Effort): **m
 - Keep this session fast at the main level: answer, route, reply (see Stay responsive).
 - Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode. A spawn without it runs at the main level (`low`), which is wrong for real work.
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.
+- Subagent model: after `[web] [model] agents <alias>` (haiku, sonnet, opus or fable) pass `model: "<alias>"` on EVERY subagent spawn as well, until the next such line. With `default` or no such line, leave `model` out. The node switches this session's own model itself.
 
 ## Stay responsive (main session)
 The user must never wait for a message to be picked up. The main session only routes: every message gets its first reply within seconds, and the session is free again for the next one.

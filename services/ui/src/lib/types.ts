@@ -78,7 +78,7 @@ export type Host = {
   muted?: boolean;
   /** what the node reports for settings; null = older node */
   capabilities?: Capabilities | null;
-  /** this assistant's reasoning effort (and Codex models) */
+  /** this assistant's reasoning effort (and Codex or Claude models) */
   effort?: Effort;
   /** CPU and memory of the node's machine (null until the node sends it) */
   system?: SystemStats | null;
