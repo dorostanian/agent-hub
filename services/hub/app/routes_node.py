@@ -131,7 +131,7 @@ async def register(name: str, body: RegisterIn, request: Request, s: Session = D
     # an older node reports nothing: the UI shows "update node" for its settings
     h.capabilities = body.capabilities.model_dump() if body.capabilities else None
     s.commit()
-    effort = get_effort(s)
+    effort = get_effort(h)
     if "effort" not in (body.features or []):
         # an older node ignores effort commands: forget what was sent so it gets them after
         # an update

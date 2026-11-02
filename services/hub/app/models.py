@@ -27,6 +27,8 @@ class Host(Base):
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
     last_read_id: Mapped[int] = mapped_column(default=0)
     description: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # saved reasoning effort {"main", "agents", "codex"?} (None: defaults, never sent)
+    effort: Mapped[dict | None] = mapped_column(JSON)
     # effort levels last queued to this host's node ({"main", "agents"}), to skip repeats
     effort_applied: Mapped[dict | None] = mapped_column(JSON)
     # silenced on every device: no push, toast or sound (unread still counts)
@@ -140,7 +142,7 @@ class Link(Base):
 
 
 class Setting(Base):
-    """Hub-wide setting, e.g. "effort" = {"main": "low", "agents": "xhigh"}."""
+    """Hub-wide setting, e.g. "peers" or "tts"."""
 
     __tablename__ = "settings"
 

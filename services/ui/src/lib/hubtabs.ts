@@ -1,5 +1,5 @@
 /** Sub tabs of the Agent-hub settings scope, one section each. */
-export const HUB_TABS = ['effort', 'peers', 'menu', 'voice', 'apps', 'secrets', 'pin', 'devices'] as const;
+export const HUB_TABS = ['peers', 'menu', 'voice', 'apps', 'secrets', 'pin', 'devices'] as const;
 export type HubTab = (typeof HUB_TABS)[number];
 
 const KEY = 'settings-hub-tab';
@@ -11,7 +11,7 @@ export function visibleHubTabs(hostCount: number): HubTab[] {
 
 /** The saved tab if it is still shown, else the first one. */
 export function pickHubTab(saved: string | null, shown: readonly HubTab[]): HubTab {
-  return shown.find((t) => t === saved) ?? shown[0] ?? 'effort';
+  return shown.find((t) => t === saved) ?? shown[0] ?? 'menu';
 }
 
 export function loadHubTab(): string | null {

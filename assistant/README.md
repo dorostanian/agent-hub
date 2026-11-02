@@ -155,7 +155,7 @@ See the [official Codex CLI reference](https://learn.chatgpt.com/docs/developer-
 
 ### Codex models and effort
 
-**Settings → Agent-hub → Models & reasoning effort** has separate Codex model selectors
+**Settings → Assistants → (Codex host) → Effort** has separate Codex model selectors
 for the main assistant and subagents. Defaults: GPT-6 Luna / low for the coordinator,
 GPT-6.1 Sol / xhigh for delegated work. GPT-6 Astra is also selectable.
 Model choice and reasoning effort are independent. Saving resumes the Codex conversation

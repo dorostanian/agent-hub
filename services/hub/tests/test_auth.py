@@ -49,7 +49,7 @@ def test_browser_routes_locked_without_session(anon):
         ("GET", "/api/hosts/x/messages"),
         ("POST", "/api/hosts/x/messages"),
         ("POST", "/api/hosts/x/photos"),
-        ("GET", "/api/settings/effort"),
+        ("GET", "/api/hosts/x/settings/effort"),
         ("GET", "/api/hosts/x/settings"),
         ("GET", "/api/push/key"),
         ("POST", "/api/push/subscribe"),

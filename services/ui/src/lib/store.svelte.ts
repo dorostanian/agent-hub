@@ -1,6 +1,6 @@
 import { api } from './api';
 import { auth, checkAuth, type AccessRequest } from './auth.svelte';
-import { DEFAULT_EFFORT, type Effort } from './effort';
+import type { Effort } from './effort';
 import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
 import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId, resyncPush } from './push';
@@ -32,7 +32,6 @@ const ls = {
 export const store = $state({
   hosts: [] as Host[],
   links: [] as AppLink[],
-  effort: { ...DEFAULT_EFFORT } as Effort,
   current: ls.get('host') as string | null,
   // the open tab's messages only (see `view`)
   messages: {} as Record<string, Msg[]>,
@@ -463,7 +462,6 @@ function connect() {
   src.onopen = async () => {
     store.connected = true;
     api.links().then((l) => (store.links = l)).catch(() => {});
-    api.effort().then((e) => (store.effort = e)).catch(() => {});
     api.mutes().then((m) => (store.muted = m)).catch(() => {});
     api.hidden().then((h) => (store.hidden = h)).catch(() => {});
     api.requests().then((r) => (store.requests = r)).catch(() => {});
@@ -487,7 +485,6 @@ function connect() {
     es = null;
     checkAuth().then(() => auth.state === 'open' && setTimeout(() => auth.state === 'open' && connect(), 3000));
   };
-  src.addEventListener('effort', (e) => (store.effort = JSON.parse((e as MessageEvent).data)));
   src.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
   src.addEventListener('hidden', (e) => (store.hidden = JSON.parse((e as MessageEvent).data).hosts));
   src.addEventListener('device_requests', (e) => (store.requests = JSON.parse((e as MessageEvent).data).requests));
@@ -707,12 +704,12 @@ export async function answer(m: Msg, type: string, value: unknown) {
   }
 }
 
-export async function setEffort(levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) {
+export async function setEffort(host: string, levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) {
   try {
-    const r = await api.putEffort(levels);
-    store.effort = { main: r.main, agents: r.agents, saved: r.saved, codex: r.codex };
-    const n = r.queued.length;
-    toast(n ? `Effort sent to ${n} assistant${n > 1 ? 's' : ''}` : 'Effort saved');
+    const r = await api.putEffort(host, levels);
+    const h = store.hosts.find((x) => x.name === host);
+    if (h) h.effort = { main: r.main, agents: r.agents, saved: r.saved, codex: r.codex };
+    toast(r.queued ? `Effort sent to ${host}` : 'Effort saved');
   } catch (e) {
     toast(String(e));
   }

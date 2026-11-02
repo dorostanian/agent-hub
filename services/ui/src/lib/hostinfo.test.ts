@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ago,
+  HOST_TABS,
   checkedWithoutSwitches,
   connectorCounts,
   connectorGroups,
@@ -51,6 +52,9 @@ test('tab state follows capabilities; older node asks for an update', () => {
   assert.equal(tabState(null, 'host'), 'update');
   assert.equal(tabState(undefined, 'rules'), 'update');
   assert.equal(tabState(null, 'chat'), 'ok');
+  // effort is stored on the hub per assistant: always shown, right after chat
+  assert.equal(tabState(null, 'effort'), 'ok');
+  assert.equal(HOST_TABS[1], 'effort');
 });
 
 test('merge keeps other sections', () => {

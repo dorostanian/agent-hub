@@ -692,29 +692,26 @@ async def put_links(body: Links, request: Request, s: Session = Depends(get_db))
     return links
 
 
-@router.get("/settings/effort")
-async def get_effort_levels(s: Session = Depends(get_db)):
-    return get_effort(s)
+@router.get("/hosts/{name}/settings/effort")
+async def get_effort_levels(name: str, s: Session = Depends(get_db)):
+    return get_effort(get_host(s, name))
 
 
-@router.put("/settings/effort")
-async def put_effort(body: EffortIn, request: Request, s: Session = Depends(get_db)):
-    """Hub-wide levels: stored, then queued to every host whose node does not have them yet."""
-    current = get_effort(s)
+@router.put("/hosts/{name}/settings/effort")
+async def put_effort(name: str, body: EffortIn, request: Request, s: Session = Depends(get_db)):
+    """This host's levels: stored, then queued to its node unless it already has them."""
+    h = get_host(s, name)
+    current = get_effort(h)
     levels = {k: getattr(body, k) or current[k] for k in ("main", "agents")}
     if body.codex is not None:
         levels["codex"] = body.codex.model_dump()
     elif current.get("codex"):
         levels["codex"] = current["codex"]
-    row = s.get(Setting, "effort")
-    if row:
-        row.value = levels
-    else:
-        s.add(Setting(key="effort", value=levels))
+    h.effort = levels
     s.commit()
-    effort = get_effort(s)
-    queued = [h.name for h in s.scalars(select(Host)) if queue_effort(request, s, h, effort)]
-    request.app.state.broker.publish("effort", effort)
+    effort = get_effort(h)
+    queued = queue_effort(request, s, h, effort)
+    publish_host(request, s, h)
     return {**effort, "queued": queued}
 
 

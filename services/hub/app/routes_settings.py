@@ -1,9 +1,8 @@
 """Settings API for the UI, in two scopes.
 
-- Agent-hub (hub-wide, one value for every host): /api/settings/... (peers here, effort in
-  routes_ui).
+- Agent-hub (hub-wide, one value for every host): /api/settings/... (peers here).
 - Assistant (per host): /api/hosts/{name}/settings/... reads the snapshot the node pushed and
-  queues refresh or action commands for that host's node.
+  queues refresh or action commands for that host's node (effort in routes_ui).
 
 Commands queued here carry `req` (to match the node's answer) and `ttl` seconds from `at`;
 the node ignores them once expired, so a tap is never replayed hours later.

@@ -78,9 +78,8 @@ export const api = {
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),
   // the assistant's replies to a message, with the thread each sits in ("Go to answer")
   replies: (id: number) => req<Answer[]>('GET', `/api/messages/${id}/replies`),
-  effort: () => req<Effort>('GET', '/api/settings/effort'),
-  putEffort: (levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) =>
-    req<Effort & { queued: string[] }>('PUT', '/api/settings/effort', levels),
+  putEffort: (host: string, levels: Partial<Pick<Effort, 'main' | 'agents' | 'codex'>>) =>
+    req<Effort & { queued: boolean }>('PUT', `${h(host)}/settings/effort`, levels),
   // settings: hub-wide under /api/settings, per assistant under /api/hosts/{name}/settings
   tts: () => req<TtsSettings>('GET', '/api/settings/tts'),
   putTts: (voice: string) => req<TtsSettings>('PUT', '/api/settings/tts', { voice }),

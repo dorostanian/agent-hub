@@ -1,4 +1,5 @@
 import type { SystemStats } from './system';
+import type { Effort } from './effort';
 import type { Capabilities, ConnectorAlert } from './hostinfo';
 import type { MsgItem, WaitingItem } from './status';
 
@@ -77,6 +78,8 @@ export type Host = {
   muted?: boolean;
   /** what the node reports for settings; null = older node */
   capabilities?: Capabilities | null;
+  /** this assistant's reasoning effort (and Codex models) */
+  effort?: Effort;
   /** CPU and memory of the node's machine (null until the node sends it) */
   system?: SystemStats | null;
   /** connectors the last check found failing or could not check (top bar warning) */

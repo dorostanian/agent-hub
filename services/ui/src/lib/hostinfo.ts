@@ -139,11 +139,11 @@ export type HostSettings = { host: string; capabilities: Capabilities | null; in
 
 // tabs
 
-export const HOST_TABS = ['chat', 'host', 'account', 'connectors', 'schedules', 'rules', 'knowledge'] as const;
+export const HOST_TABS = ['chat', 'effort', 'host', 'account', 'connectors', 'schedules', 'rules', 'knowledge'] as const;
 export type HostTab = (typeof HOST_TABS)[number];
 
 /** What a tab refreshes. */
-export const TAB_PARTS: Record<Exclude<HostTab, 'chat'>, InfoPart[]> = {
+export const TAB_PARTS: Record<Exclude<HostTab, 'chat' | 'effort'>, InfoPart[]> = {
   host: ['host'],
   account: ['account', 'usage'],
   connectors: ['connectors'],
@@ -154,7 +154,8 @@ export const TAB_PARTS: Record<Exclude<HostTab, 'chat'>, InfoPart[]> = {
 
 /** 'ok' shows the tab, 'off' greys it (the host does not report it), 'update' = older node. */
 export function tabState(caps: Capabilities | null | undefined, tab: HostTab): 'ok' | 'off' | 'update' {
-  if (tab === 'chat') return 'ok';
+  // chat and effort live on the hub, so they show for any node
+  if (tab === 'chat' || tab === 'effort') return 'ok';
   if (!caps || (tab === 'knowledge' && caps.knowledge == null)) return 'update';
   const on = {
     host: true,

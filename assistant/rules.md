@@ -97,7 +97,7 @@ When the user asks to sort the chat history into threads:
 `hub-thread unsorted` lists only messages without a thread, so a second backfill only touches what is left.
 
 ## Effort
-Two levels, set hub-wide in the web app: **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
+Two levels, set per assistant in the web app (Settings, Assistants, Effort): **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
 - Keep this session fast at the main level: answer, route, reply (see Stay responsive).
 - Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode. A spawn without it runs at the main level (`low`), which is wrong for real work.
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.

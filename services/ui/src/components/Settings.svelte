@@ -49,6 +49,7 @@
 
   const TABS: Record<HostTab, { label: string; icon: typeof Bot }> = {
     chat: { label: 'Chat', icon: MessageSquare },
+    effort: { label: 'Effort', icon: Gauge },
     host: { label: 'Host', icon: Server },
     account: { label: 'Account', icon: UserRound },
     connectors: { label: 'Connect', icon: Plug },
@@ -57,7 +58,6 @@
     knowledge: { label: 'Knowledge', icon: Brain },
   };
   const HUB: Record<HubTab, { label: string; icon: typeof Bot }> = {
-    effort: { label: 'Effort', icon: Gauge },
     peers: { label: 'Peers', icon: Users },
     menu: { label: 'Menu', icon: SquareMenu },
     voice: { label: 'Voice', icon: AudioLines },
@@ -76,6 +76,7 @@
 
   const WHAT: Record<HostTab, string> = {
     chat: '',
+    effort: '',
     host: 'host details',
     account: 'an account (opencode or no agent CLI found)',
     connectors: 'connector health',
@@ -130,9 +131,7 @@
         </div>
       </div>
       <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
-        {#if hubTab === 'effort'}
-          <EffortSettings />
-        {:else if hubTab === 'peers'}
+        {#if hubTab === 'peers'}
           <PeersSettings />
         {:else if hubTab === 'menu'}
           <!-- Message menu (hub-wide): MessageMenuSettings.svelte -->
@@ -167,7 +166,7 @@
             </button>
           {/each}
         </div>
-        <div class="-mx-1.5 mt-2.5 grid grid-cols-7" role="tablist" aria-label="Assistant settings">
+        <div class="-mx-1.5 mt-2.5 grid grid-cols-8" role="tablist" aria-label="Assistant settings">
           {#each HOST_TABS as t (t)}
             {@const st = tabState(caps, t)}
             {@const T = TABS[t]}
@@ -191,6 +190,13 @@
       {:else if panel.tab === 'chat'}
         <div class="flex min-h-0 flex-1 flex-col border-t border-line">
           {#key host.name}<ChatSettings {host} />{/key}
+        </div>
+      {:else if panel.tab === 'effort'}
+        <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
+          <EffortSettings {host} />
+        </div>
+        <div class="safe-bottom flex border-t border-line px-4 pt-2">
+          <button class="ml-auto rounded-lg px-3 py-1.5 text-[12px] text-mute hover:bg-line/50" onclick={() => (store.settings = false)}>Close</button>
         </div>
       {:else}
         <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">

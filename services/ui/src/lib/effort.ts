@@ -1,4 +1,4 @@
-// Reasoning effort levels (hub-wide) and the host state shown in the UI.
+// Reasoning effort levels (per assistant) and the host state shown in the UI.
 
 import { isOpen, workingOnCount } from './status.ts';
 

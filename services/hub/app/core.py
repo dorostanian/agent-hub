@@ -8,11 +8,11 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from .hostinfo import connector_alerts
-from .models import Delivery, Host, Message, Setting, Thread
+from .models import Delivery, Host, Message, Thread
 from .render import plain, render
 
 ONLINE_WINDOW = timedelta(seconds=45)
-# hub-wide reasoning effort: the main session stays fast, subagents do the real work
+# reasoning effort per host: the main session stays fast, subagents do the real work
 DEFAULT_EFFORT = {"main": "low", "agents": "xhigh"}
 TITLE_MAX = 60
 # threads listed to the assistant with an unsorted message, and their title length there
@@ -118,6 +118,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "prefs": h.prefs or {},
         "muted": bool(h.muted),
         "capabilities": h.capabilities,
+        "effort": get_effort(h),
         "system": broker.system.get(h.name),
         "connector_alerts": connector_alerts(h.info),
         "unread": unread,
@@ -456,10 +457,9 @@ def user_message(
     return m
 
 
-def get_effort(s: Session) -> dict:
-    """Current levels plus `saved`: defaults only reach sessions once someone saves them."""
-    row = s.get(Setting, "effort")
-    return {**DEFAULT_EFFORT, **(row.value if row else {}), "saved": row is not None}
+def get_effort(h: Host) -> dict:
+    """The host's levels plus `saved`: defaults only reach its session once someone saves them."""
+    return {**DEFAULT_EFFORT, **(h.effort or {}), "saved": h.effort is not None}
 
 
 def queue_effort(request: Request, s: Session, h: Host, effort: dict) -> bool:

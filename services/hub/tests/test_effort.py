@@ -1,6 +1,13 @@
+import sqlite3
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+
 from tests.conftest import drain
 
 N = "/api/nodes/test-node"
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def pending(client, node="test-node"):
@@ -11,36 +18,53 @@ def effort_cmds(client, node="test-node"):
     return [(d["main"], d["agents"]) for d in pending(client, node) if d["cmd"] == "effort"]
 
 
+def url(host="test-node"):
+    return f"/api/hosts/{host}/settings/effort"
+
+
 def test_defaults_are_not_pushed_until_saved(client):
-    assert client.get("/api/settings/effort").json() == {
-        "main": "low",
-        "agents": "xhigh",
-        "saved": False,
-    }
     client.post(f"{N}/register", json={"features": ["effort"]})
+    assert client.get(url()).json() == {"main": "low", "agents": "xhigh", "saved": False}
     assert effort_cmds(client) == []
+    assert client.get(url("nope")).status_code == 404
 
 
-def test_put_queues_to_every_host_once(client, app):
+def test_put_queues_only_to_its_host_once(client, app):
     client.post(f"{N}/register", json={"features": ["effort"]})
     client.post("/api/nodes/other/register", json={"features": ["effort"]})
     q = app.state.broker.subscribe()
-    r = client.put("/api/settings/effort", json={"main": "medium"})
+    r = client.put(url(), json={"main": "medium"})
     assert r.status_code == 200
     body = r.json()
-    assert (body["main"], body["agents"], body["saved"]) == ("medium", "xhigh", True)
-    assert sorted(body["queued"]) == ["other", "test-node"]
-    assert ("effort", {"main": "medium", "agents": "xhigh", "saved": True}) in drain(q)
+    assert (body["main"], body["agents"], body["saved"], body["queued"]) == (
+        "medium",
+        "xhigh",
+        True,
+        True,
+    )
+    hosts = [d for e, d in drain(q) if e == "host" and d["name"] == "test-node"]
+    assert hosts[-1]["effort"] == {"main": "medium", "agents": "xhigh", "saved": True}
     assert effort_cmds(client) == [("medium", "xhigh")]
-    assert effort_cmds(client, "other") == [("medium", "xhigh")]
+    assert effort_cmds(client, "other") == []
+    assert client.get(url("other")).json()["saved"] is False
     # same levels again: nothing new queued
-    assert client.put("/api/settings/effort", json={"main": "medium"}).json()["queued"] == []
+    assert client.put(url(), json={"main": "medium"}).json()["queued"] is False
     assert len(effort_cmds(client)) == 1
 
 
-def test_reconnect_delivers_only_when_changed(client):
-    client.put("/api/settings/effort", json={"main": "low", "agents": "high"})
+def test_hosts_keep_their_own_levels(client):
     client.post(f"{N}/register", json={"features": ["effort"]})
+    client.post("/api/nodes/other/register", json={"features": ["effort"]})
+    client.put(url(), json={"main": "high"})
+    client.put(url("other"), json={"agents": "max"})
+    hosts = {h["name"]: h["effort"] for h in client.get("/api/hosts").json()}
+    assert (hosts["test-node"]["main"], hosts["test-node"]["agents"]) == ("high", "xhigh")
+    assert (hosts["other"]["main"], hosts["other"]["agents"]) == ("low", "max")
+
+
+def test_reconnect_delivers_only_when_changed(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    client.put(url(), json={"main": "low", "agents": "high"})
     [d] = [d for d in pending(client) if d["cmd"] == "effort"]
     client.post(f"{N}/ack", json={"ids": [d["delivery"]]})
     client.post(f"{N}/register", json={"features": ["effort"]})  # reconnect
@@ -48,28 +72,71 @@ def test_reconnect_delivers_only_when_changed(client):
 
 
 def test_old_node_gets_levels_after_update(client):
-    client.put("/api/settings/effort", json={"agents": "max"})
     client.post(f"{N}/register", json={})  # old node: no features
-    assert effort_cmds(client) == []
+    client.put(url(), json={"agents": "max"})
+    client.post(f"{N}/register", json={})  # still old: forget what was sent
     client.post(f"{N}/register", json={"features": ["effort"]})  # after node:update
-    assert effort_cmds(client) == [("low", "max")]
+    assert effort_cmds(client)[-1] == ("low", "max")
 
 
 def test_invalid_level_rejected(client):
-    assert client.put("/api/settings/effort", json={"main": "turbo"}).status_code == 422
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    assert client.put(url(), json={"main": "turbo"}).status_code == 422
 
 
 def test_codex_models_saved_queued_and_retained_on_effort_change(client):
     client.post(f"{N}/register", json={"features": ["effort"]})
     models = {"main": "gpt-6-luna", "agents": "gpt-6.1-sol"}
-    result = client.put("/api/settings/effort", json={"codex": models})
+    result = client.put(url(), json={"codex": models})
     assert result.status_code == 200
     assert result.json()["codex"] == models
-    assert client.get("/api/settings/effort").json()["codex"] == models
+    assert client.get(url()).json()["codex"] == models
     assert [d for d in pending(client) if d["cmd"] == "effort"][-1]["codex"] == models
-    changed = client.put("/api/settings/effort", json={"main": "medium"}).json()
+    changed = client.put(url(), json={"main": "medium"}).json()
     assert changed["codex"] == models and changed["main"] == "medium"
-    assert (
-        client.put("/api/settings/effort", json={"codex": {"main": "not-a-model"}}).status_code
-        == 422
+    assert client.put(url(), json={"codex": {"main": "not-a-model"}}).status_code == 422
+
+
+def test_migration_copies_hub_wide_effort_to_every_host(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0020")
+    levels = (
+        '{"main": "medium", "agents": "max",'
+        ' "codex": {"main": "gpt-6-luna", "agents": "gpt-6-astra"}}'
     )
+    with sqlite3.connect(db) as c:
+        for name in ("a", "b"):
+            c.execute(
+                "INSERT INTO hosts (name, created_at, master_state, status_html, agents, commands,"
+                " prefs, last_read_id) VALUES (?, '2026-11-01', 'idle', '', '{}', '[]', '{}', 0)",
+                (name,),
+            )
+        c.execute("INSERT INTO settings (key, value) VALUES ('effort', ?)", (levels,))
+        c.execute("INSERT INTO settings (key, value) VALUES ('peers', '{}')")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        rows = dict(c.execute("SELECT name, effort FROM hosts"))
+        assert rows == {"a": levels, "b": levels}
+        assert [k for (k,) in c.execute("SELECT key FROM settings")] == ["peers"]
+    command.downgrade(cfg, "0020")
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT value FROM settings WHERE key = 'effort'").fetchone() == (levels,)
+
+
+def test_migration_without_saved_effort_leaves_hosts_on_defaults(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0020")
+    with sqlite3.connect(db) as c:
+        c.execute(
+            "INSERT INTO hosts (name, created_at, master_state, status_html, agents, commands,"
+            " prefs, last_read_id) VALUES ('a', '2026-11-01', 'idle', '', '{}', '[]', '{}', 0)"
+        )
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT effort FROM hosts").fetchone() == (None,)

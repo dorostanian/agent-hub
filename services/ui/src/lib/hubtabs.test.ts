@@ -10,9 +10,10 @@ test('peers tab only with two or more hosts', () => {
 
 test('saved tab is kept while shown, else the first tab', () => {
   assert.equal(pickHubTab('voice', HUB_TABS), 'voice');
-  assert.equal(pickHubTab('peers', visibleHubTabs(1)), 'effort');
-  assert.equal(pickHubTab('nope', HUB_TABS), 'effort');
-  assert.equal(pickHubTab(null, HUB_TABS), 'effort');
+  assert.equal(pickHubTab('peers', visibleHubTabs(1)), 'menu');
+  assert.equal(pickHubTab('effort', visibleHubTabs(1)), 'menu'); // moved to the assistant tabs
+  assert.equal(pickHubTab('nope', HUB_TABS), 'peers');
+  assert.equal(pickHubTab(null, HUB_TABS), 'peers');
 });
 
 test('storage errors are swallowed', () => {
