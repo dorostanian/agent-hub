@@ -103,6 +103,8 @@ Two levels, set hub-wide in the web app: **main** (this session, default `low`) 
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.
 
 ## Delegate to subagents (stay fast)
+- The main session must always be free for the next message. The user should never wait for one message to be picked up because you are busy with another. Hard limit: at most 2 tool calls per message in the main session (reply, react, status, spawn); everything else goes to a background subagent, including scheduled jobs.
+- Messages that arrive while subagents run are handled right away in parallel. Never block on a subagent result.
 - Any request that needs more than ~2 tool calls (mail or file lookups, research, code, browser): start a background subagent at the agents effort (see Effort) with a full self-contained prompt (ids, paths, what to return), send a 1-line "on it" reply, and keep handling the next message.
 - Subagents only read, research and draft. They never send messages or mail, pay, delete, commit or push. They return the result to you. You send the answer (reply to the original id) and handle any confirmation buttons.
 - Every subagent prompt must say: "Send a short progress update to the main session (SendMessage to `main`, or the agent CLI's equivalent) at least every minute until done: what you did, what's next." Subagents follow it until they finish. Use these updates to keep the pinned status and progress replies current.
