@@ -63,7 +63,9 @@ export const api = {
   threads: (host: string) => req<Thread[]>('GET', `${h(host)}/threads`),
   createThread: (host: string, title: string) => req<Thread>('POST', `${h(host)}/threads`, { title }),
   renameThread: (id: number, title: string) => req<Thread>('PUT', `/api/threads/${id}`, { title }),
-  deleteThread: (id: number) => req<{ ok: boolean; moved: number }>('DELETE', `/api/threads/${id}`),
+  // messages: delete them too, else they go back to no thread (under All)
+  deleteThread: (id: number, messages = false) =>
+    req<{ ok: boolean; moved?: number; deleted?: number }>('DELETE', `/api/threads/${id}${messages ? '?messages=true' : ''}`),
   // every message of thread `id` moves to `into`, then `id` is deleted; returns the target
   mergeThread: (id: number, into: number) =>
     req<Thread & { moved: number }>('POST', `/api/threads/${id}/merge`, { into }),

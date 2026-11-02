@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, unreadFirst, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, unreadFirst, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -92,6 +92,22 @@ test('mergeNote names both threads and the message count', () => {
     mergeNote([thread({ count: 2 }), thread({ title: 'Car', count: 1 })], { title: 'Hub' }),
     '3 messages move from "Tax return", "Car" into "Hub", "Tax return", "Car" are removed.',
   );
+});
+
+test('deleteNote names the thread and its message count', () => {
+  assert.equal(deleteNote(thread()), '"Tax return" has no messages.');
+  assert.match(deleteNote(thread({ count: 1 })), /^"Tax return" has 1 message\. Delete it with the thread, or keep it under All\. /);
+  assert.equal(
+    deleteNote(thread({ count: 12 })),
+    '"Tax return" has 12 messages. Delete them with the thread, or keep them under All. Deleted messages and their files cannot be restored.',
+  );
+});
+
+test('dropMessages removes the deleted ids and keeps the list when none are in it', () => {
+  const list = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  assert.deepEqual(dropMessages(list, [2, 9]), [{ id: 1 }, { id: 3 }]);
+  assert.equal(dropMessages(list, [7, 8]), list);
+  assert.deepEqual(dropMessages(list, [1, 2, 3]), []);
 });
 
 test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {

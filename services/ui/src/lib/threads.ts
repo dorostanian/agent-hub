@@ -46,6 +46,19 @@ export function mergeNote(from: Pick<Thread, 'title' | 'count'>[], into: Pick<Th
   return `${n} from ${names} into "${into.title}", ${names} ${from.length === 1 ? 'is' : 'are'} removed.`;
 }
 
+/** What the delete dialog says about the thread: its title and how many messages go with it. */
+export function deleteNote(t: Pick<Thread, 'title' | 'count'>): string {
+  if (!t.count) return `"${t.title}" has no messages.`;
+  const [n, it] = t.count === 1 ? ['1 message', 'it'] : [`${t.count} messages`, 'them'];
+  return `"${t.title}" has ${n}. Delete ${it} with the thread, or keep ${it} under All. Deleted messages and their files cannot be restored.`;
+}
+
+/** The list without the deleted messages (the same list when none of them is in it). */
+export function dropMessages<T extends { id: number }>(list: T[], ids: number[]): T[] {
+  const gone = new Set(ids);
+  return list.some((m) => gone.has(m.id)) ? list.filter((m) => !gone.has(m.id)) : list;
+}
+
 /** ⌘/Ctrl + A outside text fields opens the All tab (inside one it still selects all). */
 export function isAllShortcut(
   e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>,

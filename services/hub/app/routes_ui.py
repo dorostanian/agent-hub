@@ -38,7 +38,7 @@ from .core import (
     title_taken,
     user_message,
 )
-from .models import Host, Link, Message, Setting, Thread
+from .models import Delivery, Host, Link, Message, Setting, Thread
 from .schemas import (
     AnswerIn,
     Commands,
@@ -284,14 +284,59 @@ async def rename_thread(tid: int, body: ThreadIn, request: Request, s: Session =
     return thread_json(s, h, t)
 
 
+def message_files(request: Request, rows: list[Message]) -> list[Path]:
+    """What these messages keep on disk: voice, photos, attachments and read-aloud audio."""
+    media: Path = request.app.state.media_dir
+    urls = [m.audio_url for m in rows if m.audio_url]
+    urls += [u for m in rows for u in m.images or []]
+    urls += [f.get("url") or "" for m in rows for f in m.files or []]
+    paths = [media / Path(u).name for u in urls if u.startswith("/media/")]
+    # the read-aloud cache: <message id>-<voice>-<digest>.wav
+    tts: Path = request.app.state.speech.dir
+    ids = {str(m.id) for m in rows}
+    if tts.is_dir():
+        paths += [p for p in tts.iterdir() if p.name.split("-", 1)[0] in ids]
+    return paths
+
+
+def delete_with_messages(
+    request: Request, s: Session, h: Host, t: Thread, rows: list[Message]
+) -> dict:
+    """The thread and its messages go, with their files and their deliveries the node has not
+    picked up yet (only message commands carry an "id"). Every device drops them."""
+    ids = [m.id for m in rows]
+    files = message_files(request, rows)
+    pending = select(Delivery).where(Delivery.host_id == h.id, Delivery.acked_at.is_(None))
+    for d in s.scalars(pending):
+        if d.payload.get("id") in ids:
+            s.delete(d)
+    for m in rows:
+        s.delete(m)
+    s.delete(t)
+    s.commit()
+    for p in files:
+        p.unlink(missing_ok=True)
+    request.app.state.broker.publish(
+        "messages_deleted", {"host": h.name, "thread_id": t.id, "ids": ids}
+    )
+    publish_threads(request, s, h)
+    publish_host(request, s, h)
+    return {"ok": True, "deleted": len(ids)}
+
+
 @router.delete("/threads/{tid}")
-async def delete_thread(tid: int, request: Request, s: Session = Depends(get_db)):
-    """The thread goes; its messages go back to Unsorted."""
+async def delete_thread(
+    tid: int, request: Request, messages: bool = False, s: Session = Depends(get_db)
+):
+    """The thread goes; its messages go back to Unsorted, or with `messages=true` they are
+    deleted too."""
     t = s.get(Thread, tid)
     if not t:
         raise HTTPException(404, "thread not found")
     h = s.get(Host, t.host_id)
     moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
+    if messages:
+        return delete_with_messages(request, s, h, t, moved)
     for m in moved:
         m.thread_id = None
     s.delete(t)

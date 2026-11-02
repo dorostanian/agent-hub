@@ -6,7 +6,7 @@ import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId, resyncPush } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
-import { bumpThread, cleanTitle, inView, parseView, sortThreads } from './threads';
+import { bumpThread, cleanTitle, dropMessages, inView, parseView, sortThreads } from './threads';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import type { Ref, RefOpts } from './links';
@@ -291,12 +291,14 @@ export async function renameThread(host: string, t: Thread, title: string) {
   }
 }
 
-export async function deleteThread(host: string, t: Thread) {
-  if (!confirm(`Delete the thread "${t.title}"? Its messages go back to Unsorted.`)) return;
+/** Delete a thread (confirmed in the delete dialog): its messages go with it (`messages`), else
+ * back to no thread (under All). */
+export async function deleteThread(host: string, t: Thread, messages = false) {
   movingHere = true;
   try {
-    await api.deleteThread(t.id);
+    const r = await api.deleteThread(t.id, messages);
     setThreads(host, (store.threads[host] ?? []).filter((x) => x.id !== t.id));
+    if (messages) toast(`Deleted "${t.title}" and ${r.deleted === 1 ? '1 message' : `${r.deleted ?? 0} messages`}`);
   } catch (e) {
     toast(String(e));
   } finally {
@@ -493,6 +495,14 @@ function connect() {
     announce(m);
     upsertMsg(m);
   });
+  src.addEventListener('messages_deleted', (e) => onDeleted(JSON.parse((e as MessageEvent).data)));
+}
+
+/** A thread was deleted with its messages (on any device): they leave the chat and the reply box. */
+function onDeleted(d: { host: string; ids: number[] }) {
+  const list = store.messages[d.host];
+  if (list) store.messages[d.host] = dropMessages(list, d.ids);
+  if (store.replyTo?.host === d.host && d.ids.includes(store.replyTo.id)) store.replyTo = null;
 }
 
 /** Once at startup; the data comes with start() after the PIN lock says this device is open. */

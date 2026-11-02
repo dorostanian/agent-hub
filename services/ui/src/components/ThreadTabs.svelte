@@ -1,9 +1,10 @@
 <script lang="ts">
   import { Layers, Merge, Plus, Trash2 } from '@lucide/svelte';
-  import { currentHost, deleteThread, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
+  import { currentHost, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
   import { hasNew, mergeTargets, unreadFirst } from '../lib/threads';
   import { longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
+  import DeleteThread from './DeleteThread.svelte';
   import MergeThreads from './MergeThreads.svelte';
 
   // All · threads (unread first, then most messages) · +; a dot marks unseen assistant messages;
@@ -19,6 +20,9 @@
   let draft = $state('');
   // the merge dialog, open with this thread picked first
   let merging = $state<number | null>(null);
+  // the delete dialog, for this thread (gone when the thread is: deleted on another device)
+  let deleting = $state<number | null>(null);
+  const doomed = $derived(threads.find((t) => t.id === deleting));
   let strip: HTMLElement | undefined = $state();
 
   // another assistant has its own threads: close the merge dialog
@@ -27,6 +31,7 @@
   $effect(() => {
     void hostName;
     merging = null;
+    deleting = null;
   });
 
   // the open tab stays in sight
@@ -60,7 +65,7 @@
 
   function remove(t: Thread) {
     editing = null;
-    if (host) deleteThread(host.name, t);
+    deleting = t.id;
   }
 
   // the open thread first, else the first in the strip
@@ -114,7 +119,7 @@
             class="rounded-full p-1 text-mute hover:text-danger"
             onmousedown={(e) => e.preventDefault()}
             onclick={() => remove(t)}
-            title="Delete thread (its messages stay under All)"
+            title="Delete thread (with its messages, or keep them under All)"
             aria-label="Delete thread"
           ><Trash2 size={12} /></button>
         </span>
@@ -149,5 +154,8 @@
   </nav>
   {#if merging !== null}
     <MergeThreads host={host.name} {threads} start={merging} onclose={() => (merging = null)} />
+  {/if}
+  {#if doomed}
+    <DeleteThread host={host.name} thread={doomed} onclose={() => (deleting = null)} />
   {/if}
 {/if}

@@ -258,6 +258,52 @@ def test_delete_thread_unsorts_its_messages(client, app):
     assert client.delete(f"/api/threads/{tax['id']}").status_code == 404
 
 
+def test_delete_thread_with_its_messages(client, app):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    ack_all(client)
+    voice = {"file": ("v.webm", b"abc", "audio/webm")}
+    v = client.post(f"{H}/voice", files=voice, data={"thread_id": str(tax["id"])}).json()
+    photo = {"files": ("p.png", b"\x89PNG", "image/png")}
+    p = client.post(f"{H}/photos", files=photo, data={"thread_id": str(tax["id"])}).json()
+    asked = notify(client, "pay?", thread=tax["id"], action=True, buttons=[["Paid"]])
+    pdf = {"file": ("a.pdf", b"%PDF", "application/pdf")}
+    asked = client.post(f"{N}/messages/{asked['id']}/files", files=pdf).json()
+    keep = send(client, "lease", thread_id=car["id"])
+    keep_photo = client.post(f"{H}/photos", files=photo, data={"thread_id": str(car["id"])}).json()
+    tts = app.state.speech.dir
+    tts.mkdir(parents=True, exist_ok=True)
+    (tts / f"{asked['id']}-Kore-x.wav").write_bytes(b"w")
+    (tts / f"{keep['id']}-Kore-x.wav").write_bytes(b"w")
+    media = app.state.media_dir
+    gone = [v["audio_url"], p["images"][0], asked["files"][0]["url"]]
+    assert all((media / u.split("/")[-1]).is_file() for u in gone)
+    assert client.get(f"{H}/messages").json()[-1]["id"] == keep_photo["id"]
+    assert [m["id"] for m in client.get("/api/hosts").json()[0]["actions"]] == [asked["id"]]
+
+    q = app.state.broker.subscribe()
+    r = client.delete(f"/api/threads/{tax['id']}", params={"messages": "true"})
+    assert r.json() == {"ok": True, "deleted": 3}
+    events = drain(q)
+    ids = [v["id"], p["id"], asked["id"]]
+    assert events[0] == (
+        "messages_deleted",
+        {"host": "test-node", "thread_id": tax["id"], "ids": ids},
+    )
+    assert [e for e, _ in events[1:]] == ["threads", "host"]
+    assert [t["id"] for t in events[1][1]["threads"]] == [car["id"]]
+    assert events[2][1]["actions"] == []
+    left = client.get(f"{H}/messages").json()
+    assert [m["id"] for m in left] == [keep["id"], keep_photo["id"]]
+    assert not any((media / u.split("/")[-1]).exists() for u in gone)
+    assert (media / keep_photo["images"][0].split("/")[-1]).is_file()
+    assert sorted(x.name for x in tts.iterdir()) == [f"{keep['id']}-Kore-x.wav"]
+    # the node never gets the deleted messages it had not picked up yet; the others still come
+    assert [d["id"] for d in pending(client)] == [keep["id"], keep_photo["id"]]
+    again = client.delete(f"/api/threads/{tax['id']}", params={"messages": "true"})
+    assert again.status_code == 404
+
+
 def test_merge_thread_moves_messages_and_deletes_it(client, app):
     setup(client)
     tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
