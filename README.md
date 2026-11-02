@@ -10,7 +10,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Clickable links: bare web links in messages, the status card and items open in a new tab (inline code that is only a link too); `#w<id>` and `#p<id>` jump to that message, `t<id>` opens that thread (when it exists). Other code stays click-to-copy
 - Answered buttons, lists, forms and inline items collapse into one "✓ <choice>" line (kept after a reload and on every device)
 - Read receipts under your own messages: ✓ delivered (the node got it), 👀 seen (it is in the agent's transcript), 👨‍💻 working (the assistant's `hub-react`), 👌 answered (it replied); see [Delivery confirmation](#delivery-confirmation)
-- Per-item actions inside a message (`hub-notify --items`): one compact row per item with its own buttons and an optional reply box; each item is answered on its own and stays answered after a reload
+- Per-item actions inside a message (`hub-notify --items`): one compact row per item with its own buttons and an optional reply box; each item is answered on its own and stays answered after a reload. The answer shows as a reply to the message, quoting the item (tap the quote to jump to it)
 - Questions always come with choices: `hub-notify` refuses a message with a "?" (outside `<pre>`/`<code>`) unless it has buttons, `--items`, `--form` or `--select`
 - Message menu: right-click (desktop), long-press (touch) or the ⋯ button on a message for reply, go to answer, copy text, read aloud, select text (touch), forward to another assistant (prefills that chat, never sends) and copy message id; actions and their order are set hub-wide in settings (`GET/PUT /api/settings/msgmenu`). Go to answer shows on your own messages the assistant replied to: it scrolls to the reply and highlights it, opening the reply's thread first when it sits in another one; with several replies the item shows which one is next (`1/3`) and each pick goes on to the next. API: `GET /api/messages/{id}/replies` (the assistant's replies with their thread)
 - Settings in two scopes: **Agent-hub** (one value for the whole app: reasoning effort, assistant-to-assistant policy, message menu, apps; `/api/settings/...`) and **Assistants** (per host, picked in the panel: chat options and commands, plus read-only Host, Account with usage, Connectors with health by category ([Connectors](#connectors)), Jobs with "Run now" for brief, check-in and mail-watch, Rules with "Reload rules", and Knowledge: the assistant's memory facts to search, open, add, edit or delete, applied only after you confirm in chat; `/api/hosts/{name}/settings/...`)
@@ -75,8 +75,8 @@ deploy/  launchd templates for the node and Caddy, caddy/ for the hub's own doma
   [web] [#w13] [button] Yes [reply to #w11: Deploy now?]
   [web] [#w14] [form] {"qty":2,"gift":true}
   [web] [#w15] [select] alpha, gamma
-  [web] [#w18] [item] [button] Snooze [re: VAT Q3 €22,543]
-  [web] [#w19] [item] [reply] paid via bunq [re: Dentist invoice]
+  [web] [#w18] [item] [button] Snooze [re: VAT Q3 €22,543] [reply to #w10: Mail]
+  [web] [#w19] [item] [reply] paid via bunq [re: Dentist invoice] [reply to #w10: Mail]
   [web] [#w16] [voice] transcript of the voice note
   [web] [#w17] [photo] /abs/path/w17-1.jpg /abs/path/w17-2.png optional caption
   [web] [#w23] [file] /abs/path/files/w23/Lease_contract.pdf optional caption
@@ -350,8 +350,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - Attach files: `hub-notify "📎 <b>Report</b>" <id> --file /abs/report.pdf` (repeat `--file`, max 25 MB each).
 - Per-item decisions in one reply (mail checks, lists of things to decide):
   `hub-notify "📬 <b>Mail</b>" <id> --items '[{"text":"VAT Q3 €22,543","buttons":["Pay reminder","Snooze"],"input":true}]'`
-  (`input` adds a reply box). A tap arrives as `[web] [#w<id>] [item] [button] Snooze [re: VAT Q3 €22,543]`,
-  a typed reply as `[web] [#w<id>] [item] [reply] <text> [re: VAT Q3 €22,543]`. One answer per item.
+  (`input` adds a reply box). A tap arrives as `[web] [#w<id>] [item] [button] Snooze [re: VAT Q3 €22,543] [reply to #w<N>: ...]`,
+  a typed reply as `[web] [#w<id>] [item] [reply] <text> [re: VAT Q3 €22,543] [reply to #w<N>: ...]`. One answer per item.
   Items still waiting on the user also go in the pinned status `--waiting` list.
 - Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Done today</b>\n• ..."`.
   Waiting-on-you items never go in the HTML but in `--waiting '[{"text":"VAT Q3","buttons":["Paid","Remind me tomorrow"],"due":"2026-10-31","context":"accountant mail"}]'`

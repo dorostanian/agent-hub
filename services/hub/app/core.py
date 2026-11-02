@@ -406,10 +406,12 @@ def user_message(
     thread_id: int | None = None,
     sort: bool = False,
     files: list[dict] | None = None,
+    deliver: str | None = None,
 ) -> Message:
     """Store a user-to-agent message and queue it for the node. Its thread: the one given,
     else the one of the message it replies to, else none (Unsorted). `sort`: an unsorted
-    message asks the assistant to sort it (typed, voice, photo and file messages only)."""
+    message asks the assistant to sort it (typed, voice, photo and file messages only).
+    `deliver`: the text the assistant gets when it needs more than the bubble shows."""
     ctx = reply_context(s, h, reply_to)
     target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
     if thread_id is not None:
@@ -437,7 +439,8 @@ def user_message(
     s.commit()
     publish_msg(request, m, h)
     ctx |= thread_context(s, h, thread, sort)
-    if target and target.direction == "out":
+    # an item answer closes the message once every item is answered (close_when_all_answered)
+    if target and target.direction == "out" and kind not in ("item", "item_reply"):
         close_action(request, s, target, h)
     if kind == "voice":
         enqueue(request, s, h, {"cmd": "voice", "id": m.id, "audio_url": audio_url, **ctx})
@@ -448,7 +451,8 @@ def user_message(
         payload = {"cmd": "file", "id": m.id, "files": files, "text": text, **ctx}
         enqueue(request, s, h, payload)
     else:
-        enqueue(request, s, h, {"cmd": "deliver", "id": m.id, "kind": kind, "text": text, **ctx})
+        payload = {"cmd": "deliver", "id": m.id, "kind": kind, "text": deliver or text, **ctx}
+        enqueue(request, s, h, payload)
     return m
 
 

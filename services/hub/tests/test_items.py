@@ -42,9 +42,11 @@ def test_item_tap_delivered_and_persisted(client, app):
     assert r["message"]["items"][1]["answer"] is None
     sent = r["sent"]
     assert sent["direction"] == "in" and sent["kind"] == "item"
-    assert sent["text"] == "Snooze [re: VAT Q3 €22,543]" and sent["reply_to"] is None
+    # a reply to the message showing only the label; the assistant also gets the item text
+    assert sent["text"] == "Snooze" and sent["reply_to"] == m["id"]
     [d] = pending(client)
     assert d["cmd"] == "deliver" and d["kind"] == "item" and d["id"] == sent["id"]
+    assert d["text"] == "Snooze [re: VAT Q3 €22,543]" and d["reply_to"] == m["id"]
     # the answered state goes out live and survives a reload
     events = []
     while not q.empty():
@@ -64,9 +66,10 @@ def test_item_reply_delivered_and_locks(client):
     r = client.post(f"/api/messages/{m['id']}/items/reply", json=body).json()
     assert r["message"]["items"][0]["reply"] == "paid via bunq, yesterday"
     assert r["sent"]["kind"] == "item_reply"
-    assert r["sent"]["text"] == "paid via bunq, yesterday [re: VAT Q3 €22,543]"
+    assert r["sent"]["text"] == "paid via bunq, yesterday" and r["sent"]["reply_to"] == m["id"]
     [d] = pending(client)
     assert d["kind"] == "item_reply"
+    assert d["text"] == "paid via bunq, yesterday [re: VAT Q3 €22,543]"
     tap = {"item": 0, "label": "Snooze", "text": "VAT Q3 €22,543"}
     assert client.post(f"/api/messages/{m['id']}/items/tap", json=tap).status_code == 409
 

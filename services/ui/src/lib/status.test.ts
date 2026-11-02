@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   actionOpen,
+  answeredItem,
   arrived,
   bell,
   bellKeys,
@@ -297,6 +298,19 @@ test('card kind and answered state', () => {
     { id: 4, direction: 'out', kind: 'text', reply_to: 2 },
   ];
   assert.deepEqual([...repliedIds(list)], [1]);
+  // an item answer replies to one item only: its message is not answered by it
+  assert.deepEqual([...repliedIds([{ id: 5, direction: 'in', kind: 'item', reply_to: 1 }])], []);
+});
+
+test('answeredItem: an item answer quotes the one item it answers', () => {
+  const quoted = { items: [item('VAT Q3', { answer: 'Paid' }), item('Dentist', { reply: 'done' }), item('Gym')] };
+  assert.equal(answeredItem({ kind: 'item', text: 'Paid' }, quoted)?.text, 'VAT Q3');
+  assert.equal(answeredItem({ kind: 'item_reply', text: 'done' }, quoted)?.text, 'Dentist');
+  assert.equal(answeredItem({ kind: 'button', text: 'Paid' }, quoted), undefined);
+  assert.equal(answeredItem({ kind: 'item', text: 'Paid' }, undefined), undefined);
+  // two items with the same answer: the message is quoted instead
+  const twice = { items: [item('A', { answer: 'Ok' }), item('B', { answer: 'Ok' })] };
+  assert.equal(answeredItem({ kind: 'item', text: 'Ok' }, twice), undefined);
 });
 
 test('workingOnStale: idle with no activity, finished subagent or status update for 5 minutes', () => {

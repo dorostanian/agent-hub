@@ -147,9 +147,24 @@ export const cardKind = (m: ActionMsg): 'action' | 'question' | 'plain' =>
 export const msgAnswered = (m: ActionMsg, replied: boolean) =>
   !!m.answer || replied || !!m.done_at || (!!m.items?.length && !m.items.some(isOpen));
 
-/** Ids of assistant messages the user replied to (taps on buttons reply too). */
+const ITEM_ANSWERS = ['item', 'item_reply'];
+
+/** Ids of assistant messages the user replied to (taps on buttons reply too). An item answer
+ * covers one item only: msgAnswered counts the items itself. */
 export const repliedIds = (list: ActionMsg[]) =>
-  new Set(list.filter((m) => m.direction === 'in' && m.kind !== 'peer' && m.reply_to).map((m) => m.reply_to!));
+  new Set(
+    list
+      .filter((m) => m.direction === 'in' && m.kind !== 'peer' && !ITEM_ANSWERS.includes(m.kind ?? '') && m.reply_to)
+      .map((m) => m.reply_to!),
+  );
+
+/** The item an item answer replies to, for its quote: the only item of the quoted message
+ * answered with that text (none when two items got the same answer). */
+export function answeredItem(m: { kind?: string; text?: string }, quoted?: { items?: MsgItem[] | null }) {
+  if (!ITEM_ANSWERS.includes(m.kind ?? '')) return undefined;
+  const hits = (quoted?.items ?? []).filter((i) => (m.kind === 'item' ? i.answer : i.reply) === m.text);
+  return hits.length === 1 ? hits[0] : undefined;
+}
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH =

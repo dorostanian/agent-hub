@@ -558,7 +558,8 @@ def close_when_all_answered(request: Request, s: Session, m: Message, h: Host) -
 
 @router.post("/messages/{mid}/items/tap")
 async def item_tap(mid: int, body: StatusTapIn, request: Request, s: Session = Depends(get_db)):
-    """A button on an item inside a message: sent like a status tap, with the item text."""
+    """A button on an item inside a message: a reply to the message showing the label; the
+    assistant also gets the item text, like a status tap."""
     m, items, item = open_msg_item(s, mid, body.item, body.text)
     if body.label not in item["buttons"]:
         raise HTTPException(400, "invalid choice")
@@ -567,8 +568,10 @@ async def item_tap(mid: int, body: StatusTapIn, request: Request, s: Session = D
     h = s.get(Host, m.host_id)
     s.commit()
     publish_msg(request, m, h)
-    text = f"{body.label} [re: {item['text']}]"
-    sent = user_message(request, s, h, "item", text, thread_id=m.thread_id)
+    line = f"{body.label} [re: {item['text']}]"
+    sent = user_message(
+        request, s, h, "item", body.label, m.id, thread_id=m.thread_id, deliver=line
+    )
     close_when_all_answered(request, s, m, h)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
@@ -587,8 +590,10 @@ async def item_reply(mid: int, body: StatusReplyIn, request: Request, s: Session
     h = s.get(Host, m.host_id)
     s.commit()
     publish_msg(request, m, h)
-    text = f"{reply} [re: {item['text']}]"
-    sent = user_message(request, s, h, "item_reply", text, thread_id=m.thread_id)
+    line = f"{reply} [re: {item['text']}]"
+    sent = user_message(
+        request, s, h, "item_reply", reply, m.id, thread_id=m.thread_id, deliver=line
+    )
     close_when_all_answered(request, s, m, h)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 

@@ -4,7 +4,7 @@
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
   import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
-  import { cardKind, dueOf, msgAnswered } from '../lib/status';
+  import { answeredItem, cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, fileSize, longpress, plain, swipe } from '../lib/util';
@@ -34,6 +34,8 @@
   // dimmed once answered)
   const card = $derived(mine || peer ? 'plain' : cardKind(m));
   const done = $derived(card !== 'plain' && msgAnswered(m, replied));
+  // an item answer quotes the item it answers, not the whole message
+  const quotedItem = $derived(answeredItem(m, quoted));
   const due = $derived(m.due ? dueOf({ text: '', buttons: [], answer: null, due: m.due }, store.now).due : null);
   const readingThis = $derived(reading.id === m.id && reading.phase !== 'idle');
   const rc = $derived(receipt(m, answered));
@@ -182,7 +184,7 @@
       {/if}
       {#if m.reply_to}
         <button class="mb-1.5 block w-full rounded-md border-l-2 border-accent bg-line/30 px-2 py-1 text-left text-[11.5px] text-mute" onclick={jump}>
-          <span class="line-clamp-2">{quoted ? plain(quoted.html) || quoted.text || (quoted.images?.length ? '(photo)' : quoted.files?.length ? quoted.files.map((f) => f.name).join(', ') : '(voice)') : `#w${m.reply_to}`}</span>
+          <span class="line-clamp-2">{quotedItem ? quotedItem.text : quoted ? plain(quoted.html) || quoted.text || (quoted.images?.length ? '(photo)' : quoted.files?.length ? quoted.files.map((f) => f.name).join(', ') : '(voice)') : `#w${m.reply_to}`}</span>
         </button>
       {/if}
       {#if mine && tag[m.kind]}
