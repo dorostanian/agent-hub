@@ -25,7 +25,21 @@ def text_arg(value: str) -> str:
     return sys.stdin.read() if value == "-" else value
 
 
+# hub-work jobs (AGENT_HUB_WORKER=1) never message anyone: their final answer is the result
+WORKER_REFUSED = {
+    "/notify": "hub-notify",
+    "/peer": "hub-send",
+    "/status": "hub-status",
+    "/react": "hub-react",
+}
+
+
 def post(path: str, body: dict, timeout: float = 30) -> dict:
+    if os.getenv("AGENT_HUB_WORKER") == "1" and path in WORKER_REFUSED:
+        sys.exit(
+            f"agent-hub: {WORKER_REFUSED[path]} is off in hub-work jobs; "
+            "put the result in your final answer"
+        )
     return call(
         urllib.request.Request(
             NODE_URL + path, json.dumps(body).encode(), {"Content-Type": "application/json"}

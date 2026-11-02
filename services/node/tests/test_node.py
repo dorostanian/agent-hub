@@ -14,7 +14,7 @@ import pytest
 from node import agents, commands, restart, tmux
 from node.config import Config
 from node.formatting import format_inbound, format_photo, one_line, speakable
-from node.main import Node
+from node.main import Node, NotifyIn
 from node.tmux import input_line, is_opencode, master_state, pane_activity
 
 
@@ -328,10 +328,13 @@ def test_opencode_pane_activity():
         "Waits thirty seconds then prints slept · Bash(sleep 30; echo slept)"
     )
     assert pane_activity(OC_QUEUED) == pane_activity(OC_BASH_BUSY)
-    assert pane_activity(OC_IDLE) == "Sending message"
+    # a finished hub call (no spinner line) is over: opencode shows no "Thinking" verb after it
+    assert pane_activity(OC_IDLE) == "Sent message"
     call = "$ hub-notify $'🛠 <b>Target UI certificate</b>\\n• Run from <code>FARE/…"
     bmw = OC_IDLE.replace('$ hub-notify "test"', call)
-    assert pane_activity(bmw) == "Sending message"
+    assert pane_activity(bmw) == "Sent message"
+    running = OC_IDLE.replace("  ┃  # Sends test notification", "  ┃  ⠋ Sends test notification")
+    assert pane_activity(running) == "Sends test notification · Sending message"
     assert pane_activity(OC_INPUT) == ""
 
 
@@ -367,6 +370,34 @@ def test_snapshot_reports_activity(tmp_path, monkeypatch):
     snap = node.snapshot()
     assert snap["master_state"] == "idle" and snap["activity"]["now"] == ""
     assert snap["activity"]["last"]["text"].startswith("Building the status line…")
+
+
+def test_opencode_activity_time_follows_replies_and_turns(tmp_path, monkeypatch):
+    """2026-11-02, BMW: "Busy · Sending message" kept its 13:05 time while the assistant replied
+    at 13:05 and 13:09 (same label each time); the user thought it was stuck."""
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={"id": 1}))
+    node.cfg.project_dir = tmp_path / "missing"
+    pane = {"now": OC_IDLE.replace(OC_IDLE_FOOT, OC_BUSY_FOOT)}
+    monkeypatch.setattr("node.tmux.capture", lambda target: pane["now"])
+    stamps = iter(f"2026-11-02T12:0{i}:00+00:00" for i in range(10))
+    monkeypatch.setattr("node.main.datetime", type("T", (), {"now": lambda tz: FakeNow(stamps)}))
+    first = node.snapshot()["activity"]
+    assert first["now"] == "Sent message" and first["last"]["at"] == "2026-11-02T12:00:00+00:00"
+    assert node.snapshot()["activity"]["last"]["at"] == first["last"]["at"]  # nothing new
+    asyncio.run(node.notify(NotifyIn(html="second reply", reply_to=4)))
+    assert node.snapshot()["activity"]["last"]["at"] == "2026-11-02T12:01:00+00:00"
+    pane["now"] = OC_IDLE  # idle, then a new busy turn with the same last tool line
+    assert node.snapshot()["activity"]["now"] == ""
+    pane["now"] = OC_IDLE.replace(OC_IDLE_FOOT, OC_BUSY_FOOT)
+    assert node.snapshot()["activity"]["last"]["at"] == "2026-11-02T12:02:00+00:00"
+
+
+class FakeNow:
+    def __init__(self, stamps):
+        self.value = next(stamps)
+
+    def isoformat(self, timespec="seconds"):
+        return self.value
 
 
 def node_with(tmp_path, handler) -> Node:
@@ -1532,11 +1563,13 @@ def test_resume_argv_keeps_flags_and_drops_the_boot_prompt():
     assert again[:2] == ["env", "X=1"] and again[-3:] == ["--resume", "abc-2", restart.PROMPT]
     assert again.count("--resume") == 1
     assert restart.resume_argv(["claude", "-c"], None)[-2] == "--continue"
-    assert restart.resume_argv(["opencode", "~/w", "-s", "x"], "abc") == [
+    assert restart.resume_argv(["opencode", "~/w", "-s", "x"], "ses_main") == [
         "opencode",
         "~/w",
-        "--continue",
+        "--session",
+        "ses_main",
     ]
+    assert restart.resume_argv(["opencode", "-s", "x"], None) == ["opencode", "--continue"]
     with pytest.raises(restart.RestartError):
         restart.resume_argv(["bash"], "abc")
 

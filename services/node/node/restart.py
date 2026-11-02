@@ -1,7 +1,9 @@
 """Restart the agent CLI in its tmux pane and resume the same chat, with the pane's own flags."""
 
 import json
+import os
 import shlex
+import subprocess
 from pathlib import Path
 
 AGENTS = ("claude", "claude.exe", "opencode")
@@ -63,9 +65,44 @@ def session_id(sessions_dir: Path | None, pids: list[int]) -> str | None:
     return None
 
 
+def agent_name(argv: list[str]) -> str | None:
+    """The agent CLI the command line runs (claude, opencode, ...)."""
+    return next((Path(a).name for a in argv if "=" not in a and Path(a).name in AGENTS), None)
+
+
+def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | None:
+    """The main OpenCode chat (2026-11-02): the newest top-level session that is not a hub-work
+    job (title `[hub-work] ...`), one in `cwd` first. `--continue` would pick the newest session,
+    often a job's."""
+    try:
+        out = subprocess.run(
+            [binary, "session", "list", "--format", "json"],
+            cwd=cwd or None,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout
+        rows = json.loads(out or "[]")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    rows = [
+        r
+        for r in (rows if isinstance(rows, list) else [])
+        if isinstance(r, dict)
+        and isinstance(r.get("id"), str)
+        and not (r.get("parentID") or r.get("parentId"))
+        and not str(r.get("title") or "").startswith("[hub-work]")
+    ]
+    here = [r for r in rows if os.path.realpath(str(r.get("directory"))) == os.path.realpath(cwd)]
+    best = max(here or rows, key=lambda r: r.get("updated") or 0, default=None)
+    return best["id"] if best else None
+
+
 def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[str]:
     """The pane's command line with its flags and env prefix kept, the boot prompt and any old
-    session choice dropped, plus `--resume <id>` (`--continue` without an id or for opencode)."""
+    session choice dropped, plus `--resume <id>` (opencode: `--session <id>`), `--continue`
+    without an id."""
     at = next((i for i, a in enumerate(argv) if Path(a).name in AGENTS), None)
     if at is None:
         raise RestartError("no claude or opencode command found in the pane")
@@ -95,5 +132,5 @@ def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[
         # claude's positional is the boot prompt: dropped
         i += 1
     if opencode:
-        return [*out, "--continue"]
+        return [*out, *(["--session", sid] if sid else ["--continue"])]
     return [*out, *(["--resume", sid] if sid else ["--continue"]), prompt]

@@ -28,6 +28,13 @@ HUB_LABEL = {
     "hub-status": "Updating status",
     "hub-send": "Messaging peer",
 }
+# opencode shows no spinner verb while the model thinks: a finished hub call stays the
+# newest tool line, and "Sending message" read as stuck (2026-11-02, BMW)
+HUB_DONE = {
+    "hub-notify": "Sent message",
+    "hub-status": "Updated status",
+    "hub-send": "Messaged peer",
+}
 TAG = re.compile(r"</?[a-zA-Z][^>]*>")
 
 
@@ -94,9 +101,9 @@ def _chat_lines(pane: str) -> list[str]:
     return lines
 
 
-def _tool(name: str, args: str) -> str:
+def _tool(name: str, args: str, done: bool = False) -> str:
     if name == "Bash" and (m := HUB_CALL.match(args)):
-        return HUB_LABEL[m.group(1)]
+        return (HUB_DONE if done else HUB_LABEL)[m.group(1)]
     return f"{name}({args})" if args else name
 
 
@@ -114,7 +121,8 @@ def pane_activity(pane: str) -> str:
                 tool = m.group(1).strip()
                 break
             if m := OC_BASH.match(line):
-                tool = _tool("Bash", m.group(1).strip())
+                # no running bash (its spinner line): the call is over
+                tool = _tool("Bash", m.group(1).strip(), done=not spinner)
                 break
             continue
         if m := TOOL_CALL.match(line):
@@ -186,6 +194,20 @@ def pane_process(target: str) -> tuple[int, str, str]:
         # tmux 3.6 prints empty fields (exit 0) for a session that is gone
         raise PaneMissing(f"assistant tmux session not running ({target})")
     return int(pid), cwd, cmd
+
+
+def environment(target: str) -> dict:
+    """The env a new process in the target's session gets: tmux's global env, then the
+    session's (a `-NAME` line removes NAME)."""
+    env: dict[str, str] = {}
+    for scope in (["-g"], ["-t", target]):
+        for line in tmux("show-environment", *scope).splitlines():
+            if line.startswith("-"):
+                env.pop(line[1:], None)
+            elif "=" in line:
+                key, value = line.split("=", 1)
+                env[key] = value
+    return env
 
 
 def exists(target: str) -> bool:

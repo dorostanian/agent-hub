@@ -56,6 +56,8 @@ class Config:
     # switch state is kept; None: off (tests)
     account_b: Path | None = None
     account_state: Path | None = None
+    # hub-work jobs (jobs.json, logs, results); None: off (tests)
+    work_dir: Path | None = None
 
 
 def load() -> Config:
@@ -67,6 +69,10 @@ def load() -> Config:
     memory = os.getenv("MEMORY_DIR")
     project = os.getenv("CLAUDE_PROJECT_DIR")
     cwd = assistant_env(assistant_dir / "assistant.env")["ASSISTANT_CWD"]
+    state = assistant_env(assistant_dir / "assistant.env", ("ASSISTANT_STATE_DIR",)).get(
+        "ASSISTANT_STATE_DIR"
+    )
+    work = os.getenv("WORK_DIR") or Path(state or "~/.local/state/assistant") / "work"
     return Config(
         name=os.environ["NODE_NAME"],
         hub_url=os.environ["HUB_URL"].rstrip("/"),
@@ -127,4 +133,5 @@ def load() -> Config:
             else None
         ),
         account_state=ROOT / "data" / "account.json",
+        work_dir=Path(os.path.expanduser(work)),
     )

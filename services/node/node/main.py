@@ -35,6 +35,7 @@ from . import (
     restart,
     sysstat,
     tmux,
+    work,
 )
 from .formatting import (
     COMPACT_HINT,
@@ -140,6 +141,12 @@ class IdsIn(BaseModel):
 
 class MergeIn(BaseModel):
     into: int
+
+
+class WorkIn(BaseModel):
+    title: str
+    prompt: str
+    reply_to: int | None = None
 
 
 class FactIn(BaseModel):
@@ -250,6 +257,13 @@ class Node:
         self.draining = False
         # the task of the message taken last (see ORDER_WAIT)
         self.last_message: asyncio.Task | None = None
+        # what changes the master's last activity even when its text stays the same: each
+        # reply and each new busy turn (opencode shows the same tool line for minutes)
+        self.activity_mark = 0
+        self.activity_key: tuple | None = None
+        self.last_state = ""
+        # hub-work jobs (opencode run processes), off without a work dir
+        self.work = work.Jobs(cfg.work_dir, self.job_context) if cfg.work_dir else None
 
     def spawn(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -363,6 +377,43 @@ class Node:
         else:
             text = self.shorten(f"{prefix}{line}")
             await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, text)
+
+    def session_env(self, start: str = "") -> dict:
+        """The environment the agent CLI in the pane got: tmux's global and session env, then
+        the `K=v` prefix of the pane's start command."""
+        try:
+            env = tmux.environment(self.cfg.tmux_target)
+        except Exception:  # noqa: BLE001
+            env = dict(os.environ)
+        try:
+            argv = restart.start_argv(start) if start else []
+        except ValueError:
+            argv = []
+        for a in argv:
+            if Path(a).name in restart.AGENTS:
+                break
+            if "=" in a and not a.startswith("-"):
+                key, value = a.split("=", 1)
+                env[key] = value
+        return env
+
+    def job_context(self) -> tuple[str, dict]:
+        """(cwd, env) of the main session, for a hub-work job."""
+        cwd, start = "", ""
+        try:
+            _, cwd, start = tmux.pane_process(self.cfg.tmux_target)
+        except Exception:  # noqa: BLE001
+            pass
+        cwd = cwd or os.path.expanduser(self.assistant_env()["ASSISTANT_CWD"])
+        return cwd, self.session_env(start)
+
+    async def work_tick(self) -> None:
+        """hub-work progress; a job that ended done or failed is typed into the session through
+        send(), like a user message (order, retries)."""
+        if not self.work:
+            return
+        for job, line in await asyncio.to_thread(self.work.tick):
+            self.spawn(self.send({"id": job.get("reply_to"), "delivery": None}, line, ""))
 
     def session_file(self) -> Path | None:
         """The transcript of the pane's agent CLI process, else the newest one."""
@@ -562,9 +613,16 @@ class Node:
                 # started from a shell: the agent's args from ps (values with spaces split)
                 args = [a.split() for p in pids if (a := tmux.process_args(p))]
                 argv = next((a for a in args if Path(a[0]).name in restart.AGENTS), [])
-            sid = restart.session_id(self.cfg.claude_sessions, pids)
-            if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
-                sid = newest.stem
+            if restart.agent_name(argv) == "opencode":
+                # the main chat, never a hub-work job's session (--continue picks those)
+                env = self.session_env(start)
+                sid = await asyncio.to_thread(
+                    restart.opencode_session, work.opencode_bin(), cwd, env
+                )
+            else:
+                sid = restart.session_id(self.cfg.claude_sessions, pids)
+                if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
+                    sid = newest.stem
             argv = restart.resume_argv(argv, sid, prompt)
             if to:
                 argv = account.with_config_dir(argv, self.cfg.account_b if to == "B" else None)
@@ -726,6 +784,8 @@ class Node:
     async def apply_effort(self, main: str | None, agents_level: str | None) -> None:
         """Main level: `/effort <level>` in the session. Both levels also go to the assistant
         as `[web] [effort] main|agents <level>`; it spawns subagents at the agents level."""
+        if self.work and agents_level in effort.LEVELS:
+            self.work.set_effort(agents_level)
         if main in effort.LEVELS and not self.cfg.inbox_log:
             pane = await asyncio.to_thread(tmux.capture, self.cfg.tmux_target)
             if tmux.is_opencode(pane):
@@ -1004,9 +1064,17 @@ class Node:
             now = "Compacting…"
         scan = agents.scan(self.cfg.project_dir, pattern=self.scheduled_re)
         scan["background"] = tmux.background_tasks(pane)
+        if self.work:  # hub-work jobs as chips, the same shape as subagents
+            jobs = self.work.chips(self.scheduled_re)
+            scan["active"] = [*scan["active"], *jobs["active"]]
+            scan["finished"] = [*scan["finished"], *jobs["finished"]]
         prompt = agents.INDEX.last_prompt
         kind = "scheduled" if now and agents.is_scheduled(prompt, "", self.scheduled_re) else "work"
-        if now and (now, kind) != (self.last_activity["text"], self.last_activity.get("kind")):
+        if state == "busy" and self.last_state != "busy":
+            self.activity_mark += 1  # a new turn
+        self.last_state = state
+        if now and (now, kind, self.activity_mark) != self.activity_key:
+            self.activity_key = (now, kind, self.activity_mark)
             stamp = datetime.now(UTC).isoformat(timespec="seconds")
             self.last_activity = {"text": now, "at": stamp, "kind": kind}
         return {
@@ -1038,6 +1106,7 @@ class Node:
                 if time.monotonic() - system_at >= SYSTEM_SECONDS:
                     system_at = time.monotonic()
                     await self.push_system()
+                await self.work_tick()
                 snap = await asyncio.to_thread(self.snapshot)
                 if snap != last:
                     (await self.client.post("/state", json=snap)).raise_for_status()
@@ -1086,6 +1155,7 @@ class Node:
             if r.is_error:
                 raise HTTPException(r.status_code, r.text)
             m = r.json()
+        self.activity_mark += 1  # a reply: the activity line is current again
         if body.voice or self.prefs.get("voice_replies"):
             self.spawn(self.speak(m["id"], body.html))
         return m
@@ -1190,6 +1260,30 @@ class Node:
         @api.post("/threads/{tid}/pin")
         async def thread_pin(tid: int, body: PinIn):
             return await forward("PUT", f"/threads/{tid}/pin", body)
+
+        def jobs() -> work.Jobs:
+            if not self.work:
+                raise HTTPException(404, "hub-work is off on this node (no work dir)")
+            return self.work
+
+        @api.get("/work")
+        async def work_list():
+            return await asyncio.to_thread(jobs().listing)
+
+        @api.post("/work")
+        async def work_start(body: WorkIn):
+            if not body.prompt.strip():
+                raise HTTPException(400, "empty prompt")
+            job = await asyncio.to_thread(jobs().start, body.title, body.prompt, body.reply_to)
+            self.spawn(self.work_tick())  # start it now, not on the next watch loop round
+            return job
+
+        @api.post("/work/{jid}/stop")
+        async def work_stop(jid: str):
+            job = await asyncio.to_thread(jobs().stop, jid)
+            if job is None:
+                raise HTTPException(404, f"no job {jid}")
+            return job
 
         k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
 

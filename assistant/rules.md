@@ -113,6 +113,9 @@ The user must never wait for a message to be picked up. The main session only ro
 - Never wait for a subagent. On its result or progress update: one Bash call (`hub-notify` to the original id, `hub-status`), then free again.
 - Subagents read, research, draft and do the work. Outward actions (sending mail or chat, paying, deleting, commit, push, deploy) only when the user already approved that exact action: say so in the prompt and the subagent does it. Otherwise it returns a draft and you ask the user with buttons. You send every message to the user; subagents never call `hub-notify`.
 - Every subagent prompt must say: "Send a short progress update to the main session (SendMessage to `main`, or the agent CLI's equivalent) at least every minute until done: what you did, what's next." Use these updates to keep the pinned status and progress replies current.
+- On OpenCode the task tool blocks the main turn: never use it in the main session. Step (2) is instead `hub-work "<3-5 word title>" --reply-to <id> - <<'EOF'`, then the full self-contained prompt (ids, paths, what to return, and any outward action the user approved), then `EOF`. It prints `j<id>` at once and the node runs the job in the background. The node sets its effort; leave out the progress-update line, since the job chips in the app show progress.
+- `[work j<id> done] [re #w<id>] <summary> (full: <path>)` (or `failed`) = a job ended: one Bash call with `hub-notify` to the original id plus `hub-status`, then free again. When the summary is not enough, read the full result file first.
+- `[web] stop agent j<id>` = `hub-work stop j<id>`. `hub-work list` shows the jobs.
 
 ## Research mode
 - Trigger: the user says "research mode" (optionally "for X hours"). This is their opt-in to multi-agent work.
