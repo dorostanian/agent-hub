@@ -243,3 +243,13 @@ def test_snapshot_state_from_transcript(tmp_path, monkeypatch):
     session(home, "main-id", pid=42, events=events)
     node = node_for(tmp_path)
     assert node.snapshot()["master_state"] == "busy"
+
+
+def test_npm_install_runs_copilot_as_node_script():
+    """`copilot` from npm is `node .../@github/copilot/npm-loader.js`: still the copilot agent."""
+    from node import copilot, restart
+
+    argv = ["node", "/opt/homebrew/lib/node_modules/@github/copilot/npm-loader.js", "--yolo"]
+    assert copilot.command_name(argv[1]) == "copilot"
+    assert restart.agent_name(argv) == "copilot"
+    assert restart.resume_argv(argv, "sid1", "boot")[0:2] == argv[0:2]

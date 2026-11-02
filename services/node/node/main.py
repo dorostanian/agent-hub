@@ -476,7 +476,7 @@ class Node:
         except ValueError:
             argv = []
         for a in argv:
-            if Path(a).name in restart.AGENTS:
+            if restart.agent_name([a]):
                 break
             if "=" in a and not a.startswith("-"):
                 key, value = a.split("=", 1)
@@ -702,7 +702,7 @@ class Node:
             else:
                 # started from a shell: the agent's args from ps (values with spaces split)
                 args = [a.split() for p in pids if (a := tmux.process_args(p))]
-                argv = next((a for a in args if Path(a[0]).name in restart.AGENTS), [])
+                argv = next((a for a in args if restart.agent_name(a)), [])
             if restart.agent_name(argv) == "opencode":
                 # the main chat, never a hub-work job's session (--continue picks those)
                 env = self.session_env(start)

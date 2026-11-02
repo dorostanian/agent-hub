@@ -69,7 +69,8 @@ def session_id(sessions_dir: Path | None, pids: list[int]) -> str | None:
 
 def agent_name(argv: list[str]) -> str | None:
     """The agent CLI the command line runs (claude, opencode, ...)."""
-    return next((Path(a).name for a in argv if "=" not in a and Path(a).name in AGENTS), None)
+    names = [copilot.command_name(a) for a in argv if "=" not in a]
+    return next((n for n in names if n in AGENTS), None)
 
 
 def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | None:
@@ -105,13 +106,15 @@ def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[
     """The pane's command line with its flags and env prefix kept, the boot prompt and any old
     session choice dropped, plus `--resume <id>` (opencode: `--session <id>`, copilot:
     `--resume=<id> -i <prompt>`), `--continue` without an id."""
-    at = next((i for i, a in enumerate(argv) if "=" not in a and Path(a).name in AGENTS), None)
+    at = next(
+        (i for i, a in enumerate(argv) if "=" not in a and copilot.command_name(a) in AGENTS), None
+    )
     if at is None:
         raise RestartError("no supported agent command found in the pane")
     out, args = argv[: at + 1], argv[at + 1 :]
     if Path(argv[at]).name == "codex":
         return codex_resume(out, args, prompt)
-    if Path(argv[at]).name == "copilot":
+    if copilot.command_name(argv[at]) == "copilot":
         return copilot.resume(out, args, sid, prompt)
     opencode = Path(argv[at]).name == "opencode"
     i = 0

@@ -15,16 +15,39 @@ import shutil
 import tempfile
 from pathlib import Path
 
-# model ids as Copilot names them (dots, unlike the Claude ids elsewhere in the hub); "auto"
-# lets Copilot pick per request
+# model ids as Copilot names them (dots, unlike the Claude ids elsewhere in the hub)
 MODELS = (
-    "auto",
-    "claude-haiku-5.5",
-    "claude-sonnet-5.5",
-    "claude-opus-5.5",
-    "gpt-6-luna",
     "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-6-luna",
     "gpt-6-astra",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.5",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+    "gpt-5.3-codex",
+    "gpt-5-mini",
+    "claude-sonnet-5.5",
+    "claude-sonnet-5",
+    "claude-fable-5.1",
+    "claude-fable-5",
+    "claude-opus-5.5",
+    "claude-opus-5",
+    "claude-opus-4.8",
+    "claude-opus-4.8-fast",
+    "claude-sonnet-4.6",
+    "claude-haiku-5.5",
+    "claude-haiku-4.5",
+    "mai-code-1.1-flash",
+    "gemini-4-argon",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "grok-4.7",
+    "grok-4.6",
+    "grok-4.5",
+    "kimi-k3",
 )
 DEFAULTS = {
     "main_model": "claude-sonnet-5.5",
@@ -143,9 +166,15 @@ def flags(argv: list[str]) -> tuple[str | None, str | None]:
     return found.get("--model"), found.get("effort")
 
 
+def command_name(arg: str) -> str:
+    """The agent name of one argv item. The npm install runs copilot as `node .../npm-loader.js`."""
+    name = Path(arg).name
+    return "copilot" if name in ("npm-loader.js", "index.js") and "copilot" in arg else name
+
+
 def binary_index(argv: list[str]) -> int:
     """Where the copilot binary sits: after `env` and its K=v pairs."""
-    named = [i for i, a in enumerate(argv) if "=" not in a and Path(a).name == "copilot"]
+    named = [i for i, a in enumerate(argv) if "=" not in a and command_name(a) == "copilot"]
     if named:
         return named[0]
     return next(i for i, a in enumerate(argv) if a != "env" and "=" not in a)
