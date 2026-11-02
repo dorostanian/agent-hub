@@ -9,6 +9,7 @@
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, fileSize, longpress, plain, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
+  import { layout } from '../lib/rich';
   import FormView from './FormView.svelte';
   import MsgItems from './MsgItems.svelte';
   import Viewer from './Viewer.svelte';
@@ -36,6 +37,7 @@
   const due = $derived(m.due ? dueOf({ text: '', buttons: [], answer: null, due: m.due }, store.now).due : null);
   const readingThis = $derived(reading.id === m.id && reading.phase !== 'idle');
   const rc = $derived(receipt(m, answered));
+  const body = $derived(layout(m.html));
   let picks = $state<string[]>([]);
   let viewing = $state<{ url: string; name: string; kind: 'image' | 'pdf' } | null>(null);
   // attached images and PDFs open in the viewer; an image this browser cannot show (HEIC outside
@@ -237,7 +239,7 @@
         <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
         <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}" data-msg-text>{m.text || 'Transcribing…'}</div>
       {:else}
-        <div class="rich" data-msg-text use:enhance={refOpts(m.host)}>{@html m.html}</div>
+        <div class="rich" data-msg-text use:enhance={refOpts(m.host)}>{@html body}</div>
       {/if}
       {#if !mine && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>
