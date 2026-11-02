@@ -22,8 +22,8 @@ const h = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
 
 export type TrustedDevice = { id: number; name: string; created_at: string; last_seen: string; current: boolean };
 export type NodeAccess = { name: string; id: number | null; enrolled_at: string | null; last_seen: string | null };
-// a message found by search: its thread (null: none) and the text around the match
-export type SearchHit = { id: number; thread_id: number | null; thread: string | null; direction: 'in' | 'out'; created_at: string; snippet: string };
+// a message found by search: its assistant, its thread (null: none) and the text around the match
+export type SearchHit = { id: number; host: string; thread_id: number | null; thread: string | null; direction: 'in' | 'out'; created_at: string; snippet: string };
 
 export const api = {
   // device approval (PIN lock); revoking a device ends its sessions
@@ -66,6 +66,8 @@ export const api = {
   },
   // messages of one assistant's chat that contain q, newest first, in every thread
   search: (host: string, q: string) => req<SearchHit[]>('GET', `${h(host)}/search?q=${encodeURIComponent(q)}&limit=50`),
+  // the same over every assistant's messages (newest first, hidden ones too)
+  searchAll: (q: string) => req<SearchHit[]>('GET', `/api/search?q=${encodeURIComponent(q)}&limit=50`),
   threads: (host: string) => req<Thread[]>('GET', `${h(host)}/threads`),
   createThread: (host: string, title: string) => req<Thread>('POST', `${h(host)}/threads`, { title }),
   renameThread: (id: number, title: string) => req<Thread>('PUT', `/api/threads/${id}`, { title }),

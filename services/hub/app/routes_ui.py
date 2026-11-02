@@ -41,6 +41,7 @@ from .core import (
     user_message,
 )
 from .models import Delivery, Host, Link, Message, Setting, Thread
+from .routes_settings import hidden_hosts
 from .schemas import (
     AnswerIn,
     Commands,
@@ -164,11 +165,52 @@ async def messages(
 
 TAG = re.compile(r"<[^>]+>")
 SNIP = 70  # characters of context on each side of a search hit
+SEARCH_COLS = (
+    Message.id,
+    Message.thread_id,
+    Message.direction,
+    Message.created_at,
+    Message.text,
+    Host.name,
+)
 
 
 def plain_text(text: str) -> str:
     """A message as the chat shows it: tags out, entities decoded, one line."""
     return " ".join(unescape(TAG.sub(" ", text)).split())
+
+
+def search_hits(rows, needle: str, limit: int, titles: dict[int, str]) -> list[dict]:
+    """Rows of (id, thread_id, direction, created_at, text, host name), newest first, that
+    contain `needle` (lower case, tags ignored) as search hits."""
+    hits = []
+    for mid, tid, direction, created, text, host in rows:
+        plain = plain_text(text or "")
+        at = plain.lower().find(needle)
+        if at < 0:
+            continue
+        start = max(0, at - SNIP)
+        end = at + len(needle) + SNIP
+        tid = tid if tid in titles else None
+        snippet = plain[start:end]
+        if start:
+            snippet = "…" + snippet
+        if end < len(plain):
+            snippet += "…"
+        hits.append(
+            {
+                "id": mid,
+                "host": host,
+                "thread_id": tid,
+                "thread": titles.get(tid),
+                "direction": direction,
+                "created_at": iso(created),
+                "snippet": snippet,
+            }
+        )
+        if len(hits) == limit:
+            break
+    return hits
 
 
 @router.get("/hosts/{name}/search")
@@ -187,37 +229,33 @@ async def search(
         return []
     titles = {t.id: t.title for t in s.scalars(select(Thread).where(Thread.host_id == h.id))}
     rows = s.execute(
-        select(Message.id, Message.thread_id, Message.direction, Message.created_at, Message.text)
+        select(*SEARCH_COLS)
+        .join(Host, Host.id == Message.host_id)
         .where(Message.host_id == h.id)
         .order_by(Message.id.desc())
     )
-    hits = []
-    for mid, tid, direction, created, text in rows:
-        plain = plain_text(text or "")
-        at = plain.lower().find(needle)
-        if at < 0:
-            continue
-        start = max(0, at - SNIP)
-        end = at + len(needle) + SNIP
-        tid = tid if tid in titles else None
-        snippet = plain[start:end]
-        if start:
-            snippet = "…" + snippet
-        if end < len(plain):
-            snippet += "…"
-        hits.append(
-            {
-                "id": mid,
-                "thread_id": tid,
-                "thread": titles.get(tid),
-                "direction": direction,
-                "created_at": iso(created),
-                "snippet": snippet,
-            }
-        )
-        if len(hits) == limit:
-            break
-    return hits
+    return search_hits(rows, needle, limit, titles)
+
+
+@router.get("/search")
+async def search_all(
+    q: str = Query(..., max_length=200),
+    limit: int = Query(50, ge=1, le=200),
+    s: Session = Depends(get_db),
+):
+    """Like the per-assistant search, over every assistant's messages except the hidden ones,
+    newest first. Each hit names its assistant in `host`."""
+    needle = " ".join(q.split()).lower()
+    if not needle:
+        return []
+    titles = {t.id: t.title for t in s.scalars(select(Thread))}
+    rows = s.execute(
+        select(*SEARCH_COLS)
+        .join(Host, Host.id == Message.host_id)
+        .where(Host.name.not_in(hidden_hosts(s)))
+        .order_by(Message.id.desc())
+    )
+    return search_hits(rows, needle, limit, titles)
 
 
 @router.post("/hosts/{name}/messages")

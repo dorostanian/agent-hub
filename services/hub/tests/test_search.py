@@ -73,3 +73,39 @@ def test_search_stays_in_its_assistant_and_follows_deleted_threads(client):
     client.delete(f"/api/threads/{tax['id']}")
     [hit] = search(client, "tax")
     assert hit["thread_id"] is None and hit["thread"] is None
+
+
+def search_all(client, q, **params):
+    return client.get("/api/search", params={"q": q, **params}).json()
+
+
+def test_search_all_spans_every_assistant_newest_first(client):
+    setup(client)
+    client.post("/api/nodes/other-node/register", json={})
+    tax = new_thread(client, "Tax")
+    a = notify(client, "tax plan", thread=tax["id"])
+    b = client.post("/api/hosts/other-node/messages", json={"text": "tax elsewhere"}).json()
+    c = send(client, "tax again")
+    hits = search_all(client, "tax")
+    assert [(h["host"], h["id"], h["thread"]) for h in hits] == [
+        ("test-node", c["id"], None),
+        ("other-node", b["id"], None),
+        ("test-node", a["id"], "Tax"),
+    ]
+
+
+def test_search_all_leaves_out_hidden_assistants(client):
+    setup(client)
+    client.post("/api/nodes/other-node/register", json={})
+    client.post("/api/hosts/other-node/messages", json={"text": "tax elsewhere"})
+    notify(client, "tax here")
+    client.put("/api/settings/hidden", json={"host": "other-node", "hidden": True})
+    assert [h["host"] for h in search_all(client, "tax")] == ["test-node"]
+    assert search_all(client, "   ") == []
+    assert client.get("/api/search").status_code == 422
+
+
+def test_per_host_hits_name_their_assistant(client):
+    setup(client)
+    notify(client, "tax plan")
+    assert [h["host"] for h in search(client, "tax")] == ["test-node"]
