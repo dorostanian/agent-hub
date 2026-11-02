@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import shlex
 
 import httpx
@@ -114,6 +115,8 @@ def session(home, sid, pid=None, events=()):
 def test_session_id_by_process_lock_else_newest(tmp_path):
     held = session(tmp_path, "held", pid=42)
     newer = session(tmp_path, "newer")
+    # mtimes can tie on fast filesystems (CI): make "newer" clearly the latest
+    os.utime(newer / "events.jsonl", (2_000_000_000, 2_000_000_000))
     assert copilot.session_id(tmp_path, [7, 42]) == "held"
     assert copilot.session_id(tmp_path, [7]) == "newer"
     assert copilot.transcript(tmp_path, [42]) == held / "events.jsonl"
