@@ -211,9 +211,9 @@ def test_three_jobs_at_a_time_and_more_wait(fake):
 
 def test_a_job_running_too_long_is_killed_and_failed(fake, monkeypatch):
     jobs, tmp = fake["jobs"], fake["dir"]
-    monkeypatch.setattr(work, "TIMEOUT", 0.5)
     jobs.start("Slow", "SLEEP", 3)
-    until(lambda: (tmp / "child.pid").exists(), jobs)
+    until(lambda: (tmp / "child.pid").exists(), jobs)  # running, with its child, not yet late
+    monkeypatch.setattr(work, "TIMEOUT", 0)  # now it is: the next tick kills it
     [(job, line)] = ended(jobs)
     assert job["state"] == "failed" and line.startswith(
         "[work j1 failed] [re #w3] Failed: timed out"
