@@ -6,7 +6,9 @@ import shlex
 import subprocess
 from pathlib import Path
 
-AGENTS = ("claude", "claude.exe", "opencode", "codex")
+from . import copilot
+
+AGENTS = ("claude", "claude.exe", "opencode", "codex", "copilot")
 # claude flags that take a value (so the value is not mistaken for the boot prompt)
 VALUE_FLAGS = {
     "--add-dir",
@@ -101,14 +103,16 @@ def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | No
 
 def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[str]:
     """The pane's command line with its flags and env prefix kept, the boot prompt and any old
-    session choice dropped, plus `--resume <id>` (opencode: `--session <id>`), `--continue`
-    without an id."""
+    session choice dropped, plus `--resume <id>` (opencode: `--session <id>`, copilot:
+    `--resume=<id> -i <prompt>`), `--continue` without an id."""
     at = next((i for i, a in enumerate(argv) if "=" not in a and Path(a).name in AGENTS), None)
     if at is None:
         raise RestartError("no supported agent command found in the pane")
     out, args = argv[: at + 1], argv[at + 1 :]
     if Path(argv[at]).name == "codex":
         return codex_resume(out, args, prompt)
+    if Path(argv[at]).name == "copilot":
+        return copilot.resume(out, args, sid, prompt)
     opencode = Path(argv[at]).name == "opencode"
     i = 0
     while i < len(args):

@@ -6,7 +6,12 @@ import shlex
 import shutil
 from pathlib import Path
 
-NAMES = ("claude", "opencode", "codex")
+try:
+    from . import copilot
+except ImportError:  # run as a script by assistant/bin/_env.sh
+    import copilot  # type: ignore[no-redef]
+
+NAMES = ("claude", "opencode", "codex", "copilot")
 CODEX_MODELS = ("gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra")
 CODEX_DEFAULTS = {
     "main_model": "gpt-6-luna",
@@ -85,6 +90,10 @@ def command(name: str, directory: Path) -> list[str]:
             CODEX_ROUTING + prompt,
         ]
         return codex_options(argv, load(directory).get("codex_settings", {}))
+    if name == "copilot":
+        bin_dir = Path(__file__).resolve().parent.parent / "bin"
+        settings = load(directory).get("copilot_settings", {})
+        return copilot.command(executable, directory, prompt, settings, bin_dir)
     if name == "opencode":
         return [executable, "--prompt", prompt]
     return [executable, "--dangerously-skip-permissions", prompt]

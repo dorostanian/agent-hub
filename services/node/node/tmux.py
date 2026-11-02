@@ -36,6 +36,7 @@ HUB_DONE = {
     "hub-send": "Messaged peer",
 }
 TAG = re.compile(r"</?[a-zA-Z][^>]*>")
+COPILOT_FOOTER = re.compile(r"Session: [\d.]+ AIC used|· / commands · \? help")
 
 
 def tmux(*args: str) -> str:
@@ -56,7 +57,15 @@ def is_codex(pane: str) -> bool:
     return any(line.lstrip().startswith("›") for line in pane.splitlines())
 
 
+def is_copilot(pane: str) -> bool:
+    """Copilot's prompt box looks like Claude's (❯ between rules); its footer and status line
+    do not: "Session: 0.18 AIC used", "· / commands · ? help"."""
+    return bool(COPILOT_FOOTER.search(pane))
+
+
 def provider(pane: str) -> str:
+    if is_copilot(pane):
+        return "copilot"
     return "opencode" if is_opencode(pane) else "codex" if is_codex(pane) else "claude"
 
 

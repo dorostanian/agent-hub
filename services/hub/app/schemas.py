@@ -92,7 +92,7 @@ class ControlIn(BaseModel):
         "raw",
         "provider",
     ]
-    provider: Literal["claude", "opencode", "codex"] | None = None
+    provider: Literal["claude", "opencode", "codex", "copilot"] | None = None
     agent_id: str | None = None
     # a background shell of the assistant session (its task id)
     process_id: str | None = Field(None, pattern=r"^[\w-]{1,64}$")
@@ -156,8 +156,8 @@ class AnswerIn(BaseModel):
 class Capabilities(BaseModel):
     """What the node can report and do; the UI hides or greys what a host does not report."""
 
-    agent: Literal["claude", "opencode", "codex"] | None = None
-    providers: list[Literal["claude", "opencode", "codex"]] = []
+    agent: Literal["claude", "opencode", "codex", "copilot"] | None = None
+    providers: list[Literal["claude", "opencode", "codex", "copilot"]] = []
     version: str | None = Field(None, max_length=80)
     account: bool = False
     mcp: bool = False
@@ -247,8 +247,27 @@ class ClaudeModels(BaseModel):
     agents: ClaudeModel = "default"
 
 
+CopilotModel = Literal[
+    "auto",
+    "claude-haiku-5.5",
+    "claude-sonnet-5.5",
+    "claude-opus-5.5",
+    "gpt-6-luna",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+]
+
+
+class CopilotModels(BaseModel):
+    """GitHub Copilot CLI model ids (dots); `auto` lets Copilot pick."""
+
+    main: CopilotModel = "claude-sonnet-5.5"
+    agents: CopilotModel = "claude-opus-5.5"
+
+
 class EffortIn(BaseModel):
     claude: ClaudeModels | None = None
+    copilot: CopilotModels | None = None
     codex: CodexModels | None = None
     main: EffortLevel | None = None
     agents: EffortLevel | None = None

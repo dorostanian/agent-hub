@@ -14,6 +14,8 @@ case "$AGENT_PROVIDER" in
   claude) : "${AGENT_CMD:=claude --dangerously-skip-permissions}" ;;
   opencode) : "${AGENT_CMD:=opencode}" ;;
   codex) : "${AGENT_CMD:=$(python3 "$AGENT_HUB_DIR/services/node/node/providers.py" codex "$ASSISTANT_DIR")}" ;;
+  # ends in -i: assistant-session appends the boot prompt
+  copilot) : "${AGENT_CMD:=$(python3 "$AGENT_HUB_DIR/services/node/node/providers.py" copilot "$ASSISTANT_DIR")}" ;;
   *) echo "Unknown AGENT_PROVIDER: $AGENT_PROVIDER" >&2; exit 2 ;;
 esac
 # The app's provider choice survives launchd restarts. Values are written by the node.

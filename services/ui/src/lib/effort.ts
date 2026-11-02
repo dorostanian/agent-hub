@@ -25,12 +25,27 @@ export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
 export const DEFAULT_CLAUDE_MODELS: { main: ClaudeModel; agents: ClaudeModel } = {
   main: 'default', agents: 'default',
 };
+// GitHub Copilot CLI models per role (its ids use dots); `auto` lets Copilot pick per request
+export const COPILOT_MODELS = [
+  { id: 'auto', label: 'Auto · Copilot picks' },
+  { id: 'claude-haiku-5.5', label: 'Claude Haiku 5.5 · fast' },
+  { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5 · balanced' },
+  { id: 'claude-opus-5.5', label: 'Claude Opus 5.5 · deep work' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna · fast' },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol · capable worker' },
+  { id: 'gpt-6-astra', label: 'GPT-6 Astra · demanding work' },
+] as const;
+export type CopilotModel = (typeof COPILOT_MODELS)[number]['id'];
+export const DEFAULT_COPILOT_MODELS: { main: CopilotModel; agents: CopilotModel } = {
+  main: 'claude-sonnet-5.5', agents: 'claude-opus-5.5',
+};
 export type Effort = {
   main: Level;
   agents: Level;
   saved: boolean;
   codex?: { main: CodexModel; agents: CodexModel };
   claude?: { main: ClaudeModel; agents: ClaudeModel };
+  copilot?: { main: CopilotModel; agents: CopilotModel };
 };
 
 export const DEFAULT_EFFORT: Effort = { main: 'low', agents: 'xhigh', saved: false };

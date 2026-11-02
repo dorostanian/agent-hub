@@ -28,6 +28,7 @@ from . import (
     commands,
     config,
     connectors,
+    copilot,
     effort,
     info,
     knowledge,
@@ -300,7 +301,7 @@ class Node:
         if self.cfg.description:
             body["description"] = self.cfg.description
         self.caps = await asyncio.to_thread(self.capabilities)
-        if self.caps["agent"] not in ("claude", "codex"):
+        if self.caps["agent"] not in ("claude", "codex", "copilot"):
             body["features"] = ["info"]
         body["capabilities"] = self.caps
         r = await self.client.post("/register", json=body)
@@ -410,12 +411,19 @@ class Node:
                 sid = await asyncio.to_thread(
                     restart.opencode_session, work.opencode_bin(), cwd, env
                 )
+            elif current == "copilot":
+                sid = self.copilot_sid(restart.start_argv(start), [pid, *tmux.children(pid)])
             else:
                 sid = restart.session_id(self.cfg.claude_sessions, [pid, *tmux.children(pid)])
             saved[current] = restart.resume_argv(restart.start_argv(start), sid)
             argv = saved.get(name) or fresh
             if name == "codex":
                 argv = providers.codex_options(argv, state.get("codex_settings", {}))
+            if name == "copilot":
+                settings = state.get("copilot_settings", {})
+                argv = copilot.options(argv, settings)
+                home = copilot.home_of(argv) or copilot.home(directory)
+                await asyncio.to_thread(copilot.write_settings, home, settings)
             await asyncio.to_thread(tmux.respawn, self.cfg.tmux_target, cwd, shlex.join(argv))
             state.update(active=name, command=shlex.join(argv))
             providers.save(directory, state)
@@ -429,6 +437,32 @@ class Node:
                 "/messages",
                 json={"html": f"⚠️ Provider switch failed: {html.escape(str(e)[:200])}"},
             )
+
+    def copilot_home(self, argv: list[str] | None = None) -> Path:
+        """The COPILOT_HOME of the pane's copilot: its env prefix, else the hub's own home."""
+        if argv is None:
+            try:
+                argv = restart.start_argv(tmux.pane_process(self.cfg.tmux_target)[2])
+            except Exception:  # noqa: BLE001
+                argv = []
+        if found := copilot.home_of(argv):
+            return found
+        if self.cfg.assistant_dir:
+            return self.cfg.assistant_dir / ".copilot"
+        return Path(os.environ.get("COPILOT_HOME") or Path.home() / ".copilot")
+
+    def copilot_sid(self, argv: list[str], pids: list[int]) -> str | None:
+        return copilot.session_id(self.copilot_home(argv), pids)
+
+    def copilot_events(self) -> list[dict]:
+        """The newest events of the pane's Copilot session transcript."""
+        try:
+            pid, _, start = tmux.pane_process(self.cfg.tmux_target)
+            pids = [pid, *tmux.children(pid)]
+            home = self.copilot_home(restart.start_argv(start))
+        except Exception:  # noqa: BLE001
+            return []
+        return copilot.events(copilot.transcript(home, pids))
 
     def session_env(self, start: str = "") -> dict:
         """The environment the agent CLI in the pane got: tmux's global and session env, then
@@ -675,6 +709,8 @@ class Node:
                 sid = await asyncio.to_thread(
                     restart.opencode_session, work.opencode_bin(), cwd, env
                 )
+            elif restart.agent_name(argv) == "copilot":
+                sid = self.copilot_sid(argv, pids)
             else:
                 sid = restart.session_id(self.cfg.claude_sessions, pids)
                 if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
@@ -827,7 +863,9 @@ class Node:
         elif cmd == "prefs":
             self.prefs = p["prefs"]
         elif cmd == "effort":
-            await self.apply_effort(p.get("main"), p.get("agents"), p.get("codex"), p.get("claude"))
+            await self.apply_effort(
+                p.get("main"), p.get("agents"), p.get("codex"), p.get("claude"), p.get("copilot")
+            )
         elif cmd == "info":
             self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
         elif cmd == "kickstart":
@@ -866,12 +904,59 @@ class Node:
         providers.save(directory, state)
         self.spawn(self.check_restarted())
 
+    async def apply_copilot_settings(self, main, agents_level, models) -> None:
+        """Subagent model and effort go to the Copilot home's settings.json (the task tool reads
+        them at each spawn) and to the assistant as `[web] [model|effort] agents ...`. A new
+        main model or effort resumes the session with the new launch flags."""
+        directory = self.cfg.assistant_dir
+        state = providers.load(directory)
+        settings = {**copilot.DEFAULTS, **state.get("copilot_settings", {})}
+        if main in effort.LEVELS:
+            settings["main_effort"] = main
+        if agents_level in effort.LEVELS:
+            settings["agents_effort"] = agents_level
+        for role in ("main", "agents"):
+            if models and models.get(role) in copilot.MODELS:
+                settings[f"{role}_model"] = models[role]
+        applied = state.get("copilot_applied") or {}
+        pid, cwd, start = await asyncio.to_thread(tmux.pane_process, self.cfg.tmux_target)
+        argv = restart.start_argv(start)
+        home = self.copilot_home(argv)
+        await asyncio.to_thread(copilot.write_settings, home, settings)
+        state["copilot_settings"] = settings
+        agents_line = (
+            f"subagents (task tool) default to {settings['agents_model']} at "
+            f"{settings['agents_effort']} effort"
+        )
+        if copilot.flags(argv) != (settings["main_model"], settings["main_effort"]):
+            pids = [pid, *await asyncio.to_thread(tmux.children, pid)]
+            prompt = (
+                f"[web] [effort] Settings updated: this session runs on {settings['main_model']} "
+                f"at {settings['main_effort']} effort, {agents_line}. No reply needed; continue "
+                "following the assistant rules."
+            )
+            argv = copilot.options(
+                restart.resume_argv(argv, copilot.session_id(home, pids), prompt), settings
+            )
+            state.update(copilot_applied=settings, command=shlex.join(argv))
+            providers.save(directory, state)
+            await asyncio.to_thread(tmux.respawn, self.cfg.tmux_target, cwd, shlex.join(argv))
+            self.spawn(self.check_restarted())
+            return
+        state["copilot_applied"] = settings
+        providers.save(directory, state)
+        if applied.get("agents_effort") != settings["agents_effort"]:
+            await self.inject(f"[effort] agents {settings['agents_effort']}")
+        if applied.get("agents_model") != settings["agents_model"]:
+            await self.inject(f"[model] agents {settings['agents_model']}")
+
     async def apply_effort(
         self,
         main: str | None,
         agents_level: str | None,
         models: dict | None = None,
         claude: dict | None = None,
+        copilot_models: dict | None = None,
     ) -> None:
         """Main level: `/effort <level>` in the session, after `/model <id>` when a Claude main
         model is picked. Both levels also go to the assistant as `[web] [effort] main|agents
@@ -881,6 +966,9 @@ class Node:
             self.work.set_effort(agents_level)
         if self.cfg.assistant_dir and not self.cfg.inbox_log and self.provider() == "codex":
             await self.apply_codex_settings(main, agents_level, models)
+            return
+        if self.cfg.assistant_dir and not self.cfg.inbox_log and self.provider() == "copilot":
+            await self.apply_copilot_settings(main, agents_level, copilot_models)
             return
         model = (claude or {}).get("main")
         model = model if model in effort.CLAUDE_MODELS else None
@@ -1000,6 +1088,9 @@ class Node:
             result["agent"] = self.provider(pane)
             if result["agent"] != "claude":
                 result.update(model=None, context_tokens=None, compact_at=None, effort=None)
+            if result["agent"] == "copilot":
+                model, used = copilot.used(self.copilot_events())
+                result.update(model=model, effort=used)
             return result
         if part == "schedules" and caps.get("schedules") and cfg.launch_agents:
             return info.schedules(cfg.launch_agents)
@@ -1173,6 +1264,9 @@ class Node:
             state = tmux.master_state(pane)
         except Exception:  # noqa: BLE001
             pane, state = "", "unknown"
+        if pane and self.provider(pane) == "copilot":
+            # its busy line is not Claude's: the transcript tells turn start and end
+            state = copilot.state(self.copilot_events()) or state
         now = tmux.pane_activity(pane) if state in ("busy", "compacting") else ""
         if state == "compacting" and not now:
             now = "Compacting…"

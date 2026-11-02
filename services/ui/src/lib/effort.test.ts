@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLAUDE_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, needsYouCount, processCounts, workCount } from './effort.ts';
+import { CLAUDE_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, needsYouCount, processCounts, workCount } from './effort.ts';
 
 test('defaults: main low, agents xhigh, not saved', () => {
   assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', saved: false });
@@ -12,6 +12,14 @@ test('Claude models: default leaves both alone, ids match the hub list', () => {
   assert.deepEqual(
     CLAUDE_MODELS.map((m) => m.id),
     ['default', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'],
+  );
+});
+
+test('Copilot models: dotted ids that match the hub list, Sonnet main and Opus subagents', () => {
+  assert.deepEqual(DEFAULT_COPILOT_MODELS, { main: 'claude-sonnet-5.5', agents: 'claude-opus-5.5' });
+  assert.deepEqual(
+    COPILOT_MODELS.map((m) => m.id),
+    ['auto', 'claude-haiku-5.5', 'claude-sonnet-5.5', 'claude-opus-5.5', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-astra'],
   );
 });
 

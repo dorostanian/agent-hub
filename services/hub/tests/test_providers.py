@@ -18,3 +18,13 @@ def test_provider_control_is_validated_and_expires(client, app):
         assert delivery.payload["provider"] == "codex"
         assert delivery.payload["ttl"] == 120
         assert delivery.payload["at"]
+
+
+def test_copilot_is_a_provider(client):
+    client.post(
+        "/api/nodes/test-node/register",
+        json={"capabilities": {"agent": "copilot", "providers": ["claude", "copilot"]}},
+    )
+    assert client.get("/api/hosts").json()[0]["capabilities"]["agent"] == "copilot"
+    url = "/api/hosts/test-node/control"
+    assert client.post(url, json={"action": "provider", "provider": "copilot"}).status_code == 200

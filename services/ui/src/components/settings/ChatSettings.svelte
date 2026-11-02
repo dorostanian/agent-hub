@@ -70,7 +70,8 @@
     await api.putPrefs(host.name, { voice_replies: on }).catch((e) => toast(String(e)));
   }
   const caps = $derived(host.capabilities);
-  const providerNames: Record<string, string> = { claude: 'Claude Code', opencode: 'OpenCode', codex: 'Codex' };
+  const providerNames: Record<string, string> = { claude: 'Claude Code', opencode: 'OpenCode', codex: 'Codex', copilot: 'GitHub Copilot' };
+  type Provider = 'claude' | 'opencode' | 'codex' | 'copilot';
   function switchProvider(provider: string) {
     if (provider === caps?.agent) return;
     if (confirm(`Switch ${host.name} to ${providerNames[provider]}? This stops the current turn. Each provider keeps its own conversation.`))
@@ -85,8 +86,8 @@
     {#if caps?.providers?.length}
       <label class="my-2 flex items-center gap-2 text-[12px]">Provider
         <select class={field} value={caps.agent ?? 'claude'} onchange={(e) => { switchProvider(e.currentTarget.value); e.currentTarget.value = caps?.agent ?? 'claude'; }}>
-          {#each ['claude', 'opencode', 'codex'] as provider}
-            <option value={provider} disabled={!caps.providers.includes(provider as 'claude' | 'opencode' | 'codex')}>{providerNames[provider]}{caps.providers.includes(provider as 'claude' | 'opencode' | 'codex') ? '' : ' (not installed)'}</option>
+          {#each ['claude', 'opencode', 'codex', 'copilot'] as provider}
+            <option value={provider} disabled={!caps.providers.includes(provider as Provider)}>{providerNames[provider]}{caps.providers.includes(provider as Provider) ? '' : ' (not installed)'}</option>
           {/each}
         </select>
       </label>

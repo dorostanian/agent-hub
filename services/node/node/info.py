@@ -133,6 +133,8 @@ def cli_version(binary: str) -> str | None:
     code, out = run([binary, "--version"], timeout=15)
     words = out.strip().split()
     first = words[1:2] if words[:1] == ["codex-cli"] else words[:1]
+    if words[:3] == ["GitHub", "Copilot", "CLI"]:  # "GitHub Copilot CLI 1.0.105."
+        first = [w.rstrip(".") for w in words[3:4]]
     return first[0][:40] if code == 0 and first else None
 
 

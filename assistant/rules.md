@@ -102,6 +102,7 @@ Two levels, set per assistant in the web app (Settings, Assistants, Effort): **m
 - Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode. A spawn without it runs at the main level (`low`), which is wrong for real work.
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.
 - Subagent model: after `[web] [model] agents <alias>` (haiku, sonnet, opus or fable) pass `model: "<alias>"` on EVERY subagent spawn as well, until the next such line. With `default` or no such line, leave `model` out. The node switches this session's own model itself.
+- On GitHub Copilot the node sets both levels and models itself (launch flags for this session, Copilot's settings for subagents): the `task` tool has no `effort` parameter, so leave it out. After `[web] [model] agents <id>` (a Copilot id such as `claude-opus-5.5`) pass `model: "<id>"` on every `task` spawn; with `auto` leave it out.
 
 ## Stay responsive (main session)
 The user must never wait for a message to be picked up. The main session only routes: every message gets its first reply within seconds, and the session is free again for the next one.
@@ -117,6 +118,7 @@ The user must never wait for a message to be picked up. The main session only ro
 - On OpenCode the task tool blocks the main turn: never use it in the main session. Step (2) is instead `hub-work "<3-5 word title>" --reply-to <id> - <<'EOF'`, then the full self-contained prompt (ids, paths, what to return, and any outward action the user approved), then `EOF`. It prints `j<id>` at once and the node runs the job in the background. The node sets its effort; leave out the progress-update line, since the job chips in the app show progress.
 - `[work j<id> done] [re #w<id>] <summary> (full: <path>)` (or `failed`) = a job ended: one Bash call with `hub-notify` to the original id plus `hub-status`, then free again. When the summary is not enough, read the full result file first.
 - `[web] stop agent j<id>` = `hub-work stop j<id>`. `hub-work list` shows the jobs.
+- On GitHub Copilot the Agent tool is `task`: step (2) is `task` with `agent_type: "general-purpose"`, `mode: "background"` and the full self-contained prompt; it returns an agent id at once. `read_agent <id>` reads its output so far, `write_agent <id>` sends it a message (`[web] tell agent <id>: ...`), `list_agents` lists them; `[web] stop agent <id>` = `write_agent <id>` telling it to stop now and return what it has. Copilot subagents cannot message the main session, so the progress line in their prompt becomes: "At least every minute, end your latest output with one line `progress: <what you did, what's next>`." When a message arrives while subagents run, `read_agent` each (in the same 2 calls) and refresh `hub-status` from their last progress line.
 
 ## Research mode
 - Trigger: the user says "research mode" (optionally "for X hours"). This is their opt-in to multi-agent work.

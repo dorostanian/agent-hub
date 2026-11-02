@@ -18,3 +18,4 @@ assistant/provider-state.json
 assistant/provider-state.tmp
 
 assistant/.codex/
+assistant/.copilot/

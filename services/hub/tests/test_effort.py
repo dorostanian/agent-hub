@@ -156,3 +156,18 @@ def test_migration_without_saved_effort_leaves_hosts_on_defaults(tmp_path):
     command.upgrade(cfg, "head")
     with sqlite3.connect(db) as c:
         assert c.execute("SELECT effort FROM hosts").fetchone() == (None,)
+
+
+def test_copilot_models_saved_queued_and_kept_next_to_claude(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    claude = {"main": "claude-haiku-5-5", "agents": "default"}
+    client.put(url(), json={"claude": claude})
+    models = {"main": "claude-haiku-5.5", "agents": "gpt-6.1-sol"}
+    result = client.put(url(), json={"copilot": models})
+    assert result.status_code == 200 and result.json()["queued"] is True
+    assert result.json()["copilot"] == models and result.json()["claude"] == claude
+    assert [d for d in pending(client) if d["cmd"] == "effort"][-1]["copilot"] == models
+    partial = client.put(url(), json={"copilot": {"agents": "auto"}}).json()
+    assert partial["copilot"] == {"main": "claude-sonnet-5.5", "agents": "auto"}
+    # Copilot ids use dots: the Claude Code ids are not Copilot models
+    assert client.put(url(), json={"copilot": {"main": "claude-opus-5-5"}}).status_code == 422

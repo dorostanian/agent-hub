@@ -126,7 +126,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, co
 ## Provider choice
 
 In **Settings → Assistants → Chat → Session → Provider**, choose **Claude Code**,
-**OpenCode**, or **Codex**. The node lists installed CLIs; unavailable choices are disabled.
+**OpenCode**, **Codex** or **GitHub Copilot**. The node lists installed CLIs; unavailable choices are disabled.
 Switching stops the current turn and starts the chosen provider in the same working directory,
 with the same hub tools and assistant rules. Claude remains the default. Sign into each CLI
 on the host first (`codex login`, for example).
@@ -145,7 +145,7 @@ For initial setup without the UI, set `AGENT_PROVIDER=codex` (or `opencode`) in
 `assistant/assistant.env`. `AGENT_CMD` may override the default startup command. An app selection
 in `provider-state.json` takes precedence; remove that file to return to the env default.
 Keep `ASSISTANT_SESSION` and the node's `TMUX_TARGET` pointing to the same tmux session.
-`CODEX_BIN` / `OPENCODE_BIN` can override binary discovery in the node environment.
+`CODEX_BIN` / `OPENCODE_BIN` / `COPILOT_BIN` can override binary discovery in the node environment.
 
 Codex supports hub messages, files, scheduled prompts, interrupt, manual compact and restart.
 Claude-specific account failover, plan usage, transcript/subagent inspection, memory browser,
@@ -163,3 +163,39 @@ with the new settings and stops the current turn. Changes survive provider switc
 restarts and apply only to the hub's isolated Codex runtime. Claude/OpenCode model choices
 are unaffected. Explicit subagent model overrides or custom agent definitions can override
 Codex's configured defaults; the coordinator is instructed to use those defaults.
+
+### GitHub Copilot
+
+Install the CLI on the host (`npm i -g @github/copilot`) and sign in once (`copilot login`; an
+existing `gh` login also works). The hub's Copilot runs with its own home,
+`assistant/.copilot` (gitignored): on first use it copies `config.json` (the signed-in users; the
+token stays in the keychain), `mcp-config.json` and `settings.json` from `~/.copilot`, never the
+sessions, so resume cannot pick your own Copilot chats. To sign in for the hub only:
+`COPILOT_HOME=assistant/.copilot copilot login`. A `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or
+`GITHUB_TOKEN` in the session env wins over the stored login.
+
+Launch: `env COPILOT_HOME=<assistant>/.copilot COPILOT_ALLOW_ALL=true copilot --model <main>
+--reasoning-effort <main level> --yolo --no-ask-user --no-auto-update -i "<boot>"`.
+`COPILOT_ALLOW_ALL=true` trusts the working directory, so no folder-trust dialog blocks the
+start; `--yolo` allows all tools, paths and URLs; `--no-ask-user` keeps it from waiting on a
+question in the terminal. Restart and provider switches resume with `--resume=<id>`: the id is
+the session whose `session-state/<id>/inuse.<pid>.lock` the running process holds, else the
+newest one. The transcript is `session-state/<id>/events.jsonl`; the node reads the busy,
+compacting or idle state and the model and effort in use from it.
+
+Models and effort (**Settings → Assistants → (Copilot host) → Effort**): a Copilot model picker
+per row, Auto (Copilot picks), Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5, GPT-6
+Luna, GPT-6.1 Sol or GPT-6 Astra, plus the effort levels. Defaults: Sonnet 5.5 / low for the
+main session, Opus 5.5 / xhigh for subagents. The main model and level are launch flags, so a
+change there resumes the conversation with the new flags (the current turn stops). The
+subagent model and level go to `assistant/.copilot/settings.json` as
+`subagents.agents.general-purpose` (`model`, `effortLevel`), which the `task` tool reads at each
+spawn, and to the assistant as `[web] [model] agents <id>` / `[web] [effort] agents <level>`; no
+restart. A model the account's plan lacks falls back to Auto.
+
+Copilot supports hub messages, files, scheduled prompts, interrupt, manual compact
+(`/compact`), restart and the model pickers. Typed messages are not confirmed against the
+transcript (typed once, as on Codex). Account failover, plan usage, subagent chips, the memory
+browser, connector switches and early automatic compaction are not applied. Hooks and MCP
+servers are Copilot's own (`assistant/.copilot/mcp-config.json`, `hooks/`).
+See the [Copilot CLI reference](https://docs.github.com/copilot/how-tos/copilot-cli).
