@@ -1,9 +1,9 @@
 """Settings snapshot for the hub: how this assistant is set up (read only).
 
-Sections: account, usage, connectors, mcp_live, host, schedules, rules (and knowledge, see
-knowledge.py). Each collector returns a small dict for PUT /info. Nothing here reads the Keychain
-or sends tokens, env values, headersHelper commands, MCP commands or URLs: only allowlisted
-fields and names.
+Sections: account, usage, connectors (see connectors.py), host, schedules, rules (and knowledge,
+see knowledge.py). Each collector returns a small dict for PUT /info. Nothing here reads the
+Keychain or sends tokens, env values, headersHelper commands, MCP commands or URLs: only
+allowlisted fields and names.
 """
 
 import json
@@ -18,10 +18,11 @@ from pathlib import Path
 
 from . import agents, tmux
 
-PARTS = ("account", "usage", "connectors", "mcp_live", "host", "schedules", "rules", "knowledge")
-# collected on every connect; usage, mcp_live and knowledge only when the app asks
-CHEAP = ("account", "connectors", "host", "schedules", "rules")
-SLOW = ("usage", "mcp_live")
+PARTS = ("account", "usage", "connectors", "host", "schedules", "rules", "knowledge")
+# collected on every connect; usage and knowledge only when the app asks, connectors also on a
+# timer (the node's watch loop)
+CHEAP = ("account", "host", "schedules", "rules")
+SLOW = ("usage", "connectors")
 LABEL_PREFIX = "com.agent-hub.assistant-"
 RUN_JOBS = ("brief", "checkin", "mailwatch")
 AUTH_KEYS = ("loggedIn", "authMethod", "apiProvider", "email", "orgName", "subscriptionType")
@@ -40,7 +41,6 @@ DAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 USAGE_LINE = re.compile(
     r"^(?P<label>[^:]{1,60}):\s*(?P<pct>\d{1,3})% used(?:\s*·\s*resets\s+(?P<resets>.{1,80}))?$"
 )
-MCP_STATUS = (("✓", "connected"), ("✗", "failed"), ("⚠", "needs_auth"))
 
 
 def stamp() -> str:
@@ -192,66 +192,8 @@ class UsageProbe:
         return data
 
 
-def server_type(conf) -> str:
-    conf = conf if isinstance(conf, dict) else {}
-    t = conf.get("type")
-    if t in ("stdio", "http", "sse", "ws", "sdk"):
-        return t
-    return "stdio" if "command" in conf else "http" if "url" in conf else "unknown"
-
-
 def names(value) -> list[str]:
     return [n[:100] for n in value or [] if isinstance(n, str)][:100]
-
-
-def connectors(claude_json: Path | None, cwd: Path) -> dict:
-    """Configured MCP servers by scope (names and transport only) plus the cwd's lists."""
-    data = read_json(claude_json)
-    project = (data.get("projects") or {}).get(str(cwd)) or {}
-    servers = []
-    for scope, src in (
-        ("user", data.get("mcpServers")),
-        ("local", project.get("mcpServers")),
-        ("project", read_json(cwd / ".mcp.json").get("mcpServers")),
-    ):
-        for name, conf in (src if isinstance(src, dict) else {}).items():
-            servers.append({"name": name[:100], "scope": scope, "type": server_type(conf)})
-    return {
-        "cwd": str(cwd),
-        "servers": servers[:200],
-        "enabled": names(project.get("enabledMcpServers")),
-        "disabled": names(project.get("disabledMcpServers")),
-        "enabled_mcpjson": names(project.get("enabledMcpjsonServers")),
-        "disabled_mcpjson": names(project.get("disabledMcpjsonServers")),
-    }
-
-
-def parse_mcp_list(text: str) -> list[dict]:
-    """`name: <command or url> - ✓ Connected` lines: keep the name and status only."""
-    out = []
-    for line in text.splitlines():
-        line = line.strip()
-        if ": " not in line or " - " not in line:
-            continue
-        name = line.split(": ", 1)[0].strip()
-        if not name or len(name) > 100:
-            continue
-        tail = line.rsplit(" - ", 1)[1].strip()
-        status = next((s for mark, s in MCP_STATUS if tail.startswith(mark)), "unknown")
-        if "auth" in tail.lower():
-            status = "needs_auth"
-        label = tail.lstrip("✓✗⚠ ").strip()
-        if "/" in label:  # never a command or URL
-            label = status
-        out.append({"name": name, "status": status, "label": label[:40]})
-    return out[:200]
-
-
-def mcp_live(claude: str, cwd: Path) -> dict:
-    code, text = run([claude, "mcp", "list"], cwd=cwd, timeout=60, path_extra=bin_dir(claude))
-    if code == 127:
-        return {"error": "claude mcp list failed or timed out", "servers": []}
-    return {"servers": parse_mcp_list(text)}
 
 
 def bin_dir(binary: str) -> str:

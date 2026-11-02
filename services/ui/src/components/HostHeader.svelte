@@ -6,6 +6,7 @@
   import { hostState, levelTone, needsYouCount, processCounts } from '../lib/effort';
   import { workingOnTitle } from '../lib/status';
   import { accountTitle } from '../lib/usage';
+  import ConnectorsPill from './ConnectorsPill.svelte';
   import EffortIcon from './EffortIcon.svelte';
   import NeedsYouButton from './NeedsYouButton.svelte';
   import Processes from './Processes.svelte';
@@ -52,6 +53,7 @@
             </span>
           {/if}
           {#if plan}<UsagePill {plan} />{/if}
+          {#if host.connector_alerts?.length}<ConnectorsPill alerts={host.connector_alerts} />{/if}
         </div>
         {#if !host.online && host.last_seen}
           <div class="text-[10.5px] text-mute">last seen {clock(host.last_seen)}</div>

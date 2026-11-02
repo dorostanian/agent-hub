@@ -7,6 +7,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
+from .hostinfo import connector_alerts
 from .models import Delivery, Host, Message, Setting, Thread
 from .render import plain, render
 
@@ -118,6 +119,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "muted": bool(h.muted),
         "capabilities": h.capabilities,
         "system": broker.system.get(h.name),
+        "connector_alerts": connector_alerts(h.info),
         "unread": unread,
         "last_read_id": h.last_read_id,
         "actions": [msg_json(m, h.name) for m in open_actions(s, h)],

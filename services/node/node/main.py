@@ -23,7 +23,19 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from . import account, agents, commands, config, effort, info, knowledge, restart, sysstat, tmux
+from . import (
+    account,
+    agents,
+    commands,
+    config,
+    connectors,
+    effort,
+    info,
+    knowledge,
+    restart,
+    sysstat,
+    tmux,
+)
 from .formatting import (
     COMPACT_HINT,
     context_lines,
@@ -53,6 +65,8 @@ SYSTEM_SECONDS = 30
 MAX_FILE_BYTES = 25 * 1024 * 1024
 # the pane is checked for a usage limit (backup account switch) this often
 ACCOUNT_SECONDS = 10
+# connector health (MCP servers, CLIs, connectors file) is checked and sent this often
+CONNECTORS_SECONDS = 30 * 60
 # thread context (2026-10-30): a user message in a thread gets the thread's note and latest
 # messages when the one before it went to another thread (or none since the node started), or
 # when this thread was quiet for CONTEXT_GAP seconds
@@ -766,10 +780,9 @@ class Node:
             return info.account(cfg.claude_bin, cfg.claude_json, pane)
         if part == "usage" and caps.get("account") and cfg.probe_dir:
             return self.usage.get(cfg.claude_bin, cfg.probe_dir)
-        if part == "connectors" and caps.get("mcp"):
-            return info.connectors(cfg.claude_json, cwd)
-        if part == "mcp_live" and caps.get("mcp"):
-            return info.mcp_live(cfg.claude_bin, cwd)
+        if part == "connectors" and (caps.get("mcp") or cfg.connectors_file):
+            claude = cfg.claude_bin if caps.get("mcp") else ""
+            return connectors.collect(claude, cfg.claude_json, cwd, cfg.connectors_file)
         if part == "host":
             env = self.assistant_env()
             return info.host(cfg.project_dir, env, cfg.description, cfg.tmux_target, pane)
@@ -782,7 +795,7 @@ class Node:
         return None
 
     async def push_info(self, parts, req: str | None = None) -> None:
-        """Collect and send the sections: the quick ones first, then usage and mcp_live
+        """Collect and send the sections: the quick ones first, then usage and connectors
         (slow), each batch as soon as it is ready. A section already being collected is
         skipped; that run pushes it."""
         wanted = [p for p in dict.fromkeys(parts) if p in info.PARTS]
@@ -923,6 +936,8 @@ class Node:
     async def watch_loop(self) -> None:
         last, last_post, system_at, account_at = None, 0.0, 0.0, 0.0
         sort_at = time.monotonic()
+        # the first connector check a minute after start, once registered
+        connectors_at = time.monotonic() - CONNECTORS_SECONDS + 60
         await asyncio.to_thread(sysstat.collect)  # prime the CPU counter
         while True:
             try:
@@ -942,6 +957,9 @@ class Node:
                 if time.monotonic() - account_at >= ACCOUNT_SECONDS:
                     account_at = time.monotonic()
                     await self.check_account()
+                if time.monotonic() - connectors_at >= CONNECTORS_SECONDS:
+                    connectors_at = time.monotonic()
+                    self.spawn(self.push_info(["connectors"]))
                 if snap["master_state"] == "idle" and time.monotonic() - sort_at >= SORT_SECONDS:
                     sort_at = time.monotonic()
                     await self.sort_unsorted()

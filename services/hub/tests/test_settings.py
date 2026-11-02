@@ -255,3 +255,28 @@ def test_knowledge_change_validated(client):
         client.post("/api/hosts/n1/settings/refresh", json={"parts": ["knowledge"]}).status_code
         == 200
     )
+
+
+def test_connector_health_cleaned_and_failing_ones_on_the_top_bar(client, app):
+    client.post(f"{N}/register", json={"capabilities": CAPS})
+    q = app.state.broker.subscribe()
+    items = [
+        {"name": "Telegram bot", "kind": "api-token", "health": "ok", "token": "secret"},
+        {"name": "superhuman", "kind": "cloud-mcp", "health": "failing", "error": "needs login"},
+        {"name": "gog", "kind": "cli-oauth", "health": "unknown", "error": "timed out"},
+        {"name": "claude.ai Tavily", "kind": "cloud-mcp", "health": "off", "error": "x" * 500},
+    ]
+    part = {"items": items, "checked_at": "2026-11-02T09:00:00Z"}
+    client.put(f"{N}/info", json={"parts": {"connectors": part}})
+    stored = client.get("/api/hosts/n1/settings").json()["info"]["connectors"]
+    assert "token" not in stored["items"][0] and len(stored["items"][3]["error"]) == 120
+    [h] = client.get("/api/hosts").json()
+    assert [(a["name"], a["health"]) for a in h["connector_alerts"]] == [
+        ("superhuman", "failing"),
+        ("gog", "unknown"),
+    ]
+    # the header updates live: a host event follows the info push
+    assert [d["connector_alerts"][0]["name"] for e, d in drain(q) if e == "host"] == ["superhuman"]
+    # older nodes (MCP server list only) raise no alert
+    client.put(f"{N}/info", json={"parts": {"connectors": {"servers": [{"name": "x"}]}}})
+    assert client.get("/api/hosts").json()[0]["connector_alerts"] == []

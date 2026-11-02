@@ -602,6 +602,8 @@ async def info(name: str, body: InfoIn, request: Request, s: Session = Depends(g
     h.info = stored
     s.commit()
     request.app.state.broker.publish("host_info", {"host": h.name, "parts": parts, "req": body.req})
+    if "connectors" in parts:  # the top bar's connector warning
+        publish_host(request, s, h)
     return {"ok": True}
 
 

@@ -59,7 +59,7 @@
     chat: '',
     host: 'host details',
     account: 'an account (opencode or no agent CLI found)',
-    connectors: 'MCP connectors (opencode or no agent CLI found)',
+    connectors: 'connector health',
     schedules: 'launchd jobs',
     rules: 'assistant rules',
     knowledge: 'a memory directory (set MEMORY_DIR on the node if it lives elsewhere)',

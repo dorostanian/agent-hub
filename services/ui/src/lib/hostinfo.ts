@@ -37,17 +37,31 @@ export type AccountInfo = Stamped & {
 };
 export type UsageLimit = { label: string; pct: number; resets: string | null };
 export type UsageInfo = Stamped & { plan?: string; limits?: UsageLimit[]; measured_at?: string; error?: string };
-export type Server = { name: string; scope: 'user' | 'local' | 'project'; type: string };
-export type ConnectorsInfo = Stamped & {
-  cwd?: string;
-  servers?: Server[];
-  enabled?: string[];
-  disabled?: string[];
-  enabled_mcpjson?: string[];
-  disabled_mcpjson?: string[];
+/** preferred first: a token or service account, then a CLI login, a local MCP, a cloud MCP last */
+export const KINDS = ['api-token', 'service-account', 'cli-oauth', 'local-mcp', 'cloud-mcp'] as const;
+export type ConnectorKind = (typeof KINDS)[number];
+/** off = not set up on this host (never signed in, not configured, disabled) */
+export type Health = 'ok' | 'failing' | 'unknown' | 'off';
+export type Connector = {
+  name: string;
+  kind: ConnectorKind;
+  category?: string;
+  health: Health;
+  error?: string | null;
+  detail?: string | null;
+  scope?: string | null;
+  checked_at?: string | null;
 };
-export type LiveStatus = 'connected' | 'failed' | 'needs_auth' | 'unknown';
-export type McpLiveInfo = Stamped & { servers?: { name: string; status: LiveStatus; label: string }[]; error?: string };
+export type ConnectorsInfo = Stamped & {
+  items?: Connector[];
+  checked_at?: string;
+  /** the host's connectors file, when it has one */
+  config?: string | null;
+  config_error?: string | null;
+  /** older nodes: configured MCP servers only, no health */
+  servers?: unknown[];
+};
+export type ConnectorAlert = Pick<Connector, 'name' | 'health' | 'error' | 'category'>;
 export type HostInfoPart = Stamped & {
   description?: string;
   agent?: string;
@@ -108,7 +122,6 @@ export type HostInfo = Partial<{
   account: AccountInfo;
   usage: UsageInfo;
   connectors: ConnectorsInfo;
-  mcp_live: McpLiveInfo;
   host: HostInfoPart;
   schedules: SchedulesInfo;
   rules: RulesInfo;
@@ -126,7 +139,7 @@ export type HostTab = (typeof HOST_TABS)[number];
 export const TAB_PARTS: Record<Exclude<HostTab, 'chat'>, InfoPart[]> = {
   host: ['host'],
   account: ['account', 'usage'],
-  connectors: ['connectors', 'mcp_live'],
+  connectors: ['connectors'],
   schedules: ['schedules'],
   rules: ['rules'],
   knowledge: ['knowledge'],
@@ -139,7 +152,7 @@ export function tabState(caps: Capabilities | null | undefined, tab: HostTab): '
   const on = {
     host: true,
     account: caps.account,
-    connectors: caps.mcp,
+    connectors: true,
     schedules: !!caps.schedules,
     rules: caps.rules,
     knowledge: !!caps.knowledge,
@@ -154,28 +167,60 @@ export function mergeInfo(info: HostInfo | undefined, parts: HostInfo): HostInfo
 
 // connectors
 
-export type ConnectorRow = {
-  name: string;
-  scope: Server['scope'] | 'other';
-  type: string | null;
-  off: boolean;
-  status: LiveStatus | null;
-  label: string | null;
+export const KIND_LABEL: Record<ConnectorKind, string> = {
+  'api-token': 'token',
+  'service-account': 'service acct',
+  'cli-oauth': 'CLI login',
+  'local-mcp': 'local MCP',
+  'cloud-mcp': 'cloud MCP',
 };
+/** the node's category order; any other category comes after these, "Other" last */
+export const CATEGORIES = [
+  'Mail & calendar',
+  'Messaging',
+  'Tasks & docs',
+  'Finance',
+  'Secrets',
+  'Home & car',
+  'Travel',
+  'Browser & desktop',
+  'Dev & data',
+];
+export type ConnectorGroup = { category: string; items: Connector[]; failing: number; unknown: number };
 
-/** Configured servers plus live status; servers only the live check knows (claude.ai
- * connectors, plugins) are listed as scope "other". */
-export function connectorRows(c: ConnectorsInfo | undefined, live: McpLiveInfo | undefined): ConnectorRow[] {
-  const off = new Set([...(c?.disabled ?? []), ...(c?.disabled_mcpjson ?? [])]);
-  const status = new Map((live?.servers ?? []).map((s) => [s.name, s]));
-  const rows: ConnectorRow[] = (c?.servers ?? []).map((s) => {
-    const l = status.get(s.name);
-    status.delete(s.name);
-    return { name: s.name, scope: s.scope, type: s.type, off: off.has(s.name), status: l?.status ?? null, label: l?.label ?? null };
-  });
-  for (const l of status.values())
-    rows.push({ name: l.name, scope: 'other', type: null, off: off.has(l.name), status: l.status, label: l.label });
-  return rows;
+export const isAlert = (c: { health: Health }) => c.health === 'failing' || c.health === 'unknown';
+
+const kindRank = (c: Connector) => {
+  const i = KINDS.indexOf(c.kind);
+  return i < 0 ? KINDS.length : i;
+};
+const byPreference = (a: Connector, b: Connector) => kindRank(a) - kindRank(b) || a.name.localeCompare(b.name);
+const categoryRank = (k: string) => (k === 'Other' ? 1000 : CATEGORIES.includes(k) ? CATEGORIES.indexOf(k) : 500);
+
+/** Set-up connectors by category, each sorted by preference then name; the ones not set up
+ * on this host (off) apart, for one collapsed group. */
+export function connectorGroups(items: Connector[] | undefined): { groups: ConnectorGroup[]; off: Connector[] } {
+  const by = new Map<string, Connector[]>();
+  for (const c of items ?? []) {
+    if (c.health === 'off') continue;
+    const k = c.category || 'Other';
+    by.set(k, [...(by.get(k) ?? []), c]);
+  }
+  const groups = [...by]
+    .sort(([a], [b]) => categoryRank(a) - categoryRank(b) || a.localeCompare(b))
+    .map(([category, list]) => ({
+      category,
+      items: list.sort(byPreference),
+      failing: list.filter((c) => c.health === 'failing').length,
+      unknown: list.filter((c) => c.health === 'unknown').length,
+    }));
+  return { groups, off: (items ?? []).filter((c) => c.health === 'off').sort(byPreference) };
+}
+
+export function connectorCounts(items: Connector[] | undefined): Record<Health, number> {
+  const n: Record<Health, number> = { ok: 0, failing: 0, unknown: 0, off: 0 };
+  for (const c of items ?? []) n[c.health] = (n[c.health] ?? 0) + 1;
+  return n;
 }
 
 // host

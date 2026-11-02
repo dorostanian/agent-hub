@@ -38,6 +38,8 @@ class Config:
     claude_bin: str = ""
     claude_json: Path | None = None
     assistant_dir: Path | None = None
+    # extra connectors (API tokens, service accounts, scripts) with their check commands
+    connectors_file: Path | None = None
     launch_agents: Path | None = None
     probe_dir: Path | None = None
     # the agent CLI's memory dir (facts + MEMORY.md) and where Settings-tab proposals wait
@@ -90,6 +92,11 @@ def load() -> Config:
         claude_bin=find_claude(),
         claude_json=Path.home() / ".claude.json",
         assistant_dir=assistant_dir,
+        connectors_file=Path(
+            os.path.expanduser(
+                os.getenv("CONNECTORS_FILE", assistant_dir / "connectors.local.json")
+            )
+        ),
         launch_agents=(
             Path.home() / "Library" / "LaunchAgents" if sys.platform == "darwin" else None
         ),

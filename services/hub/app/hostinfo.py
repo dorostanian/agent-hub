@@ -1,5 +1,5 @@
 """Per-assistant settings snapshot the node pushes (PUT /api/nodes/{name}/info): account,
-usage, connectors, live MCP status, host, schedules, rules and knowledge, each with its time.
+usage, connectors with their health, host, schedules, rules and knowledge, each with its time.
 
 The hub keeps only allowlisted account fields, and never stores rules.local.md text or the
 assistant's knowledge (memory facts): those stay in memory for a few minutes, for the settings
@@ -38,6 +38,9 @@ MAX_PART_BYTES = 128 * 1024
 MAX_KNOWLEDGE_BYTES = 1024 * 1024
 LOCAL_TTL = 600.0
 KNOWLEDGE_MEMORY = ("facts", "sections", "proposals", "rejected")
+CONNECTOR_KEYS = ("name", "kind", "category", "health", "error", "detail", "scope", "checked_at")
+# the top bar warns about these: a check failed, or it could not run
+ALERT_HEALTH = ("failing", "unknown")
 
 
 class MemoryCache:
@@ -79,6 +82,8 @@ def clean_part(name: str, data: dict) -> tuple[dict, Any]:
         data = {k: v for k, v in data.items() if k in ACCOUNT_KEYS}
         if isinstance(oauth, dict):
             data["oauth"] = {k: v for k, v in oauth.items() if k in OAUTH_KEYS}
+    elif name == "connectors" and isinstance(data.get("items"), list):
+        data = {**data, "items": [clean_connector(i) for i in data["items"] if isinstance(i, dict)]}
     elif name == "rules":
         data = dict(data)
         text = data.pop("local_text", None)
@@ -92,6 +97,21 @@ def clean_part(name: str, data: dict) -> tuple[dict, Any]:
             "pending": len(proposals) if isinstance(proposals, list) else 0,
         }
     return data, local
+
+
+def clean_connector(i: dict) -> dict:
+    """Known keys only, short strings (the node already sends no secrets, commands or URLs)."""
+    return {k: str(i[k])[:120] for k in CONNECTOR_KEYS if i.get(k) is not None}
+
+
+def connector_alerts(info: dict | None) -> list[dict]:
+    """Connectors the last check found failing or could not check, for the top bar."""
+    items = ((info or {}).get("connectors") or {}).get("items") or []
+    return [
+        {k: i.get(k) for k in ("name", "health", "error", "category")}
+        for i in items
+        if isinstance(i, dict) and i.get("health") in ALERT_HEALTH
+    ][:50]
 
 
 def with_local(part: dict, text: str | None) -> dict:

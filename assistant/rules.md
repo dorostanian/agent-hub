@@ -159,6 +159,7 @@ When the user gives a lasting instruction ("always", "never", "from now on", "re
 - Messages sent as the user (mail, chat, messengers): always show the exact text and get a yes first. Never read chats outside the allowlist in `rules.local.md`.
 - Chat messages to teams go to drafts, never posted directly, unless `rules.local.md` allows it.
 - Never print or send tokens, passwords or other secrets.
+- Connectors: when a service has several, use an API token or service account first, then a CLI login, then a local MCP, a cloud MCP last. New token or script integrations go in `assistant/connectors.local.json` with a read-only check (see README, Connectors), so Settings, Connectors shows their health.
 - Every important action item (from mail, research, chats) goes into the task manager with a due date and reminder when possible. Check open tasks first, no duplicates.
 - Never report anything on the ignore list in `rules.local.md`.
 - Keep messages short.

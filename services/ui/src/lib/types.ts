@@ -1,5 +1,5 @@
 import type { SystemStats } from './system';
-import type { Capabilities } from './hostinfo';
+import type { Capabilities, ConnectorAlert } from './hostinfo';
 import type { MsgItem, WaitingItem } from './status';
 
 export type Activity = { at: string | null; kind: 'text' | 'tool' | 'result'; text: string };
@@ -79,6 +79,8 @@ export type Host = {
   capabilities?: Capabilities | null;
   /** CPU and memory of the node's machine (null until the node sends it) */
   system?: SystemStats | null;
+  /** connectors the last check found failing or could not check (top bar warning) */
+  connector_alerts?: ConnectorAlert[];
   unread: number;
   last_read_id: number;
   /** open action messages (hub-notify --action) for the "Needs you" bell */

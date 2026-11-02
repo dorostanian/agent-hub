@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ago,
-  connectorRows,
+  connectorCounts,
+  connectorGroups,
   factChange,
   factFile,
   factForm,
@@ -21,6 +22,7 @@ import {
   toggleTrusted,
   togglePair,
   type Capabilities,
+  type Connector,
   type Fact,
   type Job,
   type PeerPolicy,
@@ -39,7 +41,8 @@ const CAPS: Capabilities = {
 
 test('tab state follows capabilities; older node asks for an update', () => {
   assert.equal(tabState(CAPS, 'account'), 'ok');
-  assert.equal(tabState(CAPS, 'connectors'), 'off');
+  // connectors: every node reports them (MCP, CLIs, its connectors file), mcp or not
+  assert.equal(tabState(CAPS, 'connectors'), 'ok');
   assert.equal(tabState(CAPS, 'schedules'), 'off');
   assert.equal(tabState({ ...CAPS, schedules: 'launchd' }, 'schedules'), 'ok');
   assert.equal(tabState(CAPS, 'host'), 'ok');
@@ -54,28 +57,39 @@ test('merge keeps other sections', () => {
   assert.deepEqual(mergeInfo(undefined, { usage: { plan: 'p' } }), { usage: { plan: 'p' } });
 });
 
-test('connector rows merge config with live status', () => {
-  const rows = connectorRows(
-    {
-      servers: [
-        { name: 'gist', scope: 'user', type: 'http' },
-        { name: 'proj', scope: 'project', type: 'stdio' },
-      ],
-      disabled_mcpjson: ['proj'],
-    },
-    {
-      servers: [
-        { name: 'gist', status: 'connected', label: 'Connected' },
-        { name: 'claude.ai Gmail', status: 'needs_auth', label: 'Needs authentication' },
-      ],
-    },
+test('connectors by category, preferred kind first, off ones apart', () => {
+  const c = (name: string, kind: Connector['kind'], health: Connector['health'], category?: string): Connector => ({
+    name,
+    kind,
+    health,
+    category,
+  });
+  const items = [
+    c('superhuman', 'cloud-mcp', 'failing', 'Mail & calendar'),
+    c('Google (gog)', 'cli-oauth', 'ok', 'Mail & calendar'),
+    c('weird', 'local-mcp', 'unknown'),
+    c('Telegram bot', 'api-token', 'ok', 'Messaging'),
+    c('claude.ai Slack', 'cloud-mcp', 'ok', 'Messaging'),
+    c('Garden', 'api-token', 'ok', 'Garden'),
+    c('plugin:x:canva', 'cloud-mcp', 'off', 'Other'),
+    c('claude.ai Tavily', 'cloud-mcp', 'off', 'Other'),
+  ];
+  const { groups, off } = connectorGroups(items);
+  assert.deepEqual(
+    groups.map((g) => [g.category, g.items.map((i) => i.name), g.failing, g.unknown]),
+    [
+      ['Mail & calendar', ['Google (gog)', 'superhuman'], 1, 0],
+      ['Messaging', ['Telegram bot', 'claude.ai Slack'], 0, 0],
+      ['Garden', ['Garden'], 0, 0],
+      ['Other', ['weird'], 0, 1],
+    ],
   );
-  assert.deepEqual(rows, [
-    { name: 'gist', scope: 'user', type: 'http', off: false, status: 'connected', label: 'Connected' },
-    { name: 'proj', scope: 'project', type: 'stdio', off: true, status: null, label: null },
-    { name: 'claude.ai Gmail', scope: 'other', type: null, off: false, status: 'needs_auth', label: 'Needs authentication' },
-  ]);
-  assert.deepEqual(connectorRows(undefined, undefined), []);
+  assert.deepEqual(
+    off.map((i) => i.name),
+    ['claude.ai Tavily', 'plugin:x:canva'],
+  );
+  assert.deepEqual(connectorCounts(items), { ok: 4, failing: 1, unknown: 1, off: 2 });
+  assert.deepEqual(connectorGroups(undefined), { groups: [], off: [] });
 });
 
 test('tokens, context and tones', () => {

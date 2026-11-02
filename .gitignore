@@ -11,4 +11,5 @@ services/hub/static/
 services/node/commands.json
 .DS_Store
 assistant/rules.local.md
+assistant/connectors.local.json
 assistant/assistant.env

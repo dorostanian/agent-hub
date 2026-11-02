@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from node import info, tmux
+from node import connectors, info, tmux
 from node.config import Config
 from node.main import Node, expired
 
@@ -57,13 +57,6 @@ Current week (Fable): 0% used
 
 What's contributing to your usage?
   99%  Give "general-purpose" subagents a cheaper model
-"""
-MCP_LIST = """Checking MCP server health...
-
-gist: https://kb.example/mcp (HTTP) - ✓ Connected
-op: npx -y op-mcp --token abc - ✗ Failed to connect
-claude.ai Gmail: https://gmail.mcp.claude.com/mcp - ! Needs authentication
-odd: cmd - weird https://leak.example/x
 """
 LAUNCHCTL = """gui/501/com.agent-hub.assistant-brief = {
 	active count = 0
@@ -199,48 +192,6 @@ def test_usage_probe_runs_from_probe_dir_at_most_every_15_min(tmp_path, fake):
     assert len(f.calls) == 2
     fake({})
     assert info.UsageProbe().get("/bin/claude", tmp_path / "probe")["error"]
-
-
-def test_connectors_names_and_types_only(tmp_path):
-    cj = tmp_path / "claude.json"
-    cj.write_text(
-        json.dumps({**CLAUDE_JSON, "projects": {str(tmp_path): CLAUDE_JSON["projects"]["/w"]}})
-    )
-    (tmp_path / ".mcp.json").write_text(
-        json.dumps({"mcpServers": {"proj1": {"command": "uvx", "args": ["x"]}, "proj2": {}}})
-    )
-    got = info.connectors(cj, tmp_path)
-    assert got["servers"] == [
-        {"name": "gist", "scope": "user", "type": "http"},
-        {"name": "op", "scope": "user", "type": "stdio"},
-        {"name": "local1", "scope": "local", "type": "sse"},
-        {"name": "proj1", "scope": "project", "type": "stdio"},
-        {"name": "proj2", "scope": "project", "type": "unknown"},
-    ]
-    assert got["enabled"] == ["computer-use"] and got["disabled"] == ["noisy"]
-    assert got["disabled_mcpjson"] == ["proj2"] and got["enabled_mcpjson"] == []
-    text = json.dumps(got)
-    for leak in ("https://", "npx", "op read", "secret-env", "uvx"):
-        assert leak not in text
-    assert info.connectors(None, tmp_path / "none")["servers"] == []
-
-
-def test_mcp_list_keeps_name_and_status_only(tmp_path, fake):
-    assert info.parse_mcp_list(MCP_LIST) == [
-        {"name": "gist", "status": "connected", "label": "Connected"},
-        {"name": "op", "status": "failed", "label": "Failed to connect"},
-        {"name": "claude.ai Gmail", "status": "needs_auth", "label": "! Needs authentication"},
-        {"name": "odd", "status": "unknown", "label": "unknown"},
-    ]
-    f = fake({"mcp list": (0, MCP_LIST)})
-    got = info.mcp_live("/opt/nvm/bin/claude", tmp_path)
-    assert [s["name"] for s in got["servers"]] == ["gist", "op", "claude.ai Gmail", "odd"]
-    [call] = f.calls
-    assert call["cwd"] == tmp_path and call["timeout"] == 60
-    assert call["path_extra"] == "/opt/nvm/bin"
-    assert "https://" not in json.dumps(got) and "abc" not in json.dumps(got)
-    fake({"mcp list": (127, "")})
-    assert info.mcp_live("claude", tmp_path)["error"]
 
 
 def write_session(tmp_path, rows):
@@ -455,7 +406,7 @@ def test_capabilities_and_register(tmp_path, fake, pane):
     assert caps["version"] is None
 
 
-def test_info_command_collects_and_pushes_with_req(tmp_path, fake, pane):
+def test_info_command_collects_and_pushes_with_req(tmp_path, fake, pane, monkeypatch):
     puts = []
 
     def handler(req):
@@ -467,9 +418,12 @@ def test_info_command_collects_and_pushes_with_req(tmp_path, fake, pane):
         {
             "auth status": (0, json.dumps(AUTH)),
             "/usage": (0, json.dumps({"result": USAGE_TEXT})),
-            "mcp list": (0, MCP_LIST),
         }
     )
+    mcp_list = "gist: https://kb.example/mcp (HTTP) - ✔ Connected\n"
+    monkeypatch.setattr(connectors, "run", lambda args, **kw: (0, mcp_list, ""))
+    monkeypatch.setattr(connectors.shutil, "which", lambda b: None)
+    monkeypatch.setattr(connectors, "CHROME_HOSTS", ())
     node = make_node(tmp_path, handler, **full_setup(tmp_path))
     node.caps = node.capabilities()
     at = (datetime.now(UTC) - timedelta(seconds=5)).isoformat()
@@ -478,7 +432,7 @@ def test_info_command_collects_and_pushes_with_req(tmp_path, fake, pane):
         await node.handle(
             {
                 "cmd": "info",
-                "parts": ["account", "mcp_live", "usage", "bogus"],
+                "parts": ["account", "connectors", "usage", "bogus"],
                 "req": "r1",
                 "ttl": 120,
                 "at": at,
@@ -487,10 +441,13 @@ def test_info_command_collects_and_pushes_with_req(tmp_path, fake, pane):
         await asyncio.gather(*node.tasks)
 
     asyncio.run(go())
-    assert [sorted(p["parts"]) for p in puts] == [["account"], ["mcp_live", "usage"]]
+    assert [sorted(p["parts"]) for p in puts] == [["account"], ["connectors", "usage"]]
     assert {p["req"] for p in puts} == {"r1"}
     assert puts[0]["parts"]["account"]["email"] == "me@example.com"
     assert puts[1]["parts"]["usage"]["limits"][1]["pct"] == 28
+    items = {i["name"]: i for i in puts[1]["parts"]["connectors"]["items"]}
+    assert (items["gist"]["kind"], items["gist"]["health"]) == ("cloud-mcp", "ok")
+    assert items["op"]["health"] == "unknown"  # configured, not in the list
 
 
 def test_expired_kickstart_ignored_fresh_one_runs(tmp_path, fake, pane):
@@ -524,7 +481,7 @@ def test_expired_kickstart_ignored_fresh_one_runs(tmp_path, fake, pane):
 def test_collect_skips_sections_the_host_does_not_report(tmp_path, pane):
     node = make_node(tmp_path, lambda r: httpx.Response(200, json={}))
     node.caps = node.capabilities()
-    for part in ("account", "usage", "connectors", "mcp_live", "schedules", "rules", "knowledge"):
+    for part in ("account", "usage", "connectors", "schedules", "rules", "knowledge"):
         assert node.collect(part, "") is None
     assert node.collect("host", "")["tmux_target"] == "info-test:"
 
