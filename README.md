@@ -304,7 +304,7 @@ Tokens, service accounts and scripts go in `assistant/connectors.local.json` (gi
 
 ### Notifications
 
-Open host settings, "Enable on this device", then pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Nothing is pushed to a device that has that host open and focused. The bell on each assistant in the sidebar (shows on hover on desktop, always on mobile) mutes that assistant on every device: no push, toast or sound anywhere, while the unread count still updates. The mute is stored per host on the hub (`/api/push/mutes`) and every open app updates live. On iPhone, add the app to the Home Screen first (iOS 16.4+).
+Open Settings, Devices, "Enable on this device (all assistants)" once per browser. Then, per assistant in Settings, Assistants, Chat, tick "Notify me about" that assistant and pick event types (messages, questions, subagent finished, offline or stuck), mute for a few hours or set quiet hours. Only that assistant's checkbox changes its own notifications. Nothing is pushed to a device that has that host open and focused. The bell on each assistant in the sidebar (shows on hover on desktop, always on mobile) mutes that assistant on every device: no push, toast or sound anywhere, while the unread count still updates. The mute is stored per host on the hub (`/api/push/mutes`) and every open app updates live. On iPhone, add the app to the Home Screen first (iOS 16.4+).
 
 ### PIN lock
 

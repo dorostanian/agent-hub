@@ -102,6 +102,30 @@ def test_per_host_settings_and_presence_suppress(client, sent):
     assert got.json()["subscribed"] and got.json()["settings"]["events"] == ["question"]
 
 
+def test_unchecking_one_assistant_keeps_the_others_pushing(client, sent):
+    for name in ("test-node", "other-node"):
+        client.post(f"/api/nodes/{name}/register", json={})
+    subscribe(client)
+    r = client.put(
+        "/api/push/settings",
+        json={
+            "device_id": "device-0001",
+            "host": "test-node",
+            "settings": {"enabled": False},
+        },
+    )
+    assert r.status_code == 200 and r.json()["enabled"] is False
+    client.post("/api/nodes/test-node/messages", json={"html": "silenced"})
+    client.post("/api/nodes/other-node/messages", json={"html": "still on"})
+    assert wait_for(lambda: len(sent) == 1)
+    time.sleep(0.1)
+    assert len(sent) == 1 and '"body": "still on"' in sent[0][1]
+    other = client.get(
+        "/api/push/settings", params={"device_id": "device-0001", "host": "other-node"}
+    )
+    assert other.json()["settings"]["enabled"] is True
+
+
 def test_agent_finished_and_unknown_state_alerts(client, sent):
     client.post(f"{N}/register", json={})
     subscribe(client)

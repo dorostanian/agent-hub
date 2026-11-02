@@ -1,14 +1,27 @@
 <script lang="ts">
-  import { Laptop, Server, Smartphone, Trash2 } from '@lucide/svelte';
+  import { Bell, BellOff, Laptop, LoaderCircle, MonitorSmartphone, Send, Server, Smartphone, Trash2 } from '@lucide/svelte';
   import { api, type NodeAccess, type TrustedDevice } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
+  import { deviceId, disablePush, enablePush, pushSupported } from '../lib/push';
   import { store, toast } from '../lib/store.svelte';
   import { clock } from '../lib/util';
+  import { uaShort } from '../lib/ua';
 
   // Trusted devices (approved once, then the PIN alone) and assistant nodes with their token.
   let devices = $state<TrustedDevice[]>([]);
   let nodes = $state<NodeAccess[]>([]);
   let required = $state(false);
+
+  // Web Push on this browser: one switch for every assistant (each assistant's own checkbox is in its Chat settings).
+  let pushDevices = $state<Awaited<ReturnType<typeof api.pushDevices>>>([]);
+  let pushBusy = $state(false);
+  let testing = $state(false);
+  let pushResult = $state<{ ok: boolean; text: string } | null>(null);
+  const pushOn = $derived(pushDevices.some((d) => d.device_id === deviceId));
+
+  async function loadPush() {
+    pushDevices = await api.pushDevices().catch(() => []);
+  }
 
   async function load() {
     try {
@@ -19,6 +32,32 @@
     } catch (e) {
       toast(String(e));
     }
+    loadPush();
+  }
+
+  async function togglePush() {
+    pushBusy = true;
+    try {
+      if (pushOn) await disablePush();
+      else await enablePush();
+      await loadPush();
+    } catch (e) {
+      toast(String(e));
+    }
+    pushBusy = false;
+  }
+
+  async function testPush() {
+    testing = true;
+    pushResult = null;
+    try {
+      const r = await api.pushTest(deviceId);
+      pushResult = { ok: true, text: `Sent${r.status ? ` (${r.status})` : ''}, check your notifications` };
+    } catch (e) {
+      pushResult = { ok: false, text: String(e).replace(/^Error: /, '') };
+      await loadPush();
+    }
+    testing = false;
   }
   // on open, and after each approval elsewhere (adds a device or node)
   $effect(() => {
@@ -79,6 +118,43 @@
       <div class="px-2.5 py-2 text-[11px] text-mute">No trusted devices.</div>
     {/each}
   </div>
+
+  <div class="mt-4 mb-2">
+    <div class="text-[12.5px] font-medium">Notifications on this device</div>
+    <div class="text-[11px] text-mute">Covers every assistant. Nothing is pushed while this host is open and focused here.</div>
+  </div>
+  {#if !pushSupported()}
+    <p class="rounded-lg bg-line/40 px-3 py-2 text-[11.5px] text-mute">
+      Push is not available in this browser. On iPhone or iPad, add Agent Hub to the Home Screen first and open it from there.
+    </p>
+  {:else}
+    <div class="flex flex-wrap gap-1.5">
+      <button class="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] hover:bg-line/40 disabled:opacity-50" disabled={pushBusy} onclick={togglePush}>
+        {#if pushOn}<BellOff size={13} /> Disable on this device (all assistants){:else}<Bell size={13} /> Enable on this device (all assistants){/if}
+      </button>
+      {#if pushOn}
+        <button class="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[12px] hover:bg-line/40 disabled:opacity-50" disabled={testing} onclick={testPush}>
+          {#if testing}<LoaderCircle size={13} class="animate-spin" />{:else}<Send size={13} />{/if} Send test notification
+        </button>
+      {/if}
+    </div>
+    {#if pushResult}
+      <p class="mt-1.5 text-[11.5px] {pushResult.ok ? 'text-idle' : 'text-danger'}">{pushResult.text}</p>
+    {/if}
+  {/if}
+  {#if pushDevices.length}
+    <div class="mt-2 space-y-1">
+      <div class="text-[10.5px] font-medium tracking-wide text-mute uppercase">Registered devices</div>
+      {#each pushDevices as d (d.device_id)}
+        <div class="flex items-center gap-2 text-[11.5px] text-mute">
+          <MonitorSmartphone size={13} class="shrink-0" />
+          <span class="text-ink">{uaShort(d.label)}</span>
+          {#if d.device_id === deviceId}<span class="rounded-full bg-accent-soft px-1.5 text-[10px] text-accent">this device</span>{/if}
+          <span class="ml-auto shrink-0 text-[10.5px]">{d.service ?? ''}{d.created_at ? ` · ${clock(d.created_at)}` : ''}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
 
   <div class="mt-4 mb-2">
     <div class="text-[12.5px] font-medium">Assistant nodes</div>
