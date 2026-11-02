@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import shlex
-import shutil
 import subprocess
 import tempfile
 import time
@@ -32,6 +31,7 @@ from . import (
     effort,
     info,
     knowledge,
+    providers,
     restart,
     sysstat,
     tmux,
@@ -298,6 +298,8 @@ class Node:
         if self.cfg.description:
             body["description"] = self.cfg.description
         self.caps = await asyncio.to_thread(self.capabilities)
+        if self.caps["agent"] not in ("claude", "codex"):
+            body["features"] = ["info"]
         body["capabilities"] = self.caps
         r = await self.client.post("/register", json=body)
         r.raise_for_status()
@@ -378,6 +380,54 @@ class Node:
             text = self.shorten(f"{prefix}{line}")
             await asyncio.to_thread(tmux.send_text, self.cfg.tmux_target, text)
 
+    def provider(self, pane: str | None = None) -> str:
+        if pane is not None and not self.cfg.assistant_dir:
+            return tmux.provider(pane)
+        try:
+            start = tmux.pane_process(self.cfg.tmux_target)[2]
+            if name := providers.command_provider(start):
+                return name
+        except Exception:
+            pass
+        return tmux.provider(self.pane() if pane is None else pane)
+
+    async def switch_provider(self, name: str) -> None:
+        directory = self.cfg.assistant_dir
+        try:
+            if not directory or self.cfg.inbox_log:
+                raise ValueError("Provider switching requires a local assistant session")
+            fresh = providers.command(name, directory)
+            pid, cwd, start = await asyncio.to_thread(tmux.pane_process, self.cfg.tmux_target)
+            current = self.provider()
+            if current == name:
+                return
+            state = providers.load(directory)
+            saved = state.setdefault("commands", {})
+            if current == "opencode":  # its main chat, never a hub-work job's session
+                env = self.session_env(start)
+                sid = await asyncio.to_thread(
+                    restart.opencode_session, work.opencode_bin(), cwd, env
+                )
+            else:
+                sid = restart.session_id(self.cfg.claude_sessions, [pid, *tmux.children(pid)])
+            saved[current] = restart.resume_argv(restart.start_argv(start), sid)
+            argv = saved.get(name) or fresh
+            if name == "codex":
+                argv = providers.codex_options(argv, state.get("codex_settings", {}))
+            await asyncio.to_thread(tmux.respawn, self.cfg.tmux_target, cwd, shlex.join(argv))
+            state.update(active=name, command=shlex.join(argv))
+            providers.save(directory, state)
+            self.account_info = None
+            await self.register()
+            await self.push_info(["host"])
+            self.spawn(self.check_restarted())
+        except Exception as e:
+            await self.report(
+                "post",
+                "/messages",
+                json={"html": f"⚠️ Provider switch failed: {html.escape(str(e)[:200])}"},
+            )
+
     def session_env(self, start: str = "") -> dict:
         """The environment the agent CLI in the pane got: tmux's global and session env, then
         the `K=v` prefix of the pane's start command."""
@@ -417,6 +467,8 @@ class Node:
 
     def session_file(self) -> Path | None:
         """The transcript of the pane's agent CLI process, else the newest one."""
+        if self.provider() != "claude":
+            return None
         sid = None
         if self.cfg.claude_sessions:
             try:
@@ -517,7 +569,9 @@ class Node:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, RETRY_MAX)
                 pane = await asyncio.to_thread(self.pane)
-                while self.backlog and ("❯" in pane or tmux.is_opencode(pane)):
+                while self.backlog and (
+                    "❯" in pane or tmux.is_codex(pane) or tmux.is_opencode(pane)
+                ):
                     m = self.backlog[0]
                     try:
                         await self.deliver(m["id"], m["line"], m["prefix"])
@@ -671,7 +725,7 @@ class Node:
         if not b or self.cfg.inbox_log:
             return
         pane = await asyncio.to_thread(self.pane)
-        if not pane or tmux.is_opencode(pane):
+        if not pane or self.provider(pane) != "claude":
             return
         try:
             start = (await asyncio.to_thread(tmux.pane_process, self.cfg.tmux_target))[2]
@@ -754,11 +808,13 @@ class Node:
             await self.send(p, *await self.message_line(p))
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
+        elif cmd == "provider":
+            await self.switch_provider(p.get("provider", ""))
         elif cmd == "restart":
             await self.restart()
         elif cmd == "raw":
             text = one_line(p["text"])
-            if text == "/compact" and not tmux.is_opencode(await asyncio.to_thread(self.pane)):
+            if text == "/compact" and self.provider(await asyncio.to_thread(self.pane)) == "claude":
                 text = f"/compact {COMPACT_HINT}"
             await asyncio.to_thread(tmux.send_text, target, text)
         elif cmd == "set_commands":
@@ -769,7 +825,7 @@ class Node:
         elif cmd == "prefs":
             self.prefs = p["prefs"]
         elif cmd == "effort":
-            await self.apply_effort(p.get("main"), p.get("agents"))
+            await self.apply_effort(p.get("main"), p.get("agents"), p.get("codex"))
         elif cmd == "info":
             self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
         elif cmd == "kickstart":
@@ -781,15 +837,47 @@ class Node:
         else:
             log.warning("unknown command %s", cmd)
 
-    async def apply_effort(self, main: str | None, agents_level: str | None) -> None:
+    async def apply_codex_settings(self, main, agents_level, models) -> None:
+        directory = self.cfg.assistant_dir
+        state = providers.load(directory)
+        settings = {**providers.CODEX_DEFAULTS, **state.get("codex_settings", {})}
+        if main in effort.LEVELS:
+            settings["main_effort"] = main
+        if agents_level in effort.LEVELS:
+            settings["agents_effort"] = agents_level
+        for role in ("main", "agents"):
+            if models and models.get(role) in providers.CODEX_MODELS:
+                settings[f"{role}_model"] = models[role]
+        if state.get("codex_applied") == settings:
+            return
+        _, cwd, start = await asyncio.to_thread(tmux.pane_process, self.cfg.tmux_target)
+        argv = restart.resume_argv(
+            restart.start_argv(start),
+            None,
+            providers.CODEX_ROUTING + " Settings updated; continue following the assistant rules.",
+        )
+        argv = providers.codex_options(argv, settings)
+        state.update(codex_settings=settings, command=shlex.join(argv))
+        providers.save(directory, state)
+        await asyncio.to_thread(tmux.respawn, self.cfg.tmux_target, cwd, shlex.join(argv))
+        state["codex_applied"] = settings
+        providers.save(directory, state)
+        self.spawn(self.check_restarted())
+
+    async def apply_effort(
+        self, main: str | None, agents_level: str | None, models: dict | None = None
+    ) -> None:
         """Main level: `/effort <level>` in the session. Both levels also go to the assistant
         as `[web] [effort] main|agents <level>`; it spawns subagents at the agents level."""
         if self.work and agents_level in effort.LEVELS:
             self.work.set_effort(agents_level)
+        if self.cfg.assistant_dir and not self.cfg.inbox_log and self.provider() == "codex":
+            await self.apply_codex_settings(main, agents_level, models)
+            return
         if main in effort.LEVELS and not self.cfg.inbox_log:
             pane = await asyncio.to_thread(tmux.capture, self.cfg.tmux_target)
-            if tmux.is_opencode(pane):
-                log.info("opencode has no /effort, main effort %s not applied", main)
+            if self.provider(pane) != "claude":
+                log.info("Provider has no Claude /effort command; skipping %s", main)
             else:
                 path = self.cfg.claude_settings
                 before = None
@@ -855,21 +943,23 @@ class Node:
 
     def capabilities(self) -> dict:
         cfg = self.cfg
-        agent = "opencode" if tmux.is_opencode(self.pane()) else "claude"
+        agent = self.provider()
         claude = agent == "claude" and bool(cfg.claude_bin) and cfg.claude_json is not None
-        binary = cfg.claude_bin if agent == "claude" else shutil.which("opencode") or ""
+        binary = cfg.claude_bin if agent == "claude" else providers.binary(agent)
         agents_dir = cfg.launch_agents
         launchd = bool(agents_dir and any(agents_dir.glob(f"{info.LABEL_PREFIX}*.plist")))
         return {
             "agent": agent,
+            "providers": providers.installed() if cfg.assistant_dir else [],
             "version": info.cli_version(binary),
             "account": claude,
             "mcp": claude,
-            "model": cfg.project_dir.is_dir(),
+            "model": agent == "claude" and cfg.project_dir.is_dir(),
             "compact": bool(cfg.assistant_dir and cfg.assistant_dir.is_dir()),
             "schedules": "launchd" if launchd else None,
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
-            "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
+            "knowledge": agent == "claude"
+            and bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
         }
 
     def collect(self, part: str, pane: str) -> dict | None:
@@ -886,7 +976,11 @@ class Node:
             return {**found, "restart": self.connectors_to_apply()}
         if part == "host":
             env = self.assistant_env()
-            return info.host(cfg.project_dir, env, cfg.description, cfg.tmux_target, pane)
+            result = info.host(cfg.project_dir, env, cfg.description, cfg.tmux_target, pane)
+            result["agent"] = self.provider(pane)
+            if result["agent"] != "claude":
+                result.update(model=None, context_tokens=None, compact_at=None, effort=None)
+            return result
         if part == "schedules" and caps.get("schedules") and cfg.launch_agents:
             return info.schedules(cfg.launch_agents)
         if part == "rules" and caps.get("rules") and cfg.assistant_dir:
@@ -1062,7 +1156,11 @@ class Node:
         now = tmux.pane_activity(pane) if state in ("busy", "compacting") else ""
         if state == "compacting" and not now:
             now = "Compacting…"
-        scan = agents.scan(self.cfg.project_dir, pattern=self.scheduled_re)
+        scan = (
+            agents.scan(self.cfg.project_dir, pattern=self.scheduled_re)
+            if self.provider(pane) == "claude"
+            else {"session": None, "active": [], "finished": []}
+        )
         scan["background"] = tmux.background_tasks(pane)
         if self.work:  # hub-work jobs as chips, the same shape as subagents
             jobs = self.work.chips(self.scheduled_re)
@@ -1086,7 +1184,11 @@ class Node:
     async def push_system(self) -> None:
         """CPU, memory and plan usage for the hub; an older hub (404) is ignored."""
         data = await asyncio.to_thread(sysstat.collect)
-        if self.cfg.usage_file and (usage := sysstat.plan_usage(self.cfg.usage_file)):
+        if (
+            self.provider() == "claude"
+            and self.cfg.usage_file
+            and (usage := sysstat.plan_usage(self.cfg.usage_file))
+        ):
             data["usage"] = usage
         if self.account_info:
             data["account"] = self.account_info

@@ -122,3 +122,44 @@ Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, co
 - Never print secrets.
 - Action items go to the task manager with a due date, no duplicates.
 - Scheduled jobs report only new items and are silent otherwise.
+
+## Provider choice
+
+In **Settings → Assistants → Chat → Session → Provider**, choose **Claude Code**,
+**OpenCode**, or **Codex**. The node lists installed CLIs; unavailable choices are disabled.
+Switching stops the current turn and starts the chosen provider in the same working directory,
+with the same hub tools and assistant rules. Claude remains the default. Sign into each CLI
+on the host first (`codex login`, for example).
+
+The app saves its selection and each provider's resume command in the gitignored
+`assistant/provider-state.json`, which also survives launchd restarts. Claude resumes its
+recorded session ID. Codex uses a dedicated `assistant/.codex` home and private runtime,
+so resume cannot select your desktop or CLI conversations. It copies your initial config
+and shares the existing login through an auth-file link. OpenCode resumes its latest session
+in the working directory; avoid unrelated OpenCode sessions in that directory.
+Chat history in the hub remains visible across providers; their private reasoning contexts
+are separate. Codex starts with `workspace-write`, network access for hub tools, and approvals disabled; commands outside
+its sandbox fail rather than waiting for a terminal approval.
+
+For initial setup without the UI, set `AGENT_PROVIDER=codex` (or `opencode`) in
+`assistant/assistant.env`. `AGENT_CMD` may override the default startup command. An app selection
+in `provider-state.json` takes precedence; remove that file to return to the env default.
+Keep `ASSISTANT_SESSION` and the node's `TMUX_TARGET` pointing to the same tmux session.
+`CODEX_BIN` / `OPENCODE_BIN` can override binary discovery in the node environment.
+
+Codex supports hub messages, files, scheduled prompts, interrupt, manual compact and restart.
+Claude-specific account failover, plan usage, transcript/subagent inspection, memory browser,
+effort commands and early automatic compaction are not applied to other providers.
+Codex controls its own automatic compaction and reads its own model/MCP configuration.
+See the [official Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
+
+### Codex models and effort
+
+**Settings → Agent-hub → Models & reasoning effort** has separate Codex model selectors
+for the main assistant and subagents. Defaults: GPT-6 Luna / low for the coordinator,
+GPT-6.1 Sol / xhigh for delegated work. GPT-6 Astra is also selectable.
+Model choice and reasoning effort are independent. Saving resumes the Codex conversation
+with the new settings and stops the current turn. Changes survive provider switches and
+restarts and apply only to the hub's isolated Codex runtime. Claude/OpenCode model choices
+are unaffected. Explicit subagent model overrides or custom agent definitions can override
+Codex's configured defaults; the coordinator is instructed to use those defaults.

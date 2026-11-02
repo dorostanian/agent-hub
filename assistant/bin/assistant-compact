@@ -3,6 +3,7 @@
 # Also alerts via the hub if a compact looks stuck. launchd runs this every 5 min.
 # shellcheck source=_env.sh
 . "$(dirname "$0")/_env.sh"
+[ "$AGENT_PROVIDER" = claude ] || exit 0
 t="$ASSISTANT_SESSION:"
 STATE="$ASSISTANT_STATE_DIR/compact.state"
 

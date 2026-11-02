@@ -6,7 +6,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-AGENTS = ("claude", "claude.exe", "opencode")
+AGENTS = ("claude", "claude.exe", "opencode", "codex")
 # claude flags that take a value (so the value is not mistaken for the boot prompt)
 VALUE_FLAGS = {
     "--add-dir",
@@ -103,10 +103,12 @@ def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[
     """The pane's command line with its flags and env prefix kept, the boot prompt and any old
     session choice dropped, plus `--resume <id>` (opencode: `--session <id>`), `--continue`
     without an id."""
-    at = next((i for i, a in enumerate(argv) if Path(a).name in AGENTS), None)
+    at = next((i for i, a in enumerate(argv) if "=" not in a and Path(a).name in AGENTS), None)
     if at is None:
-        raise RestartError("no claude or opencode command found in the pane")
+        raise RestartError("no supported agent command found in the pane")
     out, args = argv[: at + 1], argv[at + 1 :]
+    if Path(argv[at]).name == "codex":
+        return codex_resume(out, args, prompt)
     opencode = Path(argv[at]).name == "opencode"
     i = 0
     while i < len(args):
@@ -134,3 +136,40 @@ def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[
     if opencode:
         return [*out, *(["--session", sid] if sid else ["--continue"])]
     return [*out, *(["--resume", sid] if sid else ["--continue"]), prompt]
+
+
+def codex_resume(out: list[str], args: list[str], prompt: str) -> list[str]:
+    """Codex uses a resume subcommand; -c is config, not Claude's continue flag."""
+    value_flags = {
+        "-c",
+        "--config",
+        "-m",
+        "--model",
+        "-p",
+        "--profile",
+        "-s",
+        "--sandbox",
+        "-a",
+        "--ask-for-approval",
+        "-C",
+        "--cd",
+        "--add-dir",
+        "--enable",
+        "--disable",
+        "--remote",
+        "--remote-auth-token-env",
+        "--local-provider",
+    }
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in value_flags:
+            if i + 1 >= len(args):
+                raise RestartError(f"Missing value for {arg}")
+            out.extend(args[i : i + 2])
+            i += 2
+            continue
+        if arg.startswith("-") and arg not in {"--last", "--all", "--include-non-interactive"}:
+            out.append(arg)
+        i += 1
+    return [*out, "resume", "--last", prompt]

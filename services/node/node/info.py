@@ -131,7 +131,8 @@ def cli_version(binary: str) -> str | None:
     if not binary:
         return None
     code, out = run([binary, "--version"], timeout=15)
-    first = out.strip().split()[:1]
+    words = out.strip().split()
+    first = words[1:2] if words[:1] == ["codex-cli"] else words[:1]
     return first[0][:40] if code == 0 and first else None
 
 
@@ -225,7 +226,11 @@ def transcript_state(session: Path | None) -> tuple[str | None, int | None]:
 
 
 def host(project_dir: Path, env: dict, description: str, target: str, pane: str) -> dict:
-    session = agents.newest_session(project_dir) if project_dir.is_dir() else None
+    session = (
+        agents.newest_session(project_dir)
+        if project_dir.is_dir() and tmux.provider(pane) == "claude"
+        else None
+    )
     model, ctx = transcript_state(session)
     try:
         compact_at = int(env.get("COMPACT_AT") or 0) or None
@@ -233,12 +238,12 @@ def host(project_dir: Path, env: dict, description: str, target: str, pane: str)
         compact_at = None
     return {
         "description": description,
-        "agent": "opencode" if tmux.is_opencode(pane) else "claude",
+        "agent": tmux.provider(pane),
         "tmux_target": target,
         "cwd": env.get("ASSISTANT_CWD"),
         "model": model,
         "context_tokens": ctx,
-        "compact_at": compact_at,
+        "compact_at": compact_at if tmux.provider(pane) == "claude" else None,
         "effort": agents.main_effort(session) if session else None,
     }
 

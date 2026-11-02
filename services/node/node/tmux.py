@@ -52,6 +52,14 @@ def is_opencode(pane: str) -> bool:
     return bool(marks) and marks[-1].startswith(OC_BORDER)
 
 
+def is_codex(pane: str) -> bool:
+    return any(line.lstrip().startswith("›") for line in pane.splitlines())
+
+
+def provider(pane: str) -> str:
+    return "opencode" if is_opencode(pane) else "codex" if is_codex(pane) else "claude"
+
+
 def _oc_box(lines: list[str]) -> tuple[int, int]:
     """(first line, border line) of the opencode input box; the line above the border is
     the agent/model line. Above the box: a QUEUED message, the slash popup or the chat."""
@@ -83,7 +91,7 @@ def master_state(pane: str) -> str:
 def background_tasks(pane: str) -> int:
     """Background shells/tasks the CLI footer shows below the prompt box (0 if none)."""
     lines = pane.rstrip().splitlines()
-    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
+    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith(("❯", "›"))]
     footer = lines[idx[-1] + 1 :] if idx else lines[-8:]
     return sum(int(m.group(1)) for line in footer for m in BACKGROUND.finditer(line))
 
@@ -93,7 +101,7 @@ def _chat_lines(pane: str) -> list[str]:
     lines = pane.rstrip().splitlines()
     if is_opencode(pane):
         return lines[: _oc_box(lines)[0]]
-    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
+    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith(("❯", "›"))]
     if idx:
         lines = lines[: idx[-1]]
         while lines and (not lines[-1].strip() or lines[-1].lstrip().startswith("─")):
@@ -142,14 +150,14 @@ def input_line(pane: str) -> str:
     if is_opencode(pane):
         start, end = _oc_box(lines)
         return " ".join(t for line in lines[start : end - 1] if (t := line.strip(" ┃")))
-    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith("❯")]
+    idx = [i for i, line in enumerate(lines) if line.lstrip().startswith(("❯", "›"))]
     if not idx:
         return ""
     out = []
     for line in lines[idx[-1] :]:
-        if out and line.lstrip().startswith("─"):
+        if out and (line.lstrip().startswith("─") or (is_codex(pane) and not line.strip())):
             break
-        out.append(line.strip().lstrip("❯").strip())
+        out.append(line.strip().lstrip("❯›").strip())
     return " ".join(out)
 
 

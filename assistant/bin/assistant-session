@@ -6,7 +6,14 @@
 tmux has-session -t "$ASSISTANT_SESSION" 2>/dev/null && exit 0
 
 boot="Read $ASSISTANT_DIR/rules.md and $ASSISTANT_DIR/rules.local.md (if it exists) and follow them from now on. Then send a short \"online\" message with hub-notify."
+if [ -f "$PROVIDER_STATE" ] && [ -n "$saved" ]; then
+  command="$AGENT_CMD"
+elif [ "$AGENT_PROVIDER" = opencode ]; then
+  command="$AGENT_CMD --prompt $(printf '%q' "$boot")"
+else
+  command="$AGENT_CMD $(printf '%q' "$boot")"
+fi
 tmux new-session -d -s "$ASSISTANT_SESSION" -x 200 -y 50 -c "$ASSISTANT_CWD" \
   -e "PATH=$PATH" -e "AGENT_HUB_DIR=$AGENT_HUB_DIR" -e "ASSISTANT_DIR=$ASSISTANT_DIR" \
   -e "ASSISTANT_STATE_DIR=$ASSISTANT_STATE_DIR" \
-  "$AGENT_CMD $(printf '%q' "$boot")"
+  "$command"

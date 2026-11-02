@@ -9,7 +9,20 @@ ASSISTANT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${AGENT_HUB_DIR:=$(cd "$ASSISTANT_DIR/.." && pwd)}"
 : "${ASSISTANT_SESSION:=claude}"
 : "${ASSISTANT_CWD:=$HOME/workspace}"
-: "${AGENT_CMD:=claude --dangerously-skip-permissions}"
+: "${AGENT_PROVIDER:=claude}"
+case "$AGENT_PROVIDER" in
+  claude) : "${AGENT_CMD:=claude --dangerously-skip-permissions}" ;;
+  opencode) : "${AGENT_CMD:=opencode}" ;;
+  codex) : "${AGENT_CMD:=$(python3 "$AGENT_HUB_DIR/services/node/node/providers.py" codex "$ASSISTANT_DIR")}" ;;
+  *) echo "Unknown AGENT_PROVIDER: $AGENT_PROVIDER" >&2; exit 2 ;;
+esac
+# The app's provider choice survives launchd restarts. Values are written by the node.
+PROVIDER_STATE="$ASSISTANT_DIR/provider-state.json"
+if [ -f "$PROVIDER_STATE" ]; then
+  saved=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("command", ""))' "$PROVIDER_STATE")
+  [ -n "$saved" ] && AGENT_CMD="$saved"
+  AGENT_PROVIDER=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("active", "claude"))' "$PROVIDER_STATE")
+fi
 : "${AGENT_TRANSCRIPTS_DIR:=$HOME/.claude/projects/${ASSISTANT_CWD//[^A-Za-z0-9]/-}}"
 : "${ASSISTANT_STATE_DIR:=$HOME/.local/state/assistant}"
 : "${COMPACT_AT:=120000}"

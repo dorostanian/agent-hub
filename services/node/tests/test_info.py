@@ -378,7 +378,8 @@ def full_setup(tmp_path):
     }
 
 
-def test_capabilities_and_register(tmp_path, fake, pane):
+def test_capabilities_and_register(tmp_path, fake, pane, monkeypatch):
+    monkeypatch.setattr("node.providers.installed", lambda: ["claude", "codex"])
     seen = []
 
     def handler(req):
@@ -390,6 +391,7 @@ def test_capabilities_and_register(tmp_path, fake, pane):
     asyncio.run(node.register())
     assert seen[0]["capabilities"] == {
         "agent": "claude",
+        "providers": ["claude", "codex"],
         "version": "2.1.312",
         "account": True,
         "mcp": True,

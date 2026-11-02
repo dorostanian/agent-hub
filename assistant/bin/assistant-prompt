@@ -13,6 +13,6 @@ tmux send-keys -t "$t" Enter
 # Retry Enter until the input line is empty.
 for _ in 1 2 3; do
   sleep 1.5
-  tmux capture-pane -p -t "$t" | grep -qE '^❯ +[^ ]' || exit 0
+  tmux capture-pane -p -t "$t" | grep -qE '^[❯›] +[^ ]' || exit 0
   tmux send-keys -t "$t" Enter
 done
