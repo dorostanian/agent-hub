@@ -551,6 +551,50 @@ def test_hub_notify_refuses_plain_questions():
     assert notify.parse(["Raise?", "--action", "--items", json.dumps(items)])["action"]
 
 
+def test_hub_notify_refuses_plain_approval_requests(capsys):
+    notify = load_script("hub-notify")
+    for ask in (
+        '🔄 <b>Update ready</b>\n• 3 commits behind. Reply "update" to allow it.',
+        "Update ready. Reply &quot;update&quot; to allow it.",
+        "Ready to push. Just reply with go.",
+        "• Type 'yes' to deploy",
+        "Draft is ready, let me know and I'll send it.",
+        "Want me to deploy it now.",
+        "Diff below. Should I merge.",
+        "Shall I restart the node.",
+        "Please confirm the amount.",
+        "Can you approve the PR",
+        "<b>Push</b>\\nApprove it and I'll merge.",
+        "Confirm to proceed.",
+        "OK to restart the api.",
+        "Waiting for your go before I push.",
+        "Deploy needs your approval.",
+    ):
+        with pytest.raises(SystemExit):
+            notify.parse([ask])
+        assert "reply or approve" in capsys.readouterr().err, ask
+    for status in (
+        "<b>Done</b>\n• x",
+        "<b>Done</b>\\n• pushed abc123 to main",
+        "✅ <b>Pushed</b> abc123, tests pass",
+        "I confirmed the invoice with Willem-Jan.",
+        "Confirmed: deploy is live.",
+        "Approved PR merged, hosts updated.",
+        "Replied to Shilin with the report.",
+        "Sent the reply with the PDF.",
+        "Waiting on CI, back in 5 min.",
+        "🛠 <b>Target UI certificate</b>\n• Run from <code>FARE/…</code>",
+        "Run <pre>reply with yes</pre> to test the bot",
+        "test",
+        "online",
+        "📬 <b>Mail</b>",
+    ):
+        assert notify.parse([status])["html"] == status
+    assert notify.parse(["Reply 'update' to allow it.", "", "Update|Skip"])["buttons"]
+    items = [{"text": "Update node", "buttons": ["Update", "Skip"], "input": True}]
+    assert notify.parse(["Let me know", "--action", "--items", json.dumps(items)])["action"]
+
+
 def test_hub_notify_file_arg(tmp_path, monkeypatch):
     notify = load_script("hub-notify")
     (tmp_path / "a.pdf").write_bytes(b"x")

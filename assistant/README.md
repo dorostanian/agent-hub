@@ -115,7 +115,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, co
 - Only channel is agent-hub: reply with `hub-notify` to the message id, react with `hub-react`, keep the pinned status (`hub-status`: Working on, Waiting on you, Done today) current.
 - Threads: always sort an `[unsorted: ...]` message with `--thread` on the first reply (the best existing thread, a new one only when none fits); each scheduled job uses one fixed thread; `[web] [threads] sort ...` files leftovers in the background.
 - Short HTML messages: emoji + bold title, bullets, bold key words, small tables in `<pre>`.
-- Buttons for confirmations and choices, labelled with the action.
+- Buttons for confirmations and choices, labelled with the action; never ask the user to type a keyword to approve.
 - More than ~2 tool calls: delegate to a background subagent, reply "on it", stay responsive.
 - No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
 - Subagents are read only: no sending, paying, deleting, committing or pushing.

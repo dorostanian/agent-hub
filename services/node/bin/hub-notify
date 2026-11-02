@@ -25,6 +25,7 @@ other files download.
 """
 
 import argparse
+import html as htmllib
 import json
 import os
 import re
@@ -72,9 +73,41 @@ def valid_item(item) -> bool:
     )
 
 
-def asks_question(html: str) -> bool:
+def plain_text(html: str) -> str:
     text = re.sub(r"<(pre|code)>.*?</\1>", "", html, flags=re.S | re.I)
-    return "?" in re.sub(r"<[^>]*>", "", text)
+    return re.sub(r"<[^>]*>", "", text)
+
+
+def asks_question(html: str) -> bool:
+    return "?" in plain_text(html)
+
+
+# sentence start: line start or after . ! : ; with emoji or bullets in front
+_START = r"(?:^|[.!:;]\s+)[^\w\s]*\s*"
+ASKS_APPROVAL = re.compile(
+    "|".join(
+        (
+            _START + r"(?:just\s+|please\s+)?(?:reply|type|answer|respond|say|send)\s+"
+            r"(?:with\b|back\b|yes\b|ok\b|go\b|[\"'“‘«])",
+            r"\b(?:please|pls|kindly|can you|could you|would you)\s+"
+            r"(?:reply|type|confirm|approve|ok|okay)\b",
+            _START + r"(?:confirm|approve)\s+(?:it|this|that|to|and|or|if|the|here|below)\b",
+            _START + r"(?:is it\s+)?ok(?:ay)?\s+to\b",
+            r"\blet me know\b",
+            r"\bwant me to\b",
+            r"\b(?:should|shall) i\b",
+            r"\b(?:waiting|awaiting)\s+(?:for\s+|on\s+)?your\b",
+            r"\b(?:need|needs|require|requires)\s+your\s+"
+            r"(?:ok|okay|approval|go|go-ahead|confirmation|answer|reply|decision|input)\b",
+        )
+    ),
+    re.I | re.M,
+)
+
+
+def asks_approval(html: str) -> bool:
+    text = htmllib.unescape(plain_text(html)).replace("\\n", "\n")
+    return bool(ASKS_APPROVAL.search(text))
 
 
 def parse(argv: list[str]) -> dict:
@@ -114,6 +147,11 @@ def parse(argv: list[str]) -> dict:
     if not (a.buttons or a.form or a.select or a.items) and asks_question(html):
         p.error(
             "the message asks a question: send it with --action --items "
+            '(2+ buttons and "input": true) or --form, never as plain text'
+        )
+    if not (a.buttons or a.form or a.select or a.items) and asks_approval(html):
+        p.error(
+            "the message asks the user to reply or approve: send it with --action --items "
             '(2+ buttons and "input": true) or --form, never as plain text'
         )
 
