@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import re
 import time
 import uuid
+from html import unescape
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
@@ -158,6 +160,64 @@ async def messages(
         q = q.where(Message.thread_id == int(thread))
     rows = list(s.scalars(q.order_by(Message.id.desc()).limit(min(limit, 500))))
     return [msg_json(m, h.name) for m in reversed(rows)]
+
+
+TAG = re.compile(r"<[^>]+>")
+SNIP = 70  # characters of context on each side of a search hit
+
+
+def plain_text(text: str) -> str:
+    """A message as the chat shows it: tags out, entities decoded, one line."""
+    return " ".join(unescape(TAG.sub(" ", text)).split())
+
+
+@router.get("/hosts/{name}/search")
+async def search(
+    name: str,
+    q: str = Query(..., max_length=200),
+    limit: int = Query(50, ge=1, le=200),
+    s: Session = Depends(get_db),
+):
+    """Messages of one assistant's chat that contain `q` (any case, tags ignored), newest first,
+    in every thread and in All. `snippet`: the text around the first match. A thread that is
+    gone counts as Unsorted (thread_id None)."""
+    h = get_host(s, name)
+    needle = " ".join(q.split()).lower()
+    if not needle:
+        return []
+    titles = {t.id: t.title for t in s.scalars(select(Thread).where(Thread.host_id == h.id))}
+    rows = s.execute(
+        select(Message.id, Message.thread_id, Message.direction, Message.created_at, Message.text)
+        .where(Message.host_id == h.id)
+        .order_by(Message.id.desc())
+    )
+    hits = []
+    for mid, tid, direction, created, text in rows:
+        plain = plain_text(text or "")
+        at = plain.lower().find(needle)
+        if at < 0:
+            continue
+        start = max(0, at - SNIP)
+        end = at + len(needle) + SNIP
+        tid = tid if tid in titles else None
+        snippet = plain[start:end]
+        if start:
+            snippet = "…" + snippet
+        if end < len(plain):
+            snippet += "…"
+        hits.append(
+            {
+                "id": mid,
+                "thread_id": tid,
+                "thread": titles.get(tid),
+                "direction": direction,
+                "created_at": iso(created),
+                "snippet": snippet,
+            }
+        )
+        if len(hits) == limit:
+            break
+    return hits
 
 
 @router.post("/hosts/{name}/messages")

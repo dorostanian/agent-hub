@@ -11,6 +11,7 @@
   import Messages from './components/Messages.svelte';
   import MobileDrawer from './components/MobileDrawer.svelte';
   import NeedsYou from './components/NeedsYou.svelte';
+  import MessageSearch from './components/MessageSearch.svelte';
   import Palette from './components/Palette.svelte';
   import PinnedBar from './components/PinnedBar.svelte';
   import Settings from './components/Settings.svelte';
@@ -69,8 +70,9 @@
         select(h.name);
       }
     } else if (e.key === 'Escape') {
-      if (store.palette || store.help || store.settings || store.agent || store.sidebar || store.needs) {
+      if (store.palette || store.search || store.help || store.settings || store.agent || store.sidebar || store.needs) {
         store.palette = null;
+        store.search = false;
         store.help = false;
         store.settings = false;
         store.agent = null;
@@ -119,6 +121,7 @@
   <NeedsYou />
   <Settings />
   <Palette />
+  <MessageSearch />
   <Help />
   <MessageMenu />
   <Approvals />

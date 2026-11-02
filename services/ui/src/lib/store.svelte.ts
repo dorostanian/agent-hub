@@ -7,6 +7,7 @@ import { deviceId, resyncPush } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, dropMessages, inView, parseView, sortThreads } from './threads';
+import { hitView } from './search';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import type { Ref, RefOpts } from './links';
@@ -48,6 +49,7 @@ export const store = $state({
   me: null as { login: string | null; name: string | null } | null,
   sidebar: false,
   palette: null as null | 'all' | 'commands',
+  search: false, // message search overlay (current assistant)
   help: false,
   settings: false,
   agent: null as string | null,
@@ -438,6 +440,19 @@ export function goToMessage(host: string, id: number, thread: number | null) {
   flash(`m${id}`);
 }
 
+/** Open a message found by search: its assistant, its thread (or All), then the message. Older
+ * pages load until it is in the list. */
+export async function openHit(host: string, hit: { id: number; thread_id: number | null }) {
+  if (store.current !== host) select(host);
+  setView(host, hitView(hit));
+  for (let tries = 0; tries < 50 && !store.messages[host]?.some((m) => m.id === hit.id); tries++) {
+    if (store.loading[host]) await new Promise((r) => setTimeout(r, 100));
+    else if (store.hasMore[host]) await loadMessages(host, true);
+    else break;
+  }
+  flash(`m${hit.id}`);
+}
+
 /** Open a ref written in one of `host`'s messages: #w12 and #p12 jump to that message, t5 opens the thread. */
 export function openRef(host: string, ref: Ref) {
   if (ref.kind === 'thread') {
@@ -557,6 +572,7 @@ export function stop() {
     me: null,
     sidebar: false,
     palette: null,
+    search: false,
     help: false,
     settings: false,
     agent: null,

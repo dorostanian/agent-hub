@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, Moon, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
   import { currentHost, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
@@ -64,6 +64,9 @@
       </div>
       <div class="ml-auto flex items-center gap-1">
         <NeedsYouButton />
+        <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.search = true)} title="Search messages" aria-label="Search messages">
+          <Search size={15} />
+        </button>
         <!-- phones: theme sits in the hosts drawer, no room here -->
         <button class="hidden rounded-lg p-1.5 text-mute hover:bg-line/50 md:block" onclick={toggleTheme} title="Theme" aria-label="Theme">
           {#if store.dark}<Sun size={15} />{:else}<Moon size={15} />{/if}
