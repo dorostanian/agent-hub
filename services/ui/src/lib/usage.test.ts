@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accountTitle, resetLabel, usageLine, usageRows, usageStale, usageTitle } from './usage.ts';
+import { accountTitle, bottleneck, resetLabel, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
 
 // local times, so the labels do not depend on the machine's time zone
 const now = new Date(2026, 9, 30, 15, 42).getTime(); // Fri 30 Oct
@@ -25,6 +25,25 @@ test('rows: % left rounded, 5-hour first, passed windows dropped', () => {
   assert.deepEqual(usageRows({ at: u.at }, now), []);
   assert.deepEqual(usageRows(null, now), []);
   assert.equal(usageRows({ ...u, five_hour: { used_percentage: 100.4, resets_at: u.five_hour.resets_at } }, now)[0].left, 0);
+});
+
+test('bottleneck: least left wins, the later reset on a tie', () => {
+  assert.equal(bottleneck(usageRows(u, now))?.key, '5h');
+  const tight = { ...u, seven_day: { ...u.seven_day, used_percentage: 85 } };
+  assert.equal(bottleneck(usageRows(tight, now))?.key, 'week');
+  const tie = { ...u, five_hour: { ...u.five_hour, used_percentage: 85.2 }, seven_day: { ...u.seven_day, used_percentage: 84.8 } };
+  assert.equal(bottleneck(usageRows(tie, now))?.key, 'week');
+  assert.equal(bottleneck([]), undefined);
+});
+
+test('usage tone: muted, amber at 20% left or less, red at 5% or less, faded when stale', () => {
+  assert.equal(usageTone(62, false), 'text-mute');
+  assert.equal(usageTone(21, false), 'text-mute');
+  assert.equal(usageTone(20, false), 'text-busy');
+  assert.equal(usageTone(6, false), 'text-busy');
+  assert.equal(usageTone(5, false), 'text-danger');
+  assert.equal(usageTone(0, false), 'text-danger');
+  assert.equal(usageTone(3, true), 'text-mute/60');
 });
 
 test('stale after 15 minutes, tooltip with both windows', () => {

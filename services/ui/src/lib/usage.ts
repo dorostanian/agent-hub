@@ -5,7 +5,7 @@
 export type UsageWindow = { used_percentage: number; resets_at: number };
 export type PlanUsage = { five_hour?: UsageWindow | null; seven_day?: UsageWindow | null; at: number };
 
-export type UsageRow = { key: '5h' | 'week'; name: string; used: number; left: number; resets: string };
+export type UsageRow = { key: '5h' | 'week'; name: string; used: number; left: number; resets: string; resets_at: number };
 
 export const USAGE_STALE_MS = 15 * 60_000;
 
@@ -26,9 +26,19 @@ export function usageRows(u: PlanUsage | null | undefined, now: number): UsageRo
   const wins = [['5h', '5-hour', u?.five_hour], ['week', 'Weekly', u?.seven_day]] as const;
   return wins.flatMap(([key, name, w]) =>
     w && w.resets_at * 1000 > now
-      ? [{ key, name, used: w.used_percentage, left: Math.max(0, Math.round(100 - w.used_percentage)), resets: resetLabel(w.resets_at, now) }]
+      ? [{ key, name, used: w.used_percentage, left: Math.max(0, Math.round(100 - w.used_percentage)), resets: resetLabel(w.resets_at, now), resets_at: w.resets_at }]
       : [],
   );
+}
+
+/** The window closest to its limit: least left, the later reset on a tie (it blocks longer). */
+export const bottleneck = (rows: UsageRow[]): UsageRow | undefined =>
+  [...rows].sort((a, b) => a.left - b.left || b.resets_at - a.resets_at)[0];
+
+/** Warning color by % left: amber at 20 or less, red at 5 or less, else muted; faded when stale. */
+export function usageTone(left: number, stale: boolean): string {
+  if (stale) return 'text-mute/60';
+  return left <= 5 ? 'text-danger' : left <= 20 ? 'text-busy' : 'text-mute';
 }
 
 /** Status card line: "5h 62% left, resets 18:00 · week 80% left, resets Tue 09:00". */

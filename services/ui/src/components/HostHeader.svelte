@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Gauge, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, Moon, RotateCw, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
   import { currentHost, store, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, needsYouCount, processCounts } from '../lib/effort';
   import { workingOnTitle } from '../lib/status';
-  import { tone } from '../lib/system';
-  import { accountTitle, usageRows, usageStale, usageTitle } from '../lib/usage';
+  import { accountTitle } from '../lib/usage';
   import EffortIcon from './EffortIcon.svelte';
   import NeedsYouButton from './NeedsYouButton.svelte';
   import Processes from './Processes.svelte';
   import StatePill from './StatePill.svelte';
+  import UsagePill from './UsagePill.svelte';
 
   const host = $derived(currentHost());
   const all = $derived(host?.agents?.active ?? []);
@@ -21,8 +21,6 @@
   const schedRuns = $derived(groupRuns(finished.filter((a) => a.kind === 'scheduled')));
   const procs = $derived(host ? processCounts(host).total : 0);
   const plan = $derived(host?.system?.usage);
-  const planRows = $derived(usageRows(plan, store.now));
-  const planStale = $derived(!!plan && usageStale(plan, store.now));
   const acct = $derived(host?.system?.account);
   let showDone = $state(false);
   let showSched = $state(false);
@@ -53,17 +51,7 @@
               <UserRound size={10} class="hidden shrink-0 md:block" />{acct.active}
             </span>
           {/if}
-          {#if plan && planRows.length}
-            {@const r = planRows[0]}
-            <span
-              class="flex shrink-0 items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] tabular-nums {planStale ? 'text-mute/60' : 'text-mute'}"
-              title={usageTitle(plan, planRows, store.now)}
-            >
-              <Gauge size={11} class={tone(r.used, planStale)} />
-              <span class={tone(r.used, planStale)}><span class="hidden min-[440px]:inline">{r.key === 'week' ? 'week ' : ''}</span>{r.left}%</span>
-              <span class="hidden md:inline">left · resets {r.resets}</span>
-            </span>
-          {/if}
+          {#if plan}<UsagePill {plan} />{/if}
         </div>
         {#if !host.online && host.last_seen}
           <div class="text-[10.5px] text-mute">last seen {clock(host.last_seen)}</div>
