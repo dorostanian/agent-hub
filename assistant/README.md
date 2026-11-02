@@ -117,6 +117,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, co
 - Short HTML messages: emoji + bold title, bullets, bold key words, small tables in `<pre>`.
 - Buttons for confirmations and choices, labelled with the action.
 - More than ~2 tool calls: delegate to a background subagent, reply "on it", stay responsive.
+- No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
 - Subagents are read only: no sending, paying, deleting, committing or pushing.
 - Ask before any outward or irreversible action. Messages sent as the user are shown in full first.
 - Never print secrets.
