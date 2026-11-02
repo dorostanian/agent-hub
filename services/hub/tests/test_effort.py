@@ -158,6 +158,49 @@ def test_migration_without_saved_effort_leaves_hosts_on_defaults(tmp_path):
         assert c.execute("SELECT effort FROM hosts").fetchone() == (None,)
 
 
+COPILOT_IDS = [
+    "gpt-6.1-sol",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-6-astra",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.5",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+    "gpt-5.3-codex",
+    "gpt-5-mini",
+    "claude-sonnet-5.5",
+    "claude-sonnet-5",
+    "claude-fable-5.1",
+    "claude-fable-5",
+    "claude-opus-5.5",
+    "claude-opus-5",
+    "claude-opus-4.8",
+    "claude-opus-4.8-fast",
+    "claude-sonnet-4.6",
+    "claude-haiku-5.5",
+    "claude-haiku-4.5",
+    "mai-code-1.1-flash",
+    "gemini-4-argon",
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "grok-4.7",
+    "grok-4.6",
+    "grok-4.5",
+    "kimi-k3",
+]
+
+
+def test_copilot_accepts_every_listed_model(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    for model in COPILOT_IDS:
+        assert (
+            client.put(url(), json={"copilot": {"main": model, "agents": model}}).status_code == 200
+        )
+
+
 def test_copilot_models_saved_queued_and_kept_next_to_claude(client):
     client.post(f"{N}/register", json={"features": ["effort"]})
     claude = {"main": "claude-haiku-5-5", "agents": "default"}
@@ -167,7 +210,8 @@ def test_copilot_models_saved_queued_and_kept_next_to_claude(client):
     assert result.status_code == 200 and result.json()["queued"] is True
     assert result.json()["copilot"] == models and result.json()["claude"] == claude
     assert [d for d in pending(client) if d["cmd"] == "effort"][-1]["copilot"] == models
-    partial = client.put(url(), json={"copilot": {"agents": "auto"}}).json()
-    assert partial["copilot"] == {"main": "claude-sonnet-5.5", "agents": "auto"}
+    partial = client.put(url(), json={"copilot": {"agents": "gpt-5.5"}}).json()
+    assert partial["copilot"] == {"main": "claude-sonnet-5.5", "agents": "gpt-5.5"}
+    assert client.put(url(), json={"copilot": {"agents": "auto"}}).status_code == 422
     # Copilot ids use dots: the Claude Code ids are not Copilot models
     assert client.put(url(), json={"copilot": {"main": "claude-opus-5-5"}}).status_code == 422

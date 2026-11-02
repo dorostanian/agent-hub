@@ -184,14 +184,14 @@ newest one. The transcript is `session-state/<id>/events.jsonl`; the node reads 
 compacting or idle state and the model and effort in use from it.
 
 Models and effort (**Settings → Assistants → (Copilot host) → Effort**): a Copilot model picker
-per row, Auto (Copilot picks), Claude Haiku 5.5, Claude Sonnet 5.5, Claude Opus 5.5, GPT-6
-Luna, GPT-6.1 Sol or GPT-6 Astra, plus the effort levels. Defaults: Sonnet 5.5 / low for the
+per row, with the 31 model ids the Copilot CLI `/model` picker lists (the same ids as the
+hub's list in `services/node/node/copilot.py`), plus the effort levels. Defaults: Sonnet 5.5 / low for the
 main session, Opus 5.5 / xhigh for subagents. The main model and level are launch flags, so a
 change there resumes the conversation with the new flags (the current turn stops). The
 subagent model and level go to `assistant/.copilot/settings.json` as
 `subagents.agents.general-purpose` (`model`, `effortLevel`), which the `task` tool reads at each
 spawn, and to the assistant as `[web] [model] agents <id>` / `[web] [effort] agents <level>`; no
-restart. A model the account's plan lacks falls back to Auto.
+restart.
 
 Copilot supports hub messages, files, scheduled prompts, interrupt, manual compact
 (`/compact`), restart and the model pickers. Typed messages are not confirmed against the

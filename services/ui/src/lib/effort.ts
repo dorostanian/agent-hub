@@ -25,15 +25,39 @@ export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
 export const DEFAULT_CLAUDE_MODELS: { main: ClaudeModel; agents: ClaudeModel } = {
   main: 'default', agents: 'default',
 };
-// GitHub Copilot CLI models per role (its ids use dots); `auto` lets Copilot pick per request
+// GitHub Copilot CLI models per role (its ids use dots)
 export const COPILOT_MODELS = [
-  { id: 'auto', label: 'Auto · Copilot picks' },
-  { id: 'claude-haiku-5.5', label: 'Claude Haiku 5.5 · fast' },
-  { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5 · balanced' },
-  { id: 'claude-opus-5.5', label: 'Claude Opus 5.5 · deep work' },
-  { id: 'gpt-6-luna', label: 'GPT-6 Luna · fast' },
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol · capable worker' },
+  { id: 'gpt-6-sol', label: 'GPT-6 Sol' },
+  { id: 'gpt-6-luna', label: 'GPT-6 Luna · fast' },
   { id: 'gpt-6-astra', label: 'GPT-6 Astra · demanding work' },
+  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' },
+  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra' },
+  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna' },
+  { id: 'gpt-5.5', label: 'GPT-5.5' },
+  { id: 'gpt-5.4', label: 'GPT-5.4' },
+  { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
+  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+  { id: 'gpt-5-mini', label: 'GPT-5 Mini' },
+  { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5 · balanced' },
+  { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+  { id: 'claude-fable-5.1', label: 'Claude Fable 5.1' },
+  { id: 'claude-fable-5', label: 'Claude Fable 5' },
+  { id: 'claude-opus-5.5', label: 'Claude Opus 5.5 · deep work' },
+  { id: 'claude-opus-5', label: 'Claude Opus 5' },
+  { id: 'claude-opus-4.8', label: 'Claude Opus 4.8' },
+  { id: 'claude-opus-4.8-fast', label: 'Claude Opus 4.8 Fast' },
+  { id: 'claude-sonnet-4.6', label: 'Claude Sonnet 4.6' },
+  { id: 'claude-haiku-5.5', label: 'Claude Haiku 5.5 · fast' },
+  { id: 'claude-haiku-4.5', label: 'Claude Haiku 4.5' },
+  { id: 'mai-code-1.1-flash', label: 'MAI Code 1.1 Flash' },
+  { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+  { id: 'grok-4.7', label: 'Grok 4.7' },
+  { id: 'grok-4.6', label: 'Grok 4.6' },
+  { id: 'grok-4.5', label: 'Grok 4.5' },
+  { id: 'kimi-k3', label: 'Kimi K3' },
 ] as const;
 export type CopilotModel = (typeof COPILOT_MODELS)[number]['id'];
 export const DEFAULT_COPILOT_MODELS: { main: CopilotModel; agents: CopilotModel } = {
