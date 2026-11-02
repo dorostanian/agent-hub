@@ -1066,8 +1066,7 @@ class Node:
             "compact": bool(cfg.assistant_dir and cfg.assistant_dir.is_dir()),
             "schedules": "launchd" if launchd else None,
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
-            "knowledge": agent == "claude"
-            and bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
+            "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
         }
 
     def collect(self, part: str, pane: str) -> dict | None:

@@ -191,3 +191,49 @@ def test_codex_effort_and_models_apply_together(tmp_path, monkeypatch):
     assert state["codex_applied"]["agents_model"] == "gpt-6-astra"
     asyncio.run(node.handle(payload))
     assert len(calls) == 1
+
+
+# the BMW launcher's start command as tmux shows it (quoted as one string)
+WRAPPED = (
+    r""""zsh -ic 'exec claude --dangerously-skip-permissions  \"$0\"' 'Read ~/.bmw/"""
+    r'''assistant.md. Then send a short \"online\" message with hub-notify.'"'''
+)
+
+
+def test_command_provider_sees_through_a_shell_wrapper():
+    assert providers.command_provider(WRAPPED) == "claude"
+    opencode = "zsh -ic 'exec opencode -m model --prompt \"$0\"' 'boot'"
+    assert providers.command_provider(opencode) == "opencode"
+    assert providers.command_provider("bash -lc 'exec /bin/copilot --yolo'") == "copilot"
+    assert providers.command_provider('env CODEX_HOME=/x /bin/codex "boot"') == "codex"
+    assert providers.command_provider("zsh") is None
+
+
+def test_wrapped_claude_is_not_read_as_codex(tmp_path, monkeypatch):
+    # Claude Code shows a subagent's message as "› Message from @...", Codex's prompt marker
+    pane = "› Message from @general-purpose (ctrl+o to expand)\n────\n❯ \n────"
+    monkeypatch.setattr(tmux, "pane_process", lambda target: (42, "/work", WRAPPED))
+    monkeypatch.setattr(tmux, "capture", lambda target: pane)
+    node = Node(Config(name="test", hub_url="http://hub", assistant_dir=tmp_path))
+    assert tmux.provider(pane) == "codex"
+    assert node.provider() == "claude"
+
+
+def test_knowledge_for_any_provider_with_a_memory_dir(tmp_path, monkeypatch):
+    """The facts are plain .md files: every provider uses them through hub-knowledge."""
+    monkeypatch.setattr(tmux, "pane_process", lambda target: (42, "/work", "/bin/copilot"))
+    monkeypatch.setattr(providers, "binary", lambda name: "/bin/" + name)
+    monkeypatch.setattr("node.info.cli_version", lambda binary: "test")
+    memory = tmp_path / "memory"
+    cfg = Config(
+        name="test",
+        hub_url="http://hub",
+        assistant_dir=tmp_path,
+        memory_dir=memory,
+        knowledge_dir=tmp_path / "proposals",
+    )
+    node = Node(cfg)
+    assert node.capabilities()["knowledge"] is False  # no memory dir on this host
+    memory.mkdir()
+    caps = node.capabilities()
+    assert caps["agent"] == "copilot" and caps["knowledge"] is True

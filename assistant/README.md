@@ -148,7 +148,7 @@ Keep `ASSISTANT_SESSION` and the node's `TMUX_TARGET` pointing to the same tmux 
 `CODEX_BIN` / `OPENCODE_BIN` / `COPILOT_BIN` can override binary discovery in the node environment.
 
 Codex supports hub messages, files, scheduled prompts, interrupt, manual compact and restart.
-Claude-specific account failover, plan usage, transcript/subagent inspection, memory browser,
+Claude-specific account failover, plan usage, transcript/subagent inspection,
 effort commands and early automatic compaction are not applied to other providers.
 Codex controls its own automatic compaction and reads its own model/MCP configuration.
 See the [official Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
@@ -195,7 +195,7 @@ restart.
 
 Copilot supports hub messages, files, scheduled prompts, interrupt, manual compact
 (`/compact`), restart and the model pickers. Typed messages are not confirmed against the
-transcript (typed once, as on Codex). Account failover, plan usage, subagent chips, the memory
-browser, connector switches and early automatic compaction are not applied. Hooks and MCP
+transcript (typed once, as on Codex). Account failover, plan usage, subagent chips,
+connector switches and early automatic compaction are not applied. Hooks and MCP
 servers are Copilot's own (`assistant/.copilot/mcp-config.json`, `hooks/`).
 See the [Copilot CLI reference](https://docs.github.com/copilot/how-tos/copilot-cli).

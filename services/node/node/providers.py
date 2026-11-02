@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shlex
 import shutil
 from pathlib import Path
@@ -12,6 +13,7 @@ except ImportError:  # run as a script by assistant/bin/_env.sh
     import copilot  # type: ignore[no-redef]
 
 NAMES = ("claude", "opencode", "codex", "copilot")
+SHELLS = ("sh", "bash", "zsh")
 CODEX_MODELS = ("gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra")
 CODEX_DEFAULTS = {
     "main_model": "gpt-6-luna",
@@ -103,12 +105,12 @@ def command_provider(command: str) -> str | None:
     from .restart import start_argv
 
     try:
+        argv = start_argv(command)
+        # a shell wrapper (`zsh -ic 'exec claude ... "$0"' '<prompt>'`): the agent is in the script
+        if len(argv) > 2 and Path(argv[0]).name in SHELLS and re.fullmatch(r"-\w*c\w*", argv[1]):
+            argv = shlex.split(argv[2])
         return next(
-            (
-                Path(arg).name
-                for arg in start_argv(command)
-                if "=" not in arg and Path(arg).name in NAMES
-            ),
+            (Path(arg).name for arg in argv if "=" not in arg and Path(arg).name in NAMES),
             None,
         )
     except ValueError:
