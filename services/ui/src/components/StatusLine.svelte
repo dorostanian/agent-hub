@@ -109,14 +109,14 @@
         class="flex h-6 w-full min-w-0 items-center gap-1.5 text-left text-[11px] whitespace-nowrap text-mute/90 hover:text-ink"
         onclick={() => (open = !open)}
         aria-expanded={open}
-        title={doing}
+        title={line?.agents ? `${line.agents} running · ${doing}` : doing}
       >
         <span class="size-1.5 shrink-0 rounded-full {dot} {mode === 'busy' ? 'animate-pulse' : 'opacity-70'}"></span>
         <span class="shrink-0 font-medium">{label}</span>
-        {#if doing}
+        {#if doing || line?.agents}
           <span class="flex min-w-0 items-center gap-1 {line?.sched ? 'opacity-60' : ''}">
             ·
-            {#if line?.sched}<Clock size={10} class="shrink-0" />{:else if line?.kind === 'waiting'}<Hourglass size={10} class="shrink-0" />{:else if line?.kind === 'done'}<Check size={10} class="shrink-0" />{/if}
+            {#if line?.agents}<span class="flex shrink-0 items-center gap-0.5 tabular-nums" data-agents={line.agents}>{line.agents}<Bot size={11} class="text-accent/80" /></span>{:else if line?.sched}<Clock size={10} class="shrink-0" />{:else if line?.kind === 'waiting'}<Hourglass size={10} class="shrink-0" />{:else if line?.kind === 'done'}<Check size={10} class="shrink-0" />{/if}
             <span class="truncate">{doing}</span>
             {#if line?.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
           </span>

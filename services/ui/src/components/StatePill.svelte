@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BellDot, Hourglass } from '@lucide/svelte';
+  import { BellDot, Bot, Hourglass } from '@lucide/svelte';
   import { pillLine, type HostLine } from '../lib/status';
   let {
     state,
@@ -32,7 +32,7 @@
 
 <span
   class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium {tone}"
-  title={doing ? `${state}: ${doing.text}` : undefined}
+  title={doing ? `${state}: ${doing.agents ? `${doing.agents} running · ` : ''}${doing.text}` : undefined}
 >
   {#if online && state === 'waiting'}
     <Hourglass size={10} class="shrink-0" />
@@ -47,7 +47,8 @@
   {#if doing}
     <!-- phones: no room next to the header buttons, keep the word (the drawer shows the title) -->
     <span class="sm:hidden">{state}</span>
-    <span class="hidden max-w-[14rem] truncate sm:block">{label}</span>
+    {#if doing.agents}<span class="hidden shrink-0 items-center gap-0.5 tabular-nums sm:flex" data-agents={doing.agents}>{doing.agents}<Bot size={11} /></span>{/if}
+    {#if label}<span class="hidden max-w-[14rem] truncate sm:block">{label}</span>{/if}
     {#if doing.more}<span class="hidden shrink-0 opacity-70 sm:block">+{doing.more}</span>{/if}
   {:else}
     {label}

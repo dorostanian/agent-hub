@@ -193,15 +193,16 @@ test('sidebar line without a Working on item: subagents summed up, else the live
   const { hostLine } = await import('./status.ts');
   const done = '✅ <b>Done today</b>\n• bunqer approvals redesign live';
   const agents = { active: [{ kind: 'scheduled', description: 'Hourly mail-watch' }, { kind: 'work', description: 'Build agent-hub battery stats' }, { description: 'Research VAT' }] };
-  const two = { kind: 'step', text: '2 subagents working · Research VAT', more: 0 };
+  const two = { kind: 'step', text: 'Research VAT', more: 0, agents: 2 };
   assert.deepEqual(hostLine({ status_html: done, agents }, 'working'), two);
   const activity = { now: 'Running… · Bash(npm test)' };
   // the master's own tool line gives way to the subagent summary; without subagents it shows
   assert.deepEqual(hostLine({ status_html: done, agents, activity }, 'busy'), two);
   assert.deepEqual(hostLine({ status_html: done, activity }, 'busy'), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
-  // one subagent, singular; no task title: the count alone
-  assert.equal(hostLine({ status_html: done, agents: { active: [agents.active[1]] } }, 'working').text, '1 subagent working · Build agent-hub battery stats');
-  assert.equal(hostLine({ status_html: done, agents: { active: [{ kind: 'work' }] }, activity }, 'busy').text, '1 subagent working');
+  // the task cut to a few words; no task title: the count alone
+  const long = { kind: 'work', description: 'Build agent-hub battery stats for the sidebar and header' };
+  assert.deepEqual(hostLine({ status_html: done, agents: { active: [long] } }, 'working'), { kind: 'step', text: 'Build agent-hub battery stats for', more: 0, agents: 1 });
+  assert.deepEqual(hostLine({ status_html: done, agents: { active: [{ kind: 'work' }] }, activity }, 'busy'), { kind: 'step', text: '', more: 0, agents: 1 });
   assert.deepEqual(hostLine({ status_html: done }, 'working'), { kind: 'state', text: 'working', more: 0 });
   // the live formats: emoji before or inside the bold heading, blank line between sections
   const bmw = '🛠 <b>Working on</b>\n• Waiting for CI on <a href="x">backend #600</a> (Wiz CVE fix)\n\n✅ <b>Done today</b>\n• Prod ALB';
@@ -222,7 +223,7 @@ test('hostLine: a stale pinned step gives way to the live activity while busy', 
   assert.deepEqual(hostLine({ status_html: html, status_at: fresh, activity }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
   // stale pin: the live activity, or the subagent summary
   assert.deepEqual(hostLine({ status_html: html, status_at: stale, activity }, 'busy', now), { kind: 'step', text: 'Running… · Bash(npm test)', more: 0 });
-  assert.deepEqual(hostLine({ status_html: html, status_at: stale, agents }, 'working', now), { kind: 'step', text: '2 subagents working · Research VAT', more: 0 });
+  assert.deepEqual(hostLine({ status_html: html, status_at: stale, agents }, 'working', now), { kind: 'step', text: 'Research VAT', more: 0, agents: 2 });
   // stale pin and nothing live: the pin still beats the bare state label
   assert.deepEqual(hostLine({ status_html: html, status_at: stale }, 'busy', now), { kind: 'step', text: 'Sidebar status lag', more: 1 });
   // the line turns over by itself once the pin ages, without a new status
@@ -384,7 +385,8 @@ test('sidebar, header pill, chips and status line say the same thing (#w4018)', 
     now,
   );
   assert.equal(mondrio.state, 'working');
-  assert.equal(mondrio.sidebar.text, '1 subagent working · Build run-now recurring agent demo');
+  assert.equal(mondrio.sidebar.text, 'Build run-now recurring agent demo');
+  assert.equal(mondrio.line.agents, 1);
   assert.equal(mondrio.pill, mondrio.sidebar.text);
   assert.equal(mondrio.statusLine, mondrio.sidebar.text);
   assert.deepEqual([mondrio.sidebar.count, mondrio.chips.length], [1, 1]);
@@ -411,10 +413,12 @@ test('sidebar, header pill, chips and status line say the same thing (#w4018)', 
     { online: true, master_state: 'busy', status_html: '', activity: sched, agents: { active: [agent('Hourly mail-watch', 'scheduled'), agent('Fix status sync')] } },
     now,
   );
-  assert.deepEqual([mixed.sidebar.text, mixed.pill, mixed.statusLine], Array(3).fill('1 subagent working · Fix status sync'));
+  assert.deepEqual([mixed.sidebar.text, mixed.pill, mixed.statusLine], Array(3).fill('Fix status sync'));
+  assert.equal(mixed.line.agents, 1);
   assert.deepEqual([mixed.sidebar.count, mixed.chips], [1, ['Fix status sync']]);
-  // busy master with two subagents (#w5078): the pill said "Effecting… · Ran 1 shell command" and
-  // flipped with every tool call; now the subagents are summed up, the newest one's task last
+  // busy master with two subagents (#w5078, #w5107): the pill said "Effecting… · Ran 1 shell
+  // command" and flipped with every tool call; now the count (with a bot icon) and the newest
+  // one's task in a few words
   const pair = await surfaces(
     {
       online: true,
@@ -426,8 +430,8 @@ test('sidebar, header pill, chips and status line say the same thing (#w4018)', 
     },
     now,
   );
-  assert.deepEqual([pair.sidebar.text, pair.pill, pair.statusLine], Array(3).fill('2 subagents working · Trigger and verify agent dev run'));
-  assert.deepEqual([pair.sidebar.count, pair.chips.length, pair.line.more], [2, 2, 0]);
+  assert.deepEqual([pair.sidebar.text, pair.pill, pair.statusLine], Array(3).fill('Trigger and verify agent dev'));
+  assert.deepEqual([pair.sidebar.count, pair.chips.length, pair.line.agents, pair.line.more], [2, 2, 2, 0]);
   // only the scheduled job: its step, marked as scheduled
   const onlySched = await surfaces({ online: true, master_state: 'busy', status_html: '', activity: sched, agents: { active: [] } }, now);
   assert.deepEqual(onlySched.line, { kind: 'step', text: 'Checking mail · Bash(gog gmail search)', more: 0, sched: true });
