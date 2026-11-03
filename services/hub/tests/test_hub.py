@@ -300,6 +300,18 @@ def test_photo_upload_queued_with_caption(client, app):
     assert listed[-1]["images"] == m["images"]
 
 
+def test_gif_photo_kept_as_is_so_it_animates(client):
+    """A GIF from the composer is stored byte for byte as .gif and served as image/gif."""
+    client.post(f"{N}/register", json={})
+    gif = b"GIF89a\x01\x00\x01\x00\x00\x00\x00;" * 3
+    files = [("files", ("anim.gif", gif, "image/gif"))]
+    m = client.post("/api/hosts/test-node/photos", files=files).json()
+    [url] = m["images"]
+    r = client.get(url)
+    assert url.endswith(".gif") and r.content == gif
+    assert r.headers["content-type"] == "image/gif"
+
+
 def test_photo_upload_rejects_bad_type_and_size(client, app, monkeypatch):
     client.post(f"{N}/register", json={})
     bad = client.post(

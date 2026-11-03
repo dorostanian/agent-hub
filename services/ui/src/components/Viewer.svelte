@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Download, ExternalLink, ImageOff, X } from '@lucide/svelte';
+  import { Download, ExternalLink, ImageOff, Pause, Play, X } from '@lucide/svelte';
   import { onMount } from 'svelte';
+  import { gifPlayer, isGif, type GifPlayer } from '../lib/gif';
   import { FIT, clampView, pinch, toggleZoom, zoomAt, type View } from '../lib/media';
 
   // full-screen view of a photo, an image file or a PDF from a message
@@ -13,9 +14,17 @@
   let failed = $state(false); // e.g. HEIC outside Safari
   let box: HTMLDivElement | undefined = $state();
   let img: HTMLImageElement | undefined = $state();
+  let cv: HTMLCanvasElement | undefined = $state();
   let closer: HTMLButtonElement | undefined = $state();
   // an SVG fills the screen on white: many have no size and a transparent background
   const svg = $derived(/\.svg$/i.test(url));
+  // a GIF plays on a canvas (WebCodecs) so it can pause and resume on the same frame; without
+  // WebCodecs the img plays and pausing freezes its current frame on the canvas
+  const gif = $derived(kind === 'image' && isGif(url));
+  let player: GifPlayer | null = null;
+  let paused = $state(false);
+  let onCanvas = $state(false); // the canvas shows instead of the img
+  const el = $derived(onCanvas ? cv : img); // what the viewer zooms and pans
 
   type Pt = [number, number];
   const pts = new Map<number, Pt>();
@@ -25,7 +34,32 @@
   let tapOut = false;
   let lastTap = 0;
 
-  onMount(() => closer?.focus());
+  onMount(() => {
+    closer?.focus();
+    let gone = false;
+    if (gif && cv)
+      gifPlayer(url, cv).then((p) => {
+        if (gone) p?.close();
+        else if (p) [player, onCanvas] = [p, true];
+      });
+    return () => {
+      gone = true;
+      player?.close();
+    };
+  });
+
+  function toggle() {
+    if (player) {
+      paused = !paused;
+      return paused ? player.pause() : player.play();
+    }
+    if (!paused) {
+      if (!img?.naturalWidth || !cv) return;
+      [cv.width, cv.height] = [img.naturalWidth, img.naturalHeight];
+      cv.getContext('2d')?.drawImage(img, 0, 0);
+    }
+    paused = onCanvas = !paused;
+  }
 
   /** A pointer relative to the box center. */
   function rel(e: { clientX: number; clientY: number }): Pt {
@@ -33,8 +67,8 @@
     return [e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2];
   }
   function bound(v: View): View {
-    if (!img || !box) return v;
-    return clampView(v, img.offsetWidth, img.offsetHeight, box.clientWidth, box.clientHeight);
+    if (!el || !box) return v;
+    return clampView(v, el.offsetWidth, el.offsetHeight, box.clientWidth, box.clientHeight);
   }
   function anchor() {
     const [a, b] = [...pts.values()];
@@ -49,7 +83,7 @@
     if (!pts.size) {
       moved = false;
       tapOut = false;
-      onImg = e.target === img;
+      onImg = e.target === el;
     }
     pts.set(e.pointerId, rel(e));
     active = true;
@@ -115,6 +149,11 @@
 >
   <div class="safe-top flex shrink-0 items-center gap-1.5 px-3 pb-2 text-[12px] text-white/85">
     <div class="flex h-8 min-w-0 flex-1 items-center"><span class="truncate" title={name}>{name}</span></div>
+    {#if gif}
+      <button class={btn} title={paused ? 'Play' : 'Pause'} aria-label={paused ? 'Play' : 'Pause'} onclick={toggle}>
+        {#if paused}<Play size={15} />{:else}<Pause size={15} />{/if}
+      </button>
+    {/if}
     <a href={url} target="_blank" rel="noopener" class={btn} title="Open in a new tab" aria-label="Open in a new tab"><ExternalLink size={15} /></a>
     <a href={url} download={name || ''} class={btn} title="Download" aria-label="Download"><Download size={15} /></a>
     <button bind:this={closer} class={btn} title="Close (Esc)" aria-label="Close" onclick={onclose}><X size={16} /></button>
@@ -137,6 +176,7 @@
         <a href={url} download={name || ''} class="flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-white"><Download size={13} /> Download</a>
       </div>
     {:else}
+      {@const place = `transform: translate(${view.x}px, ${view.y + drop}px) scale(${view.scale}); cursor: ${view.scale > 1 ? 'grab' : 'zoom-in'}`}
       <div
         bind:this={box}
         class="absolute inset-0 flex touch-none items-center justify-center overflow-hidden p-2 select-none"
@@ -154,9 +194,17 @@
           alt={name}
           draggable="false"
           onerror={() => (failed = true)}
-          class="rounded-md object-contain {svg ? 'h-full w-full bg-white' : 'max-h-full max-w-full'} {active ? '' : 'transition-transform duration-150'}"
-          style="transform: translate({view.x}px, {view.y + drop}px) scale({view.scale}); cursor: {view.scale > 1 ? 'grab' : 'zoom-in'}"
+          class="rounded-md object-contain {svg ? 'h-full w-full bg-white' : 'max-h-full max-w-full'} {active ? '' : 'transition-transform duration-150'} {onCanvas ? 'hidden' : ''}"
+          style={place}
         />
+        {#if gif}
+          <canvas
+            bind:this={cv}
+            aria-label={name}
+            class="max-h-full max-w-full rounded-md object-contain {active ? '' : 'transition-transform duration-150'} {onCanvas ? '' : 'hidden'}"
+            style={place}
+          ></canvas>
+        {/if}
       </div>
     {/if}
   </div>
