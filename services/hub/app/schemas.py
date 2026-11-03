@@ -120,13 +120,15 @@ class UsageWindowIn(BaseModel):
 class DayQuotaIn(BaseModel):
     """Today's share of the weekly quota, all in % of the week: `budget` for the day, `used` since
     the start of today, `left` of the budget; `start_used` (weekly % used then) was read at
-    `start_at` (epoch seconds)."""
+    `start_at` (epoch seconds); `estimated`: no reading from before today, `start_used` is a
+    guess."""
 
     budget: float = Field(ge=0, le=100)
     used: float = Field(ge=0, le=100)
     left: float = Field(ge=0, le=100)
     start_used: float = Field(ge=0, le=100)
     start_at: int = Field(ge=0)
+    estimated: bool = False
 
 
 class UsageIn(BaseModel):

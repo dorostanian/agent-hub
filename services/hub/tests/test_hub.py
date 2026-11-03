@@ -500,9 +500,19 @@ def test_node_plan_usage_sent_with_the_system_stats(client):
     # today's share of the weekly quota passes through; out of range is refused
     day = {"budget": 14.29, "used": 2.5, "left": 11.79, "start_used": 20, "start_at": 1761830000}
     week = {"used_percentage": 22.5, "resets_at": 1762300000}
-    full = {**usage, "seven_day": week, "day": day}
+    full = {**usage, "seven_day": week, "day": {**day, "estimated": True}}
     assert client.put(f"{N}/system", json={**body, "usage": full}).status_code == 200
-    assert client.get("/api/hosts").json()[0]["system"]["usage"]["day"] == day
+    assert client.get("/api/hosts").json()[0]["system"]["usage"]["day"] == {
+        **day,
+        "estimated": True,
+    }
+    # an older node sends no flag: exact
+    old = {**usage, "seven_day": week, "day": day}
+    assert client.put(f"{N}/system", json={**body, "usage": old}).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["usage"]["day"] == {
+        **day,
+        "estimated": False,
+    }
     bad = {**usage, "day": {**day, "left": -1}}
     assert client.put(f"{N}/system", json={**body, "usage": bad}).status_code == 422
 

@@ -5,8 +5,9 @@
 export type UsageWindow = { used_percentage: number; resets_at: number };
 /** Today's share of the weekly quota, all in % of the week: `budget` for the day (weekly % left at the
  * start of today over the days to the reset), `used` since then, `left` of the budget; `start_at` is
- * when the starting reading was taken (epoch seconds). */
-export type DayQuota = { budget: number; used: number; left: number; start_used: number; start_at: number };
+ * when the starting reading was taken (epoch seconds); `estimated`: no reading from before today, so
+ * the start (and with it used and left) is a guess. */
+export type DayQuota = { budget: number; used: number; left: number; start_used: number; start_at: number; estimated?: boolean };
 export type PlanUsage = { five_hour?: UsageWindow | null; seven_day?: UsageWindow | null; day?: DayQuota | null; at: number };
 
 export type UsageRow = { key: '5h' | 'week'; name: string; used: number; left: number; resets: string; resets_at: number };
@@ -35,13 +36,14 @@ export function usageRows(u: PlanUsage | null | undefined, now: number): UsageRo
   );
 }
 
-export type DayRow = { pct: number; share: string; budget: string; week: number; from: string };
+export type DayRow = { pct: number; share: string; budget: string; week: number; from: string; estimated: boolean };
 
 /** % of the week: one decimal below 10 ("3.1"), whole above ("12"). */
 const weekPct = (n: number) => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
 
 /** What is left of today's budget while the weekly window runs: % of the day's budget (0 to 100),
- * the share of the week it is, the budget, the weekly % left, and where the count started. */
+ * the share of the week it is, the budget, the weekly % left, where the count started, and whether
+ * that start is estimated. */
 export function dayRow(u: PlanUsage | null | undefined, now: number): DayRow | null {
   const week = usageRows(u, now).find((r) => r.key === 'week');
   const d = u?.day;
@@ -53,11 +55,17 @@ export function dayRow(u: PlanUsage | null | undefined, now: number): DayRow | n
     budget: weekPct(d.budget),
     week: week.left,
     from: d.start_at * 1000 < midnight ? 'start of day' : resetLabel(d.start_at, now),
+    estimated: !!d.estimated,
   };
 }
 
-const dayLeft = (d: DayRow) => `${d.pct}% left (≈${d.share}% of week)`;
-const dayLines = (d: DayRow) => [`Today: ${dayLeft(d)}`, `Day budget ${d.budget}% of week, counted from ${d.from}`];
+/** "62%", "~62%" while the start of the day is estimated. */
+export const dayPct = (d: DayRow) => `${d.estimated ? '~' : ''}${d.pct}%`;
+
+const dayLeft = (d: DayRow) => `${dayPct(d)} left (≈${d.share}% of week)`;
+/** Where the day's count started; an estimate says so until a reading from before midnight exists. */
+export const dayFrom = (d: DayRow) => (d.estimated ? `start of day estimated (first reading ${d.from})` : `counted from ${d.from}`);
+const dayLines = (d: DayRow) => [`Today: ${dayLeft(d)}`, `Day budget ${d.budget}% of week, ${dayFrom(d)}`];
 
 /** "today 62% left (≈3.1% of week)". */
 export const dayLabel = (d: DayRow) => `today ${dayLeft(d)}`;

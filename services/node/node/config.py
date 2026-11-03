@@ -52,6 +52,9 @@ class Config:
     claude_sessions: Path | None = None
     # plan usage saved by bin/statusline-usage, sent with the system stats; None: none (tests)
     usage_file: Path | None = None
+    # the agent CLI's transcripts of every project, to estimate today's use when the usage
+    # readings do not reach back to the start of the day; None: no estimate from them (tests)
+    claude_projects: Path | None = None
     # backup account's config dir (CLAUDE_CONFIG_DIR), used after a usage limit, and where the
     # switch state is kept; None: off (tests)
     account_b: Path | None = None
@@ -126,6 +129,7 @@ def load() -> Config:
             os.path.expanduser(os.getenv("NODE_TOKEN_FILE", ROOT / "data" / "hub-token"))
         ),
         claude_sessions=Path.home() / ".claude" / "sessions",
+        claude_projects=Path.home() / ".claude" / "projects",
         usage_file=Path(os.path.expanduser(os.getenv("USAGE_FILE", "~/.agent-hub/usage.json"))),
         account_b=(
             Path(os.path.expanduser(os.getenv("ACCOUNT_B_DIR", "~/.claude-b")))

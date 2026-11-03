@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accountTitle, bottleneck, dayLabel, dayRow, dayTitle, resetLabel, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
+import { accountTitle, bottleneck, dayLabel, dayPct, dayRow, dayTitle, resetLabel, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
 
 // local times, so the labels do not depend on the machine's time zone
 const now = new Date(2026, 9, 30, 15, 42).getTime(); // Fri 30 Oct
@@ -61,7 +61,7 @@ test('day row: % of the day budget left, its share of the week, where the count 
   // 80% left over 4.4 days = 18.3% of the week a day; 7 of it used, 11.3 left
   const day = { budget: 18.3, used: 7, left: 11.3, start_used: 20, start_at: sec(2026, 9, 30, 0, 0) - 120 };
   const d = dayRow({ ...u, day }, now)!;
-  assert.deepEqual(d, { pct: 62, share: '11', budget: '18', week: 80, from: 'start of day' });
+  assert.deepEqual(d, { pct: 62, share: '11', budget: '18', week: 80, from: 'start of day', estimated: false });
   assert.equal(dayLabel(d), 'today 62% left (≈11% of week)');
   // under 10% of the week: one decimal; first reading of the day: its time
   const small = dayRow({ ...u, day: { budget: 5, used: 1.9, left: 3.1, start_used: 20, start_at: sec(2026, 9, 30, 8, 3) } }, now)!;
@@ -76,6 +76,20 @@ test('day row: % of the day budget left, its share of the week, where the count 
   assert.equal(dayRow({ ...u, day: null }, now), null);
   assert.equal(dayRow(null, now), null);
   assert.equal(dayRow({ ...u, day, seven_day: { used_percentage: 20, resets_at: now / 1000 - 1 } }, now), null);
+});
+
+test('estimated start of day: ~ before the %, tooltip says it is a guess until a reading before midnight', () => {
+  const day = { budget: 5, used: 1.9, left: 3.1, start_used: 20, start_at: sec(2026, 9, 30, 8, 3), estimated: true };
+  const d = dayRow({ ...u, day }, now)!;
+  assert.equal(d.estimated, true);
+  assert.equal(dayPct(d), '~62%');
+  assert.equal(dayLabel(d), 'today ~62% left (≈3.1% of week)');
+  assert.equal(
+    dayTitle(d),
+    'Today: ~62% left (≈3.1% of week)\nDay budget 5% of week, start of day estimated (first reading 08:03)\nWeekly: 80% left',
+  );
+  // a payload from an older node has no flag: exact
+  assert.equal(dayPct(dayRow({ ...u, day: { ...day, estimated: undefined } }, now)!), '62%');
 });
 
 test('day shows in the status line and the tooltip, the old text is unchanged without it', () => {

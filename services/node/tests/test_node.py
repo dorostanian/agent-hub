@@ -1809,64 +1809,239 @@ def test_plan_usage_read_and_pushed(tmp_path):
     assert "usage" not in seen[0] and seen[1]["usage"] == {"five_hour": five, "at": 1761830000}
 
 
-def test_day_quota_budget_snapshot_and_edges(tmp_path):
+def day_usage(used, at, resets):
+    week = {"used_percentage": used, "resets_at": resets}
+    return {"seven_day": week, "at": int(at.timestamp())}
+
+
+# naive local times: the day boundary and the reset are in the same zone on any machine
+def day_times():
+    from datetime import datetime
+
+    fri, tue = datetime(2026, 10, 30, 15, 42), datetime(2026, 11, 3, 9, 5)
+    begun = datetime(2026, 10, 27, 9, 5)  # a week before the reset
+    return fri, tue, begun, datetime(2026, 10, 30)  # and the midnight before fri
+
+
+def week_of(used):
+    return {"used_percentage": used, "resets_at": 1}
+
+
+def test_usage_history_samples_on_change_or_every_5_min_for_8_days(tmp_path):
+    from node import sysstat
+
+    path = tmp_path / "usage-history.json"
+    t, reset = 1_000_000, 5_000_000
+
+    def rec(at, used=20.0, now=None):
+        week = {"used_percentage": used, "resets_at": reset}
+        return sysstat.record_usage(path, at, week, now or at)
+
+    assert rec(t) == [(t, 20.0, reset)]
+    assert len(rec(t + 60)) == 1  # unchanged and under 5 min: no new sample
+    assert len(rec(t + 300)) == 2  # unchanged but 5 min on
+    assert len(rec(t + 310, 21.0)) == 3  # changed
+    assert len(rec(t + 305, 22.0)) == 3  # older than the last sample: ignored
+    assert [s[1] for s in json.loads(path.read_text())["samples"]] == [20.0, 20.0, 21.0]
+    # samples older than 8 days go
+    assert rec(t + 9 * 86400) == [(t + 9 * 86400, 20.0, reset)]
+    # a broken file or bad samples start over
+    for bad in ("{", '{"samples": [[1, 2]]}', '{"samples": 5}', "[]"):
+        path.write_text(bad)
+        assert rec(t) == [(t, 20.0, reset)]
+    # unwritable: the samples still come back
+    (tmp_path / "file").write_text("")
+    assert sysstat.record_usage(
+        tmp_path / "file" / "h.json", t, {**week_of(20), "resets_at": reset}, t
+    )
+
+
+def test_day_quota_start_is_the_last_reading_before_midnight(tmp_path):
     from datetime import datetime
 
     from node import sysstat
 
-    path = tmp_path / "usage-day.json"
-    # naive local times: the day boundary and the reset are in the same zone on any machine
-    fri, tue = datetime(2026, 10, 30, 15, 42), datetime(2026, 11, 3, 9, 5)
+    fri, tue, _, _ = day_times()
     reset = int(tue.timestamp())
-
-    def usage(used, at=fri, resets=reset):
-        week = {"used_percentage": used, "resets_at": resets}
-        return {"seven_day": week, "at": int(at.timestamp())}
-
-    # first reading today = start of day: 80% left over 4 days 9 h 5 min from Friday 00:00
-    days = (tue - datetime(2026, 10, 30)).total_seconds() / 86400
-    d = sysstat.day_quota(usage(20), path, fri)
+    hist, path = tmp_path / "h.json", tmp_path / "d.json"
+    # Thursday 22:00 the node saw 18% used; nothing since until Friday afternoon (20%)
+    thu = datetime(2026, 10, 29, 22, 0)
+    sysstat.record_usage(
+        hist, int(thu.timestamp()), week_of(18) | {"resets_at": reset}, thu.timestamp()
+    )
+    d = sysstat.day_quota(day_usage(20, fri, reset), path, fri, history=hist)
+    days = (tue - datetime(2026, 10, 30)).total_seconds() / 86400  # Friday 00:00 to the reset
     assert d == {
-        "budget": round(80 / days, 2),
-        "used": 0,
-        "left": round(80 / days, 2),
-        "start_used": 20,
-        "start_at": int(fri.timestamp()),
+        "budget": round(82 / days, 2),
+        "used": 2,
+        "left": round(82 / days - 2, 2),
+        "start_used": 18,
+        "start_at": int(thu.timestamp()),
+        "estimated": False,
     }
-    # later the same day the stored snapshot stays the start; used since then is subtracted
-    d = sysstat.day_quota(usage(22.5), path, datetime(2026, 10, 30, 20, 0))
-    assert (d["start_used"], d["used"], d["left"]) == (20, 2.5, round(80 / days - 2.5, 2))
-    assert json.loads(path.read_text())["date"] == "2026-10-30"
-    # spent more than the day's budget: nothing left, never negative
-    assert sysstat.day_quota(usage(60), path, fri)["left"] == 0
-    # a new local date takes a new snapshot
+    assert json.loads(path.read_text())["estimated"] is False
+    # later the same day the stored start stays; use since is subtracted; never negative
+    d = sysstat.day_quota(
+        day_usage(22.5, datetime(2026, 10, 30, 20), reset), path, fri, history=hist
+    )
+    assert (d["start_used"], d["used"], d["left"]) == (18, 4.5, round(82 / days - 4.5, 2))
+    assert sysstat.day_quota(day_usage(60, fri, reset), path, fri)["left"] == 0
+    # the next date starts from the last reading of Friday (60% at 15:42 is the newest one), exact
     sat = datetime(2026, 10, 31, 8, 0)
-    d = sysstat.day_quota(usage(60, sat), path, sat)
-    assert d["start_used"] == 60 and d["used"] == 0
-    assert json.loads(path.read_text())["date"] == "2026-10-31"
+    d = sysstat.day_quota(day_usage(61, sat, reset), path, sat, history=hist)
+    assert (d["start_used"], d["used"], d["estimated"]) == (22.5, 38.5, False)
+    # no history file: the reading itself from before midnight (the node came up at 00:01) is exact
+    late = datetime(2026, 10, 29, 23, 50)
+    d = sysstat.day_quota(day_usage(20, late, reset), tmp_path / "e.json", fri)
+    assert (d["start_used"], d["used"], d["estimated"]) == (20, 0, False)
+    # the last reading is older than the day before: no figure rather than a wrong one
+    old = datetime(2026, 10, 27, 12, 0)
+    assert sysstat.day_quota(day_usage(20, old, reset), tmp_path / "f.json", fri) is None
+
+
+def write_transcripts(root, begun):
+    """Messages around day_times: 2000 weighted tokens before Friday, 740 on it."""
+    from datetime import datetime
+
+    def line(at, mid, req="r", **usage):
+        msg = {"id": mid, "usage": usage}
+        return json.dumps(
+            {"timestamp": at.astimezone().isoformat(), "requestId": req, "message": msg}
+        )
+
+    main = root / "-p" / "s1.jsonl"
+    sub = root / "-p" / "s1" / "subagents" / "agent-a1.jsonl"
+    old = root / "-q" / "s0.jsonl"
+    for f in (main, sub, old):
+        f.parent.mkdir(parents=True, exist_ok=True)
+    wed = datetime(2026, 10, 28, 12, 0)
+    main.write_text(
+        "\n".join(
+            [
+                line(wed, "m1", output_tokens=300),  # 1500
+                line(wed, "m1", output_tokens=8),  # the same message again: the biggest counts
+                json.dumps(
+                    {
+                        "timestamp": wed.astimezone().isoformat(),
+                        "message": {"usage": {"output_tokens": 100}},
+                    }
+                ),  # 500, no id
+                "not json",
+                json.dumps({"type": "user", "message": {"content": "output_tokens"}}),
+                line(datetime(2026, 10, 30, 16, 0), "m9", output_tokens=1000),  # after the reading
+                line(datetime(2026, 10, 26, 8, 0), "m8", output_tokens=1000),  # before the week
+            ]
+        )
+    )
+    # a subagent's messages count too: 500 (out) + 40 (in) + 100 (cache write) + 100 (cache read)
+    sub.write_text(
+        line(
+            datetime(2026, 10, 30, 10, 0),
+            "m2",
+            output_tokens=100,
+            input_tokens=40,
+            cache_creation_input_tokens=80,
+            cache_read_input_tokens=1000,
+        )
+    )
+    # a file last written before the week began holds nothing of it
+    old.write_text(line(datetime(2026, 10, 30, 11, 0), "m3", output_tokens=1000))
+    os.utime(old, (begun.timestamp() - 86400,) * 2)
+
+
+def test_day_quota_estimates_the_start_without_a_reading_from_before_today(tmp_path):
+    from datetime import datetime
+
+    from node import sysstat
+
+    fri, tue, begun, midnight = day_times()
+    reset = int(tue.timestamp())
+    hist, path, projects = tmp_path / "h.json", tmp_path / "d.json", tmp_path / "projects"
+    write_transcripts(projects, begun)
+    days = (tue - midnight).total_seconds() / 86400
+
+    # the first reading is Friday 15:42 (20% used): 740 of the week's 2740 weighted tokens were
+    # before it and today, so about 27% of the use so far is today's
+    d = sysstat.day_quota(day_usage(20, fri, reset), path, fri, history=hist, projects=projects)
+    start = round(20 * (1 - 740 / 2740), 2)
+    assert d["estimated"] is True and d["start_used"] == start
+    assert d["start_at"] == int(fri.timestamp())
+    assert d["used"] == round(20 - start, 2) and d["budget"] == round((100 - start) / days, 2)
+    snap = json.loads(path.read_text())
+    assert (snap["estimated"], snap["how"], snap["used"]) == (True, "tokens", start)
+    # later the same day: the stored estimate is the start (no scan: no projects given)
+    d = sysstat.day_quota(day_usage(22.5, datetime(2026, 10, 30, 20), reset), path, fri)
+    assert (d["estimated"], d["start_used"], d["used"]) == (True, start, round(22.5 - start, 2))
+
+    # no transcripts: use is assumed even over the week (Friday 00:00 is 2.62 of the 3.28 days)
+    pace = round(20 * (midnight - begun) / (fri - begun), 2)
+    d = sysstat.day_quota(day_usage(20, fri, reset), tmp_path / "p.json", fri)
+    assert (d["estimated"], d["start_used"]) == (True, pace) and 15 < pace < 17
+    assert json.loads((tmp_path / "p.json").read_text())["how"] == "pace"
+    # transcripts without a message in the window fall back to it too
+    d = sysstat.day_quota(
+        day_usage(20, fri, reset), tmp_path / "q.json", fri, projects=tmp_path / "none"
+    )
+    assert d["start_used"] == pace
+
+    # a snapshot from before the estimate (no flag): the first reading of the day was partial, so
+    # it is estimated again; one from a reading before midnight was a true start and stays
+    old = {"date": "2026-10-30", "used": 20.0, "resets_at": reset, "at": int(fri.timestamp())}
+    (tmp_path / "l.json").write_text(json.dumps(old))
+    d = sysstat.day_quota(day_usage(20, fri, reset), tmp_path / "l.json", fri)
+    assert (d["estimated"], d["start_used"]) == (True, pace)
+    old["at"] = int(datetime(2026, 10, 29, 23, 0).timestamp())
+    (tmp_path / "l.json").write_text(json.dumps(old))
+    d = sysstat.day_quota(day_usage(20, fri, reset), tmp_path / "l.json", fri)
+    assert (d["estimated"], d["start_used"]) == (False, 20)
+
+    # a window that began the evening before has no earlier reading: estimated within the window
+    began = datetime(2026, 10, 30, 20, 0)
+    reset2 = int(datetime(2026, 11, 6, 20, 0).timestamp())  # the window began at `began`
+    at = datetime(2026, 10, 31, 9, 0)
+    d = sysstat.day_quota(day_usage(4, at, reset2), tmp_path / "w.json", at)
+    assert d["estimated"] is True and 0 < d["start_used"] < 4
+    assert d["start_used"] == round(
+        4 * (datetime(2026, 10, 31) - began).total_seconds() / (at - began).total_seconds(), 2
+    )
+
+
+def test_day_quota_edges(tmp_path):
+    from datetime import datetime
+
+    from node import sysstat
+
+    fri, tue, begun, midnight = day_times()
+    reset = int(tue.timestamp())
+    path = tmp_path / "usage-day.json"
+    pace = round(20 * (midnight - begun) / (fri - begun), 2)
     # the last day: fewer than 24 h left still counts as one day, the day gets all that is left
     last = datetime(2026, 11, 3, 8, 0)
-    d = sysstat.day_quota(usage(70, last), path, last)
-    assert d["budget"] == d["left"] == 30
+    d = sysstat.day_quota(day_usage(70, last, reset), path, last)
+    assert d["budget"] == round(100 - d["start_used"], 2) and d["estimated"] is True
     # a window that began today starts at 0 used, whatever the first reading says, and the old
     # window's snapshot of today is dropped
     new_reset = int(datetime(2026, 11, 10, 9, 5).timestamp())
     now = datetime(2026, 11, 3, 10, 0)
-    d = sysstat.day_quota(usage(1.5, now, new_reset), path, now)
+    d = sysstat.day_quota(day_usage(1.5, now, new_reset), path, now)
     assert (d["start_used"], d["used"], d["budget"]) == (0, 1.5, round(100 / 7, 2))
-    assert d["start_at"] == int(tue.timestamp())
+    assert (d["start_at"], d["estimated"]) == (int(tue.timestamp()), False)
     assert json.loads(path.read_text())["resets_at"] == new_reset
     # a week that is over, or no weekly window: nothing
-    assert sysstat.day_quota(usage(10), path, datetime(2026, 11, 4)) is None
+    assert sysstat.day_quota(day_usage(10, fri, reset), path, datetime(2026, 11, 4)) is None
     assert sysstat.day_quota({"five_hour": {"resets_at": 1}, "at": 1}, path) is None
     # a broken snapshot is replaced; an unwritable one does not break the numbers
     path.write_text("{")
-    assert sysstat.day_quota(usage(20), path, fri)["start_used"] == 20
-    path.write_text(json.dumps({"date": "2026-10-30", "used": "x", "resets_at": reset, "at": 1}))
-    assert sysstat.day_quota(usage(20), path, fri)["start_used"] == 20
-    blocked = tmp_path / "file" / "usage-day.json"
+    assert sysstat.day_quota(day_usage(20, fri, reset), path, fri)["start_used"] == pace
+    bad = {"date": "2026-10-30", "used": "x", "resets_at": reset, "at": 1, "estimated": False}
+    path.write_text(json.dumps(bad))
+    assert sysstat.day_quota(day_usage(20, fri, reset), path, fri)["start_used"] == pace
     (tmp_path / "file").write_text("")
-    assert sysstat.day_quota(usage(20), blocked, fri)["start_used"] == 20
+    blocked = tmp_path / "file" / "usage-day.json"
+    d = sysstat.day_quota(
+        day_usage(20, fri, reset), blocked, fri, history=tmp_path / "file" / "h.json"
+    )
+    assert d["start_used"] == pace
 
 
 def test_day_quota_pushed_with_the_plan_usage(tmp_path):
@@ -1884,9 +2059,13 @@ def test_day_quota_pushed_with_the_plan_usage(tmp_path):
     node.cfg.usage_file = path
     asyncio.run(node.push_system())
     day = seen[0]["usage"]["day"]
-    assert set(day) == {"budget", "used", "left", "start_used", "start_at"}
-    assert day["start_used"] == 30 and day["used"] == 0 and 0 < day["budget"] <= 70
-    assert json.loads((tmp_path / "usage-day.json").read_text())["used"] == 30
+    assert set(day) == {"budget", "used", "left", "start_used", "start_at", "estimated"}
+    # the first reading of the day, no earlier one: the start is estimated (evenly over the week)
+    assert day["estimated"] is True and 0 < day["start_used"] < 30 and 0 < day["used"] < 30
+    assert 0 < day["budget"] <= 70
+    assert json.loads((tmp_path / "usage-day.json").read_text())["used"] == day["start_used"]
+    # the reading goes to the history file
+    assert json.loads((tmp_path / "usage-history.json").read_text())["samples"][0][1] == 30
 
 
 def test_statusline_wrapper_saves_usage_and_passes_stdin_on(tmp_path):

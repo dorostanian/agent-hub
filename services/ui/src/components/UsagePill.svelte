@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CalendarClock, Gauge, TriangleAlert } from '@lucide/svelte';
   import { store } from '../lib/store.svelte';
-  import { bottleneck, dayRow, dayTitle, resetLabel, usageRows, usageStale, usageTone, type PlanUsage } from '../lib/usage';
+  import { bottleneck, dayFrom, dayPct, dayRow, dayTitle, resetLabel, usageRows, usageStale, usageTone, type PlanUsage } from '../lib/usage';
 
   let { plan }: { plan: PlanUsage } = $props();
 
@@ -44,11 +44,11 @@
       popovertarget="usage-pop"
       class="flex shrink-0 items-center gap-1 rounded-full border border-line/80 px-2 py-0.5 text-[10.5px] tabular-nums hover:bg-line/40 {usageTone(day.pct, stale)}"
       title={dayTitle(day)}
-      aria-label={`Today: ${day.pct}% of the day's budget left, ${day.share}% of the week`}
+      aria-label={`Today: ${day.estimated ? 'about ' : ''}${day.pct}% of the day's budget left, ${day.share}% of the week`}
     >
       <CalendarClock size={11} />
       <span>
-        {#if r.key !== 'week'}<span class="hidden sm:inline">wk {day.week}% · </span>{/if}<span class="hidden min-[440px]:inline">day </span>{day.pct}%
+        {#if r.key !== 'week'}<span class="hidden sm:inline">wk {day.week}% · </span>{/if}<span class="hidden min-[440px]:inline">day </span>{dayPct(day)}
       </span>
       <span class="hidden lg:inline">left (≈{day.share}% of wk)</span>
     </button>
@@ -79,12 +79,12 @@
             <div class="mt-1.5 border-t border-line/50 pt-1.5">
               <div class="flex items-baseline gap-1.5 tabular-nums">
                 <span>Today</span>
-                <span class="ml-auto {usageTone(day.pct, stale)}">{day.pct}% left</span>
+                <span class="ml-auto {usageTone(day.pct, stale)}">{dayPct(day)} left</span>
               </div>
               <div class="mt-1 h-1 overflow-hidden rounded-full bg-line/60">
                 <div class="h-full rounded-full bg-current {usageTone(day.pct, stale)}" style:width="{100 - day.pct}%"></div>
               </div>
-              <div class="mt-0.5 text-[10px] text-mute">≈{day.share}% of week · budget {day.budget}% a day from {day.from}</div>
+              <div class="mt-0.5 text-[10px] text-mute">≈{day.share}% of week · budget {day.budget}% a day, {dayFrom(day)}</div>
             </div>
           {/if}
         </div>
