@@ -5,7 +5,7 @@ import type { Answer } from './msgmenu';
 import type { TtsSettings } from './readaloud';
 import type { SecretItem } from './secrets';
 import { viewQuery } from './threads';
-import type { AppLink, Command, Host, Msg, PushSettings, Thread, View } from './types';
+import type { AppLink, Command, Host, Msg, PushSettings, Thread, ThreadGroup, View } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData;
@@ -78,6 +78,10 @@ export const api = {
   mergeThread: (id: number, into: number) =>
     req<Thread & { moved: number }>('POST', `/api/threads/${id}/merge`, { into }),
   // the text of message_id (one of the thread's), else text; '' unpins
+  // groups of threads on one topic with a suggested name, and merging picked ones into a named thread
+  similarThreads: (host: string) => req<ThreadGroup[]>('GET', `${h(host)}/threads/similar`),
+  mergeGroup: (host: string, title: string, ids: number[]) =>
+    req<Thread & { moved: number; merged: number[]; created: boolean }>('POST', `${h(host)}/threads/merge`, { title, ids }),
   pinThread: (id: number, body: { text?: string; message_id?: number }) =>
     req<Thread>('PUT', `/api/threads/${id}/pin`, body),
   // null = back to Unsorted; its replies in the same thread move along

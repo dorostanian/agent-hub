@@ -143,6 +143,9 @@ export type Msg = {
 };
 
 /** A topic inside a host's chat, with its latest activity (ids are null while it is empty). */
+/** Threads the hub found on one topic, with a suggested common name (merge dialog). */
+export type ThreadGroup = { title: string; score: number; terms: string[]; ids: number[] };
+
 export type Thread = {
   id: number;
   title: string;

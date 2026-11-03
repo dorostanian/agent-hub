@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, deleteNote, dropMessages, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, unreadFirst, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, unreadFirst, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -92,6 +92,41 @@ test('mergeNote names both threads and the message count', () => {
     mergeNote([thread({ count: 2 }), thread({ title: 'Car', count: 1 })], { title: 'Hub' }),
     '3 messages move from "Tax return", "Car" into "Hub", "Tax return", "Car" are removed.',
   );
+});
+
+test('groupTarget: the thread with that name, ignoring case and extra spaces', () => {
+  const list = [thread({ id: 5, title: 'Jira tickets' }), thread()];
+  assert.equal(groupTarget(list, '  jira   TICKETS ')?.id, 5);
+  assert.equal(groupTarget(list, 'Jira'), undefined);
+  assert.equal(groupTarget(list, '  '), undefined);
+});
+
+test('groupPlan: the target stays, a merge needs a name and two threads', () => {
+  const jira = thread({ id: 5, title: 'Jira tickets' });
+  const beta = thread({ id: 6, title: 'Betabrain Jira tickets' });
+  const car = thread({ id: 7, title: 'Car' });
+  const list = [jira, beta, car];
+  const into = groupPlan([jira, beta], 'jira tickets', list);
+  assert.deepEqual([into.sources.map((t) => t.id), into.target?.id, into.ok], [[6], 5, true]);
+  const fresh = groupPlan([jira, beta], 'Jira', list);
+  assert.deepEqual([fresh.sources.map((t) => t.id), fresh.target, fresh.ok], [[5, 6], undefined, true]);
+  // one thread into a new name is a rename, into another thread a merge
+  assert.equal(groupPlan([beta], 'Jira', list).ok, false);
+  assert.equal(groupPlan([beta], 'Car', list).ok, true);
+  // nothing picked, only the target, or no name
+  assert.equal(groupPlan([], 'Jira', list).ok, false);
+  assert.equal(groupPlan([jira], 'Jira tickets', list).ok, false);
+  assert.equal(groupPlan([jira, beta], ' ', list).ok, false);
+});
+
+test('groupNote says what moves and whether the thread is new', () => {
+  const a = thread({ title: 'Home and car', count: 3 });
+  const b = thread({ title: 'Home dashboard', count: 2 });
+  assert.equal(
+    groupNote([a, b], ' Home ', undefined),
+    '5 messages move from "Home and car", "Home dashboard" into "Home", "Home and car", "Home dashboard" are removed. "Home" is a new thread.',
+  );
+  assert.equal(groupNote([b], 'home and car', a), '2 messages move from "Home dashboard" into "Home and car", "Home dashboard" is removed.');
 });
 
 test('deleteNote names the thread and its message count', () => {

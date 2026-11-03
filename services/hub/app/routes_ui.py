@@ -10,7 +10,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .auth import check_session
@@ -48,6 +48,7 @@ from .schemas import (
     ControlIn,
     EffortIn,
     Links,
+    MergeGroupIn,
     MergeIn,
     MessageMenuIn,
     MoveIn,
@@ -61,6 +62,7 @@ from .schemas import (
     StatusTapIn,
     ThreadIn,
 )
+from .similar import similar_threads
 from .tts import TTSError, get_voice
 
 router = APIRouter(prefix="/api")
@@ -452,6 +454,44 @@ async def merge(tid: int, body: MergeIn, request: Request, s: Session = Depends(
     if not t:
         raise HTTPException(404, "thread not found")
     return merge_thread(request, s, s.get(Host, t.host_id), t, body.into)
+
+
+@router.get("/hosts/{name}/threads/similar")
+async def similar(name: str, s: Session = Depends(get_db)):
+    """Groups of the host's threads on one topic, each with a suggested common name."""
+    return similar_threads(s, get_host(s, name))
+
+
+@router.post("/hosts/{name}/threads/merge")
+async def merge_group(
+    name: str, body: MergeGroupIn, request: Request, s: Session = Depends(get_db)
+):
+    """Merge the picked threads into the thread named `title`: the host's thread with that title
+    (one of them or another), else a new one. Every thread is checked before any moves; the
+    biggest goes first, so a new thread takes its pin and note."""
+    h = get_host(s, name)
+    picked = [own_thread(s, h, i) for i in dict.fromkeys(body.ids)]
+    target, created = thread_by_title(s, h, body.title)
+    sources = [t for t in picked if t.id != target.id]
+    if not sources:
+        raise HTTPException(400, "nothing to merge")
+    counts = dict(
+        s.execute(
+            select(Message.thread_id, func.count(Message.id))
+            .where(Message.thread_id.in_([t.id for t in sources]))
+            .group_by(Message.thread_id)
+        ).all()
+    )
+    sources.sort(key=lambda t: (-counts.get(t.id, 0), t.id))
+    merged = [t.id for t in sources]
+    for t in sources:
+        merge_thread(request, s, h, t, target.id)
+    return {
+        **thread_json(s, h, target),
+        "moved": sum(counts.values()),
+        "merged": merged,
+        "created": created,
+    }
 
 
 @router.put("/threads/{tid}/pin")

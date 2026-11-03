@@ -100,7 +100,7 @@ The app splits each chat into threads (topics): tabs All and one per thread. The
 - Proactive messages (no id): always pass `--thread`. Each scheduled job uses one fixed title, e.g. `--thread "Morning brief"`, `"Mail watch"`, `"Check-in"`, `"Update"`; an alert goes to the thread of its topic. The same title always lands in the same thread. As a fallback the hub files a message without `--thread` (and with no thread to follow) into the thread its opening bold title starts with: `📋 <b>Update</b>` lands in Update.
 - Only sort Unsorted messages. A message the user placed in a thread (sent from its tab or moved there) never moves.
 - Sort later or fix: `hub-thread assign t<id> w<id> [w<id> ...]` (Unsorted only, replies follow). `hub-thread new "<title>" [w<id> ...]` finds or creates a thread and prints `t<id>`.
-- Merge (only when the user asks): `hub-thread merge t<a> t<b>` moves every message of t<a> into t<b> and deletes t<a>.
+- Merge (only when the user asks): `hub-thread merge t<a> t<b>` moves every message of t<a> into t<b> and deletes t<a>; t<b> takes its pin and note when it has none.
 
 ### Background sort
 `[web] [threads] sort: <n> in no thread, w<a> to w<b> (hub-thread unsorted --after w<id>)` = the node found messages still in no thread 10+ min after they arrived (alerts, peer messages, missed sorts). It asks once per message. No reply and no status needed.

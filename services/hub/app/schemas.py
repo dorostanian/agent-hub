@@ -52,6 +52,13 @@ class MergeIn(BaseModel):
     into: int
 
 
+class MergeGroupIn(BaseModel):
+    """Merge a host's threads into the one named `title` (found, ignoring case, or new)."""
+
+    title: str = Field(min_length=1, max_length=200)
+    ids: list[int] = Field(min_length=1, max_length=100)
+
+
 class NodeThreadIn(BaseModel):
     """hub-thread new/apply: find or create the thread by title, then sort `ids` into it."""
 

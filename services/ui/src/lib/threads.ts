@@ -46,6 +46,26 @@ export function mergeNote(from: Pick<Thread, 'title' | 'count'>[], into: Pick<Th
   return `${n} from ${names} into "${into.title}", ${names} ${from.length === 1 ? 'is' : 'are'} removed.`;
 }
 
+/** The host's thread a suggested name lands in (the same title, ignoring case), if any. */
+export function groupTarget<T extends Pick<Thread, 'title'>>(threads: T[], name: string): T | undefined {
+  const key = cleanTitle(name).toLocaleLowerCase();
+  return key ? threads.find((t) => t.title.toLocaleLowerCase() === key) : undefined;
+}
+
+/** The picked threads of a suggestion that move (the target stays), and whether it can merge:
+ * a name and two threads at least, counting the target (one thread into a new name is a rename). */
+export function groupPlan<T extends Pick<Thread, 'id' | 'title'>>(picked: T[], name: string, threads: T[]): { sources: T[]; target: T | undefined; ok: boolean } {
+  const target = groupTarget(threads, name);
+  const sources = picked.filter((t) => t.id !== target?.id);
+  return { sources, target, ok: !!cleanTitle(name) && sources.length > 0 && sources.length + (target ? 1 : 0) >= 2 };
+}
+
+/** What merging a suggestion does, shown above its Merge button. */
+export function groupNote(sources: Pick<Thread, 'title' | 'count'>[], name: string, target?: Pick<Thread, 'title'>): string {
+  const into = target ? target.title : cleanTitle(name);
+  return mergeNote(sources, { title: into }) + (target ? '' : ` "${into}" is a new thread.`);
+}
+
 /** What the delete dialog says about the thread: its title and how many messages go with it. */
 export function deleteNote(t: Pick<Thread, 'title' | 'count'>): string {
   if (!t.count) return `"${t.title}" has no messages.`;

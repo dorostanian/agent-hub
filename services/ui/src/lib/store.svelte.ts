@@ -324,6 +324,29 @@ export async function mergeThread(host: string, from: Thread, into: Thread) {
   }
 }
 
+/** Merge the picked threads into the one named `title` (found or new); a tab open on one of them
+ * follows. True when it went through. */
+export async function mergeGroup(host: string, title: string, from: Thread[]): Promise<boolean> {
+  const clean = cleanTitle(title);
+  if (!clean || !from.length) return false;
+  movingHere = true;
+  try {
+    const t = await api.mergeGroup(host, clean, from.map((x) => x.id));
+    const gone = new Set(t.merged);
+    const v = viewOf(host);
+    if (typeof v === 'number' && gone.has(v)) setView(host, t.id);
+    putThread(host, t);
+    setThreads(host, (store.threads[host] ?? []).filter((x) => !gone.has(x.id)));
+    toast(`Merged ${gone.size === 1 ? '1 thread' : `${gone.size} threads`} into ${t.title}`);
+    return true;
+  } catch (e) {
+    toast(String(e));
+    return false;
+  } finally {
+    movedHere();
+  }
+}
+
 /** Pin a message of the thread, or set its pinned text ('' unpins). Every device gets it over SSE. */
 export async function pinThread(host: string, id: number, body: { text?: string; message_id?: number }): Promise<boolean> {
   try {

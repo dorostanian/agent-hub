@@ -309,7 +309,7 @@ def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) ->
     moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
     for m in moved:
         m.thread_id = target.id
-    # the target keeps its own pin; one without takes the merged thread's
+    # the target keeps its own pin and note; one without takes the merged thread's
     if not target.pin and t.pin:
         target.pin, target.pin_by, target.pin_msg, target.pin_at = (
             t.pin,
@@ -317,6 +317,8 @@ def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) ->
             t.pin_msg,
             t.pin_at,
         )
+    if not target.note and t.note:
+        target.note = t.note
     s.delete(t)
     s.commit()
     for m in moved:
