@@ -2514,6 +2514,54 @@ def test_hub_thread_pin(monkeypatch):
     assert run() == ["(no pins)"]
 
 
+# argv orders hub-thread pin must take: the text before or after --edit N and --title X
+PIN_ORDERS = [
+    (["pin", "t5", "--edit", "2", "paid"], (5, "paid", None, 2)),
+    (["pin", "t5", "--title", "VAT", "due 31 Oct"], (5, "due 31 Oct", "VAT", None)),
+    (["pin", "t5", "due 31 Oct", "--title", "VAT"], (5, "due 31 Oct", "VAT", None)),
+    (["pin", "t5", "--edit", "1", "--title", "X", "-"], (5, "-", "X", 1)),
+    (["pin", "--edit", "3", "t5", ""], (5, "", None, 3)),
+]
+
+
+def test_hub_thread_pin_text_after_options():
+    ht = load_script("hub-thread")
+    for argv, want in PIN_ORDERS:
+        a = ht.parse(argv)
+        assert (a.cmd, (a.thread, a.text, a.title, a.edit)) == ("pin", want), argv
+
+
+def test_hub_thread_pin_text_after_options_on_python_3_13_0():
+    """Python 3.13.0's argparse gave the optional text an empty match before --edit N, so
+    `pin t5 --edit 2 paid` failed with "unrecognized arguments: paid" (found on a peer). Runs
+    the parse there when uv has that Python installed."""
+    uv = shutil.which("uv")
+    found = uv and subprocess.run([uv, "python", "find", "3.13.0"], capture_output=True, text=True)
+    python = found and not found.returncode and found.stdout.strip()
+    version = python and subprocess.run(
+        [python, "-c", "import sys; print(sys.version.split()[0])"], capture_output=True, text=True
+    )
+    if not version or version.stdout.strip() != "3.13.0":
+        pytest.skip("Python 3.13.0 is not installed (uv python install 3.13.0)")
+    script = Path(__file__).resolve().parent.parent / "bin" / "hub-thread"
+    code = (
+        "import json, sys\n"
+        "from importlib.machinery import SourceFileLoader\n"
+        "ht = SourceFileLoader('ht', sys.argv[1]).load_module()\n"
+        "out = []\n"
+        "for argv in json.loads(sys.argv[2]):\n"
+        "    a = ht.parse(argv)\n"
+        "    out.append([a.thread, a.text, a.title, a.edit])\n"
+        "print(json.dumps(out))\n"
+    )
+    argvs = json.dumps([argv for argv, _ in PIN_ORDERS])
+    r = subprocess.run(
+        [python, "-I", "-c", code, str(script), argvs], capture_output=True, text=True
+    )
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [list(want) for _, want in PIN_ORDERS]
+
+
 def test_hub_thread_notes_carry_pins():
     from datetime import UTC, datetime, timedelta
 

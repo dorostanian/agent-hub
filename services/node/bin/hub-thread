@@ -209,6 +209,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     which.add_argument("--move", type=int, nargs=2, metavar=("N", "TO"), help="move pin N to TO")
     notes = sub.add_parser("notes")
     notes.add_argument("--days", type=float, default=3)
+    if argv[:1] == ["pin"]:
+        # the text may come after --edit N or --title X; older Pythons (3.13.0) give the
+        # optional text an empty match before them unless parsed intermixed
+        return pins.parse_intermixed_args(argv[1:], argparse.Namespace(cmd="pin"))
     return ap.parse_args(argv)
 
 
