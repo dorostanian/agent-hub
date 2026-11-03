@@ -97,6 +97,58 @@ def test_scan_treats_quiet_unfinished_agents_as_finished(tmp_path):
     assert [a["id"] for a in agents.scan(proj, stale_after=1e12)["active"]] == ["a1", "a3"]
 
 
+def agent_notice(sid: str, status: str, at: str) -> dict:
+    text = (
+        f"<task-notification>\n<task-id>{sid}</task-id>\n<status>{status}</status>\n"
+        f'<summary>Agent "x" was stopped</summary>\n</task-notification>'
+    )
+    return {"type": "queue-operation", "operation": "enqueue", "timestamp": at, "content": text}
+
+
+def test_scan_killed_agent_notice_ends_the_chip(tmp_path):
+    proj = make_project(tmp_path)
+    session = proj / "11111111-2222.jsonl"
+    # a1 last wrote at 05:01:05; the stop notice came right after
+    session.write_text(jl(agent_notice("a1", "killed", "2026-10-29T05:01:05.006Z")))
+    res = agents.scan(proj, index=agents.SessionIndex())
+    assert [a["id"] for a in res["active"]] == ["a3"]
+    assert "a1" in [a["id"] for a in res["finished"]]
+    # resumed after the notice (newer transcript lines): active again
+    with (proj / "11111111-2222" / "subagents" / "agent-a1.jsonl").open("a") as f:
+        resume = {
+            "type": "user",
+            "timestamp": "2026-10-29T05:09:00Z",
+            "message": {"content": "go on"},
+        }
+        f.write(jl(resume))
+    res = agents.scan(proj, index=agents.SessionIndex())
+    assert [a["id"] for a in res["active"]] == ["a1", "a3"]
+
+
+def test_scan_agent_transcript_ending_in_an_interrupt_is_finished(tmp_path):
+    proj = make_project(tmp_path)
+    log = proj / "11111111-2222" / "subagents" / "agent-a1.jsonl"
+    stop = {
+        "type": "user",
+        "timestamp": "2026-10-29T05:02:00Z",
+        "message": {"content": [{"type": "text", "text": "[Request interrupted by user]"}]},
+    }
+    with log.open("a") as f:
+        f.write(jl(stop))
+    res = agents.scan(proj, index=agents.SessionIndex())
+    assert [a["id"] for a in res["active"]] == ["a3"]
+    assert "a1" in [a["id"] for a in res["finished"]]
+    with log.open("a") as f:
+        resume = {
+            "type": "user",
+            "timestamp": "2026-10-29T05:03:00Z",
+            "message": {"content": "go on"},
+        }
+        f.write(jl(resume))
+    res = agents.scan(proj, index=agents.SessionIndex())
+    assert [a["id"] for a in res["active"]] == ["a1", "a3"]
+
+
 def test_read_tail_skips_partial_first_line(tmp_path):
     f = tmp_path / "big.jsonl"
     f.write_text(jl(*({"n": i, "pad": "x" * 100} for i in range(2000))))

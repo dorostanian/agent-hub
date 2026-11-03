@@ -24,6 +24,8 @@ SHELL_RESULT = re.compile(rb'backgroundTaskId|"Command [^"\n]{0,200}(?:with |\()
 NOTICE = re.compile(r"<task-id>([^<]+)</task-id>.*?<status>([^<]+)</status>", re.S)
 STOP_GONE = re.compile(r"(?i)not running|not found|no (?:such )?(?:task|shell)")
 STOP_TOOLS = ("TaskStop", "KillShell", "KillBash")
+# the CLI's last line for an agent that was stopped (TaskStop, Esc) or whose tool use was rejected
+INTERRUPTED = re.compile(r"\[Request interrupted by user")
 RECENT_BASH = 64
 ENDED_KEEP = 20
 DEFAULT_SCHEDULED_PATTERN = r"(?i)mail-?watch|check-?in|morning brief|/update"
@@ -62,6 +64,9 @@ class SessionIndex:
         self.shells: dict[str, dict] = {}
         self.bash_calls: dict[str, dict] = {}  # recent Bash tool_use id -> call
         self.stops: dict[str, str] = {}  # stop tool_use id -> task id
+        # task id -> when its newest end notice came (killed, completed, failed): the CLI never
+        # writes `finished` into the meta of an agent it killed
+        self.notices: dict[str, str] = {}
 
     def update(self, path: Path) -> None:
         if path != self.path:
@@ -161,7 +166,9 @@ class SessionIndex:
     def shell_notices(self, text: str, at: str | None) -> None:
         for block in text.split("<task-notification>")[1:]:
             if (m := NOTICE.search(block)) and m.group(2).strip() != "running":
-                self.shell_ended(m.group(1).strip(), m.group(2).strip(), at)
+                sid, status = m.group(1).strip(), m.group(2).strip()
+                self.notices[sid] = at or datetime.now(UTC).isoformat()
+                self.shell_ended(sid, status, at)
 
     def shell_status(self, a: dict) -> None:
         sid, shell = a.get("taskId"), a.get("shell") or {}
@@ -297,6 +304,26 @@ def read_tail(path: Path, size: int = TAIL_BYTES) -> list[dict]:
     return out
 
 
+def interrupted(entries: list[dict]) -> bool:
+    """The newest conversation line of an agent transcript is the CLI's interrupt marker."""
+    for e in reversed(entries):
+        if e.get("type") in ("user", "assistant"):
+            return bool(INTERRUPTED.match(_text((e.get("message") or {}).get("content")).lstrip()))
+    return False
+
+
+def ended_by_notice(last_at: str | None, notice_at: str | None) -> bool:
+    """An end notice came after the agent's last transcript line. A stopped agent can be resumed,
+    which writes newer lines and makes it run again."""
+    if not notice_at:
+        return False
+    try:
+        notice = datetime.fromisoformat(notice_at)
+        return not last_at or notice >= datetime.fromisoformat(last_at)
+    except ValueError:
+        return False
+
+
 def summarize_input(inp: dict) -> str:
     for key in ("description", "command", "file_path", "pattern", "url", "query", "prompt"):
         if isinstance(inp.get(key), str):
@@ -354,6 +381,7 @@ def agent_info(meta_path: Path) -> dict | None:
         "depth": meta.get("spawnDepth"),
         "shape": meta.get("requestShape"),
         "finished": bool(meta.get("finished")),
+        "interrupted": interrupted(tail),
         "touched": max(meta_mtime, jsonl_stat.st_mtime if jsonl_stat else 0),
         "started_at": first_timestamp(jsonl) if jsonl.exists() else None,
         "last_at": next((e["timestamp"] for e in reversed(tail) if e.get("timestamp")), None),
@@ -387,11 +415,14 @@ def scan(
             prompt = index.spawned.get(info["tool_use_id"] or "", "")
             scheduled = is_scheduled(prompt, info["description"], pattern)
             stale = not info["finished"] and now - info["touched"] > stale_after
+            stopped = info["interrupted"] or ended_by_notice(
+                info["last_at"], index.notices.get(info["id"])
+            )
             infos.append(
                 {
                     **info,
                     "kind": "scheduled" if scheduled else "work",
-                    "finished": info["finished"] or stale,
+                    "finished": info["finished"] or stale or stopped,
                 }
             )
     active = sorted((i for i in infos if not i["finished"]), key=lambda i: i["started_at"] or "9")
