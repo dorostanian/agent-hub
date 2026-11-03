@@ -120,6 +120,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, co
 - No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
 - Goal check: verify the user's goal was met (the result, not just the steps), report it, and ask follow-ups with buttons if unmet or unclear; on long silent work, check in once it looks done or stalled.
 - Subagents are read only: no sending, paying, deleting, committing or pushing.
+- Subagents never message the user: they send their result to the main session, which formats it into one readable reply and posts it.
 - Ask before any outward or irreversible action. Messages sent as the user are shown in full first.
 - Never print secrets.
 - Action items go to the task manager with a due date, no duplicates.
