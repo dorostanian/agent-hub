@@ -37,12 +37,26 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 - Files: `hub-notify "📎 <b>Report</b>" <id> --file /abs/path/report.pdf` attaches a file (PDF, document, image, any type, max 25 MB); repeat `--file` for more (max 10). Images (png, jpg, gif, webp, svg, heic) show inline and, like a PDF, open full screen in the app; other files download.
 
 ### Format
-- HTML: `b`, `i`, `code`, `pre`, `blockquote`, `a`. Escape `& < >` in plain text. Max ~3500 chars per message, split if longer.
+- HTML: Telegram-style tags plus tables and colored highlights (exact list below). Escape `& < >` in plain text. Max ~3500 chars per message, split if longer.
 - Emoji + bold title, short sections with bold headers, bullet lists. Bold the key words (deadlines, amounts, names, actions). `<i>` for side notes, `<code>` for ids, numbers and paths.
 - Steps: bold title line, one step per line (`1. `, `2. `), a blank line between steps when they run long, and long commands in `<pre>` on their own line under the step, not inline `<code>`.
 - Sources: when reporting errors, logs, alerts or any other finding, link to the source with `<a>` (log query or console URL, dashboard, ticket, PR, file). If there is no direct link, say exactly where to find it (log group + query, path).
 - Links: send every link or reference (artifacts, pages, PRs, issues, docs, dashboards, file URLs) as `<a href="https://...">short label</a>`, never as a bare name the user cannot tap. Message and thread refs (`#w<id>`, `#p<id>`, `t<id>`) go as plain text, not in `<code>`: the app makes them clickable.
-- Tables: small tables in `<pre>` with aligned monospace columns, max ~40 chars wide for phones.
+- Allowed (exact, the hub drops everything else: other tags, other classes, `style`, `id`, event handlers, scripts):
+  - tags: `b`, `strong`, `i`, `em`, `u`, `ins`, `s`, `strike`, `del`, `code`, `pre`, `blockquote`, `a` (`href` http, https, mailto), `br`, `tg-spoiler`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, `span`, `mark` (`ul`, `ol`, `li`, `p` become bullet and numbered lines)
+  - classes: `span` and `mark`: `good`, `bad`, `warn`, `info`. `td` and `th`: those four plus `best` (the winning cell) and `l` (left-align a text cell; numbers align right)
+- Tables: use a real `<table>` for comparisons and data with columns (2+ options side by side, numbers per host, month or plan): a header row of `<th>`, then rows of `<td>`, the label first (it stays in view while the rest scrolls sideways on a phone). Max ~6 columns, short cells. A one-column list stays bullets; logs, diffs and command output stay in `<pre>`.
+- Highlights: color only what the eye must catch, a few per message, never whole sentences: a status word, a key number, a verdict, a deadline. `good` = ok, passed, up, paid; `bad` = failed, down, overdue, a loss; `warn` = attention, pending, due soon; `info` = a neutral key fact. `<span class="good">+4%</span>` colors the text, `<mark class="bad">failed</mark>` tints the background like a tag (best for a status word), `<mark>` alone is an amber highlight, `<td class="bad">` colors a cell.
+- Example:
+  ```html
+  📊 <b>Hosting options</b>
+  <table>
+  <tr><th>Option</th><th>€/mo</th><th>Uptime</th><th>Status</th></tr>
+  <tr><td>Cloud VM</td><td class="bad">€42</td><td>99.5%</td><td class="warn">trial ends</td></tr>
+  <tr><td>Local + Tailscale</td><td class="best">€0</td><td class="good">99.9%</td><td class="good">live</td></tr>
+  </table>
+  Pick: <mark class="good">Local</mark>, saves <span class="good">€504/yr</span>, renew the domain by <mark class="warn">12 Nov</mark>
+  ```
 - Content too big or visual for a message (dashboards, long reports, comparisons): publish it as a page if the agent CLI supports that, and send the link with a 2-3 bullet summary.
 - Keep messages short.
 

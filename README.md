@@ -7,6 +7,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 ## Features
 
 - One chat per assistant, live over SSE: rendered Telegram-style HTML, replies, reactions, inline buttons, forms, single and multi-select lists, copy buttons on code. Messages are laid out for reading: numbered (`1. `, `2) `) and bullet (`• `, `- `) lines show as list rows with a hanging indent, with room between items (more when they run long) and a gap for blank lines; a short first line ending in ":" before a list shows as a title; long inline code wraps at `/` `.` `_`
+- Rich formatting: HTML tables (`<table>`, `<tr>`, `<th>`, `<td>`) show as cards that scroll sideways on a phone with the label column kept in view (`<td class="best">` marks the winner, `class="l"` left-aligns); colored highlights in four tones, `good`, `bad`, `warn`, `info`: `<span class="...">` colors the text, `<mark class="...">` tints the background like a tag (`<mark>` alone is amber), and the same classes color a table cell. Soft colors that read in light and dark. The hub sanitizes every message (nh3) to a fixed allowlist of tags and these class names; styles, ids, event handlers, scripts and any other class are dropped
 - Clickable links: bare web links in messages, the status card and items open in a new tab (inline code that is only a link too); `#w<id>` and `#p<id>` jump to that message, `t<id>` opens that thread (when it exists). Other code stays click-to-copy
 - Answered buttons, lists, forms and inline items collapse into one "✓ <choice>" line (kept after a reload and on every device)
 - Read receipts under your own messages: 🕓 waiting (not typed into the session yet, e.g. node offline or session down; for a day after sending), ✓ delivered (the node got it), 👀 seen (it is in the agent's transcript), 👨‍💻 working (the assistant's `hub-react`), 👌 answered (it replied); see [Delivery confirmation](#delivery-confirmation)
@@ -351,7 +352,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
 ```markdown
 ## agent-hub (web chat)
 - Lines starting with `[web] [#w<id>]` come from the agent-hub web app. Treat them like Telegram
-  messages. Reply with `hub-notify "<html>" <id>` (Telegram HTML: b, i, code, pre, blockquote, a).
+  messages. Reply with `hub-notify "<html>" <id>` (Telegram HTML: b, i, code, pre, blockquote, a;
+  plus table/tr/th/td and colored highlights `<span|mark class="good|bad|warn|info">`).
 - Variants: `[button] <label>`, `[form] <json>`, `[select] a, b`, `[voice] <transcript>`,
   `[photo] <abs path> [<abs path> ...] <caption>` (read the image files with the Read tool),
   `[file] <abs path> [<abs path> ...] <caption>` (files the user attached, saved locally), and

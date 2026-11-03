@@ -83,6 +83,12 @@ test('inline tags spanning a line break are closed and reopened', () => {
   assert.equal(layout('<a href="x">a<br>b</a>'), '<div class="ln"><a href="x">a</a></div><div class="ln"><a href="x">b</a></div>');
 });
 
+test('colored highlights stay inline: list markers are found, a split one reopens with its class', () => {
+  const out = layout('• <span class="bad">failed</span> on <mark class="warn">2 hosts</mark>');
+  assert.ok(out.includes('<span class="mk">• </span><span class="bad">failed</span> on <mark class="warn">2 hosts</mark></div>'));
+  assert.equal(layout('<mark class="good">a\nb</mark>'), '<div class="ln"><mark class="good">a</mark></div><div class="ln"><mark class="good">b</mark></div>');
+});
+
 test('pre, table and blockquote stay whole, newlines inside are kept', () => {
   const pre = '<pre>line 1\n\nline 2</pre>';
   assert.equal(layout(`Run:\n${pre}\nthen check`), `<div class="ln">Run:</div>${pre}<div class="ln">then check</div>`);

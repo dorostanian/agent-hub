@@ -21,6 +21,7 @@ TAGS = {
     "a",
     "br",
     "span",
+    "mark",
     "tg-spoiler",
     "table",
     "thead",
@@ -30,9 +31,14 @@ TAGS = {
     "td",
 }
 HTML_HINT = re.compile(
-    r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|tg-spoiler|table|tr|td|th|ul|ol|li|p)\b[^>]*>",
+    r"</?(b|strong|i|em|u|s|code|pre|blockquote|a|br|span|mark|tg-spoiler|table|tr|td|th|ul|ol|li|p)\b"
+    r"[^>]*>",
     re.I,
 )
+# colored highlights: <span> colors the text, <mark> tints the background, a cell gets either;
+# a fixed set, so a message can never borrow the app's own classes (overlays, layout rows)
+TONES = {"good", "bad", "warn", "info"}
+CLASSES = {"span": TONES, "mark": TONES, "td": TONES | {"best", "l"}, "th": TONES | {"best", "l"}}
 # whitespace between table tags would show as blank lines under `white-space: pre-wrap`
 TABLE_TAG = r"</?(?:table|thead|tbody|tr|th|td)\b"
 TABLE_GAP = re.compile(rf"({TABLE_TAG}[^>]*>)\s+(?={TABLE_TAG})", re.I)
@@ -97,13 +103,8 @@ def render(text: str) -> str:
     return nh3.clean(
         raw,
         tags=TAGS,
-        attributes={
-            "a": {"href"},
-            "code": {"class"},
-            "span": {"class"},
-            "td": {"class"},
-            "th": {"class"},
-        },
+        attributes={"a": {"href"}},
+        allowed_classes=CLASSES,
         url_schemes={"http", "https", "mailto"},
         link_rel="noopener noreferrer nofollow",
         set_tag_attribute_values={"a": {"target": "_blank"}},

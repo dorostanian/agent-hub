@@ -372,6 +372,43 @@ def test_render_keeps_tables_without_gaps():
     assert out == "<b>t</b><table><tbody><tr><td>1</td></tr></tbody></table>next"
 
 
+def test_render_keeps_colored_highlights_from_a_fixed_class_set():
+    from app.render import plain, render
+
+    # a message with only highlights is HTML too, not escaped as markdown
+    assert render("VAT <mark>€22,543</mark> due") == "VAT <mark>€22,543</mark> due"
+    out = render('<span class="good">up 4%</span> <mark class="bad">failed</mark>')
+    assert out == '<span class="good">up 4%</span> <mark class="bad">failed</mark>'
+    for c in ("good", "bad", "warn", "info"):
+        for tag in ("span", "mark"):
+            html = f'<b>x</b><{tag} class="{c}">y</{tag}>'
+            assert render(html) == html
+    cells = render('<table><tr><th class="l">a</th><td class="warn best">1</td></tr></table>')
+    assert cells == (
+        '<table><tbody><tr><th class="l">a</th><td class="warn best">1</td></tr></tbody></table>'
+    )
+    assert plain(out) == "up 4% failed"
+
+
+def test_render_drops_unknown_classes_styles_and_scripts():
+    from app.render import render
+
+    # app classes (an overlay, the layout's own rows) never come through
+    assert render('<b>x</b><span class="fixed inset-0 good">y</span>') == (
+        '<b>x</b><span class="good">y</span>'
+    )
+    assert render('<b>x</b><span class="li mk">y</span>') == '<b>x</b><span class="">y</span>'
+    assert render('<b>x</b><mark class="z-50">y</mark>') == '<b>x</b><mark class="">y</mark>'
+    assert render('<b>x</b><td class="fixed">1</td>') == "<b>x</b>1"
+    assert render('<b>x</b><code class="fixed inset-0">c</code>') == "<b>x</b><code>c</code>"
+    out = render(
+        '<b>x</b><span class="good" style="position:fixed" onclick="x()" id="a">y</span>'
+        '<mark style="color:red" onmouseover="x()">z</mark><script>alert(1)</script>'
+        '<img src=x onerror="x()"><div class="good">d</div>'
+    )
+    assert out == '<b>x</b><span class="good">y</span><mark>z</mark>d'
+
+
 def test_render_turns_lists_into_bullet_lines():
     from app.render import plain, push_text, render
 

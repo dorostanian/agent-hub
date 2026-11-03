@@ -255,6 +255,37 @@ body {
   color: var(--idle);
   font-weight: 600;
 }
+/* colored highlights (TONES in hub render.py): a span or cell colors its text, a mark tints the
+   background like a tag; mixed with the ink so they stay soft and readable in both themes */
+.rich mark {
+  --tone: var(--busy);
+  color: inherit;
+  background: color-mix(in srgb, var(--tone) 24%, transparent);
+  border-radius: 4px;
+  padding: 0.05em 0.3em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.rich .good {
+  --tone: var(--idle);
+}
+.rich .bad {
+  --tone: var(--danger);
+}
+.rich .warn {
+  --tone: var(--busy);
+}
+.rich .info {
+  --tone: var(--accent);
+}
+.rich :is(span, td, th):is(.good, .bad, .warn, .info) {
+  color: color-mix(in srgb, var(--tone) 72%, var(--ink));
+  font-weight: 600;
+}
+.rich mark:is(.good, .bad, .warn, .info) {
+  color: color-mix(in srgb, var(--tone) 62%, var(--ink));
+  font-weight: 600;
+}
 .rich tg-spoiler {
   filter: blur(4px);
   cursor: pointer;
