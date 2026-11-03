@@ -137,6 +137,9 @@ test('working on: counts bullets under the heading until the next heading', () =
   // empty section: heading straight into the next one, or a non-bullet note
   assert.equal(workingOnCount(card('')), 0);
   assert.equal(workingOnCount(card('nothing right now')), 0);
+  for (const idle of ['• Nothing active', '• Nothing running.', '• nothing at the moment', '• None']) {
+    assert.equal(workingOnCount(card(idle)), 0, idle);
+  }
   // missing section or no status
   assert.equal(workingOnCount('✅ <b>Done today</b>\n• shipped X'), 0);
   assert.equal(workingOnCount(''), 0);

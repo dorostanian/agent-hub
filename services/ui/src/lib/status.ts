@@ -224,8 +224,9 @@ const BULLET = /^\s*(?:[•·▪◦‣*-]|\d+[.)])\s*\S/;
 /** Items listed under the "Working on" heading of a pinned status (HTML or plain text), as
  * plain text with the bullet removed. The section runs until the next non-empty line that is
  * not a bullet ("•", "-", "1." or an <li>), which is taken as the next heading. */
-/** A placeholder bullet like "Nothing in flight" or "None": not real work. */
-const IDLE_ITEM = /^(?:nothing(?: in flight| right now)?|none|idle|-|—)\.?$/i;
+/** A placeholder bullet like "Nothing in flight", "Nothing active" or "None": not real work.
+ * "Nothing" plus up to three words, so new wordings do not turn an idle host into a waiting one. */
+const IDLE_ITEM = /^(?:nothing(?:\s+[a-z]+){0,3}|none|idle|-|—)\.?$/i;
 
 export function workingOnItems(html: string | null | undefined, heading = /working on/i): string[] {
   if (!html) return [];

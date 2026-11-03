@@ -73,6 +73,7 @@ test('idle with nothing running but items under Working on shows as waiting', ()
   assert.equal(hostState(base), 'waiting');
   assert.equal(hostState({ ...base, status_html: '🛠 <b>Working on</b>\n\n✅ <b>Done today</b>\n• a' }), 'idle');
   assert.equal(hostState({ ...base, status_html: '🛠 <b>Working on</b>\n• Nothing in flight\n✅ <b>Done today</b>\n• a' }), 'idle');
+  assert.equal(hostState({ ...base, status_html: '<b>🛠 Working on</b>\n• Nothing active\n<b>✅ Done today</b>\n• a' }), 'idle');
   // real work, busy, compacting and offline win
   assert.equal(hostState({ ...base, agents: { active: [{ kind: 'work' }] } }), 'working');
   assert.equal(hostState({ ...base, master_state: 'busy' }), 'busy');
@@ -88,4 +89,13 @@ test('needsYouCount counts open waiting items only', () => {
   assert.equal(needsYouCount({ ...base, status_waiting: [{ answer: null }, { answer: 'yes' }, {}] }), 2);
   // replied to or dismissed: gone from the bell and the sidebar, so no bell on the pill either
   assert.equal(needsYouCount({ ...base, status_waiting: [{ reply: 'paid' }, { dismissed: true }, {}] }), 1);
+});
+
+test('idle host whose Working on says "Nothing active" gets no waiting line (no hourglass)', async () => {
+  const { hostLine } = await import('./status.ts');
+  const h = { online: true, master_state: 'idle', status_html: '<b>🛠 Working on</b>\n• Nothing active\n<b>✅ Done today</b>\n• shipped X' };
+  const st = hostState(h);
+  assert.equal(st, 'idle');
+  assert.deepEqual(hostLine(h, st), { kind: 'done', text: 'shipped X', more: 0 });
+  assert.equal(hostLine({ ...h, status_html: '<b>🛠 Working on</b>\n• Nothing active' }, st).kind, 'state');
 });
