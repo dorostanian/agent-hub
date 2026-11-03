@@ -1,19 +1,21 @@
 import asyncio
 import mimetypes
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
 from . import routes_auth, routes_node, routes_push, routes_settings, routes_ui
-from .auth import PinLock
+from .auth import PinLock, is_https
 from .core import Broker, host_json
 from .hostinfo import MemoryCache
 from .models import Host
@@ -28,6 +30,20 @@ mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("image/heic", ".heic")
 mimetypes.add_type("image/heif", ".heif")
 mimetypes.add_type("image/avif", ".avif")
+INSTALL_SCRIPT = Path(__file__).resolve().parent / "install-node.sh"
+# host[:port] only, so nothing from the Host header can break out of the script's quotes
+SAFE_HOST = re.compile(r"^[A-Za-z0-9.-]+(:[0-9]{1,5})?$")
+
+
+def install_script(scheme: str, host: str, https: bool) -> str:
+    """The node installer with this hub's URL as HUB_URL default (the placeholder stays for an odd
+    Host, and the script then asks for HUB_URL)."""
+    text = INSTALL_SCRIPT.read_text()
+    if SAFE_HOST.match(host):
+        text = text.replace("__HUB_URL__", f"{'https' if https else scheme}://{host}", 1)
+    return text
+
+
 # a file opened on its own (new tab) runs no scripts: an SVG with <script> stays a picture
 MEDIA_CSP = (
     "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox"
@@ -127,6 +143,16 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     @app.get("/healthz")
     async def healthz():
         return {"ok": True}
+
+    # no session: the script holds no secrets, and Guard still limits it to the allowed hosts
+    @app.get("/install.sh", response_class=PlainTextResponse)
+    async def install_sh(request: Request):
+        text = install_script(
+            request.url.scheme,
+            request.headers.get("host", ""),
+            is_https(request.url.scheme, request.headers),
+        )
+        return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
 
     if static.is_dir():
         app.mount("/", StaticFiles(directory=static, html=True), name="ui")

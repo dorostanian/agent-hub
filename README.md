@@ -178,6 +178,8 @@ sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__UV__#$(command -v uv)
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.node.plist
 ```
 
+Or let the hub do it: `curl -fsSL <hub>/install.sh | NODE_NAME=<name> bash` (Settings, Devices, + on Assistant nodes shows it for macOS, Linux and Windows). The script comes from `services/hub/app/install-node.sh` with the hub's URL filled in, served without a session since it holds no secrets. It prints its plan, checks git, tmux, python3, curl and uv (it installs none of them) and that the hub answers, clones or updates `~/workspace/agent-hub` (`AGENT_HUB_DIR`), sets `NODE_NAME` and `HUB_URL` in `services/node/.env` (other lines kept), runs `uv sync` and installs the node as the launchd job above on macOS or as a systemd user service (`agent-hub-node`, with linger) on Linux. Safe to run again. Native Windows is not supported (tmux, bash): run it inside WSL 2 with systemd on. The Steps tab there has the full setup, assistant included, as text for a coding agent.
+
 Update later with `task node:update` (or `deploy/update-node.sh`): fast-forward pull, `uv sync`, node tests, and a restart of the launchd job when node code changed. It prints the new commits and any changed rules or config, so the assistant can adapt its instructions.
 
 Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute path).

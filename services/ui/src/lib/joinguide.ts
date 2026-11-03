@@ -128,3 +128,29 @@ export function joinGuide(hub: string, os: JoinOs): string {
   const head = intro(hub, where) + (os === 'windows' ? `\n\n${windowsIntro}` : '');
   return `${head}\n\nSteps:\n${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n`;
 }
+
+/** A node name the hub accepts (a-z, 0-9, _ and -, at most 32), from what was typed. */
+export const nodeName = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, 32);
+
+/** The one-liner that runs the hub's /install.sh; Windows gets the WSL 2 route in PowerShell.
+ * Without a name the script asks for one. */
+export function installCommand(hub: string, os: JoinOs, name = ''): string {
+  hub = hub.replace(/\/+$/, '');
+  const n = nodeName(name);
+  const run = `curl -fsSL ${hub}/install.sh | ${n ? `NODE_NAME=${n} ` : ''}bash`;
+  if (os !== 'windows') return run;
+  return `# once, as administrator, then restart Windows and create the Linux user
+wsl --install -d Ubuntu
+# Tailscale inside WSL, same tailnet as the hub
+wsl -d Ubuntu -- bash -lc "curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up"
+wsl -d Ubuntu -- bash -lc "${run}"
+# keep WSL (and the node) running after logon
+$a = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d Ubuntu --exec sleep infinity"
+$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName "agent-hub WSL" -Action $a -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Settings $s
+Start-ScheduledTask -TaskName "agent-hub WSL"`;
+}

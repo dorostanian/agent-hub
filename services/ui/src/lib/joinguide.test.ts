@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guessOs, JOIN_OS, joinGuide } from './joinguide.ts';
+import { guessOs, installCommand, JOIN_OS, joinGuide, nodeName } from './joinguide.ts';
 
 const HUB = 'https://hub.example.ts.net:8447';
 
@@ -46,4 +46,20 @@ test('each OS gets its own service and schedule', () => {
 test('steps are numbered in order', () => {
   const nums = [...joinGuide(HUB, 'windows').matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
   assert.deepEqual(nums, nums.map((_, i) => i + 1));
+});
+
+test('installCommand pipes the hub script to bash, with the name when given', () => {
+  assert.equal(installCommand(`${HUB}/`, 'mac'), `curl -fsSL ${HUB}/install.sh | bash`);
+  assert.equal(installCommand(HUB, 'linux', 'Studio 2!'), `curl -fsSL ${HUB}/install.sh | NODE_NAME=studio2 bash`);
+  const win = installCommand(HUB, 'windows', 'pc');
+  assert.match(win, /^wsl --install -d Ubuntu$/m);
+  assert.ok(win.includes(`wsl -d Ubuntu -- bash -lc "curl -fsSL ${HUB}/install.sh | NODE_NAME=pc bash"`));
+  assert.match(win, /Register-ScheduledTask/);
+  for (const { id } of JOIN_OS) assert.doesNotMatch(installCommand(HUB, id, 'x'), /claude|—|gated|token/i);
+});
+
+test('nodeName keeps what the hub accepts', () => {
+  assert.equal(nodeName('My-Mac_01'), 'my-mac_01');
+  assert.equal(nodeName('a'.repeat(40)).length, 32);
+  assert.equal(nodeName('<node-name>'), 'node-name');
 });
