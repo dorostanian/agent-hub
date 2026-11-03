@@ -7,6 +7,7 @@
   import { resumeAudio, suspendAudio } from '../lib/sound';
   import { fileSize, longpress, plain } from '../lib/util';
   import { menu } from '../lib/menu.svelte';
+  import { loadDraft, saveDraft } from '../lib/drafts';
   import Icon from './Icon.svelte';
 
   const host = $derived(currentHost());
@@ -19,6 +20,18 @@
   const pinned = $derived(cmds.filter((c) => c.pinned));
   let text = $state('');
   let ta: HTMLTextAreaElement | undefined = $state();
+  // one draft per assistant: switching restores that assistant's text, every edit is saved for the current one
+  let draftHost: string | null = null;
+  $effect(() => {
+    const h = host?.name ?? null;
+    const t = text;
+    if (h !== draftHost) {
+      draftHost = h;
+      text = h ? loadDraft(h) : '';
+      return;
+    }
+    if (h) saveDraft(h, t);
+  });
   let hi = $state(0);
 
   const query = $derived(text.startsWith('/') && !/\s/.test(text) ? text.slice(1).toLowerCase() : null);
