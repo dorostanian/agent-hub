@@ -2221,3 +2221,13 @@ def test_sort_unsorted_ignores_an_older_hub(tmp_path):
     node = node_with(tmp_path, lambda r: httpx.Response(404))
     asyncio.run(node.sort_unsorted())
     assert not (tmp_path / "inbox.log").exists() and node.sort_after == 0
+
+
+def test_rules_read_again_once_a_compaction_ends(tmp_path):
+    node = node_with(tmp_path, lambda r: httpx.Response(200))
+    for state in ("busy", "idle", "compacting", "compacting", "busy"):
+        asyncio.run(node.after_compact(state))
+    assert not (tmp_path / "inbox.log").exists()  # not before the session is idle again
+    for state in ("idle", "idle", "busy", "idle"):
+        asyncio.run(node.after_compact(state))
+    assert inbox(tmp_path) == ["[rules] re-read"]  # once per compaction

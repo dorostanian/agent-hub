@@ -252,6 +252,8 @@ class Node:
         self.thread_at: dict[int, float] = {}
         # background sorting: the newest message id the assistant was asked to file
         self.sort_after = 0
+        # a compaction was seen: the rules are read again once it ends (see after_compact)
+        self.compacted = False
         # messages waiting for the pane, oldest first (see RETRY_FIRST), and the message
         # deliveries taken (id -> acked): the hub sends unacked ones again on reconnect, never
         # type them twice; an acked one is only acked again (that ack may have been lost)
@@ -373,6 +375,16 @@ class Node:
             f"[threads] sort: {len(due)} in no thread, w{first} to w{self.sort_after} "
             f"(hub-thread unsorted --after w{first - 1})"
         )
+
+    async def after_compact(self, state: str) -> None:
+        """A compaction summarizes the rules read at boot away (relaying subagent progress, ...):
+        once it ends and the session is idle, it is asked to read them again, like the app's
+        Reload rules."""
+        if state == "compacting":
+            self.compacted = True
+        elif self.compacted and state == "idle":
+            self.compacted = False
+            await self.inject("[rules] re-read")
 
     async def inject(self, line: str, prefix: str = "[web] ") -> None:
         if self.cfg.inbox_log:
@@ -1330,6 +1342,7 @@ class Node:
                 elif time.monotonic() - last_post > 15:
                     await self.client.post("/heartbeat")
                     last_post = time.monotonic()
+                await self.after_compact(snap["master_state"])
                 if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
                     await self.enroll()
                 await self.watch_knowledge()
