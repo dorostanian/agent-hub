@@ -309,6 +309,37 @@ def job_prompts(launch_agents: Path) -> dict[str, str]:
     }
 
 
+# a run's outcome, as assistant-compact logs it: "2026-11-03 20:40:01 skipped: not idle"
+RESULT_LINE = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (skipped|compacted|failed): (.{1,120})$"
+)
+LOG_TAIL = 64 * 1024
+
+
+def last_results(log) -> dict:
+    """The newest logged outcome and the newest run that did act (compacted or failed), from the
+    tail of a job's launchd log; empty for jobs that log no outcome lines."""
+    if not isinstance(log, str) or not log:
+        return {}
+    try:
+        with open(log, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - LOG_TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return {}
+    out: dict = {}
+    for line in reversed(lines):
+        if not (m := RESULT_LINE.match(line)):
+            continue
+        r = {"at": m[1], "status": m[2], "reason": m[3]}
+        out.setdefault("last_result", r)
+        if m[2] != "skipped":
+            out["last_acted"] = r
+            break
+    return out
+
+
 def schedules(launch_agents: Path) -> dict:
     jobs = []
     for job, label, plist, prompt in job_plists(launch_agents):
@@ -323,6 +354,7 @@ def schedules(launch_agents: Path) -> dict:
                 "prompt": prompt[:80] if prompt else None,
                 "runnable": job in RUN_JOBS,
                 **launchctl_state(label),
+                **last_results(plist.get("StandardErrorPath")),
             }
         )
     return {"jobs": jobs}

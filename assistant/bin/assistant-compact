@@ -1,13 +1,16 @@
 #!/bin/bash
 # Compacts the assistant early, while it is idle, so auto-compact never starts mid-task.
 # Also alerts via the hub if a compact looks stuck. launchd runs this every 5 min.
+# Each run logs one line to stderr (launchd's compact.err): "<date> <time> skipped|compacted: <reason>".
+# The node shows the last one in the app's Jobs tab (info.py last_result), keep the format.
 # shellcheck source=_env.sh
 . "$(dirname "$0")/_env.sh"
-[ "$AGENT_PROVIDER" = claude ] || exit 0
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >&2; }
+[ "$AGENT_PROVIDER" = claude ] || { log "skipped: provider $AGENT_PROVIDER"; exit 0; }
 t="$ASSISTANT_SESSION:"
 STATE="$ASSISTANT_STATE_DIR/compact.state"
 
-tmux has-session -t "$t" 2>/dev/null || exit 0
+tmux has-session -t "$t" 2>/dev/null || { log "skipped: no session"; exit 0; }
 pane=$(tmux capture-pane -p -t "$t" | tail -20)
 
 # Stuck check: "Compacting" still on screen after 15 min.
@@ -20,19 +23,20 @@ if grep -q 'Compacting conversation' <<<"$pane"; then
 • 15+ min on compact
 • Fix: <code>tmux kill-session -t $ASSISTANT_SESSION</code>, launchd restarts it"
   fi
+  log "skipped: compact in progress"
   exit 0
 fi
 rm -f "$STATE" "$STATE.alerted"
 
 # Busy (spinner with timer): wait for the next run.
-grep -qE '…[[:space:]]*\([0-9]+[ms]' <<<"$pane" && exit 0
+grep -qE '…[[:space:]]*\([0-9]+[ms]' <<<"$pane" && { log "skipped: not idle"; exit 0; }
 
 # shellcheck disable=SC2012
 f=$(ls -t "$AGENT_TRANSCRIPTS_DIR"/*.jsonl 2>/dev/null | head -1)
-[ -z "$f" ] && exit 0
+[ -z "$f" ] && { log "skipped: no transcript"; exit 0; }
 # No new activity since the last check: nothing to do.
 mt=$(stat -f %m "$f")
-[ "$mt" = "$(cat "$STATE.mtime" 2>/dev/null)" ] && exit 0
+[ "$mt" = "$(cat "$STATE.mtime" 2>/dev/null)" ] && { log "skipped: no new activity"; exit 0; }
 echo "$mt" >"$STATE.mtime"
 
 ctx=$(tail -c 3000000 "$f" | python3 -c "
@@ -49,5 +53,14 @@ for line in sys.stdin:
 print(n)")
 # Same text as COMPACT_HINT in services/node/node/formatting.py: the summary keeps the threads apart.
 hint="Keep one line per active hub thread: t<id> <title>: decisions, open items, next step."
-[ "${ctx:-0}" -ge "$COMPACT_AT" ] && "$(dirname "$0")/assistant-prompt" "/compact $hint"
+used="context $((${ctx:-0} / 1000))k/$((COMPACT_AT / 1000))k"
+if [ "${ctx:-0}" -lt "$COMPACT_AT" ]; then
+  log "skipped: $used below threshold"
+  exit 0
+fi
+if "$(dirname "$0")/assistant-prompt" "/compact $hint"; then
+  log "compacted: $used"
+else
+  log "failed: $used, /compact not sent"
+fi
 exit 0

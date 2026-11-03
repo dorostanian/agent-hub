@@ -96,7 +96,12 @@ export type Job = {
   state?: string | null;
   runs?: number | null;
   last_exit?: string | null;
+  /** newest outcome a job logged (assistant-compact: skipped, compacted or failed, with why) */
+  last_result?: JobResult;
+  /** newest outcome that was not a skip */
+  last_acted?: JobResult;
 };
+export type JobResult = { at: string; status: 'skipped' | 'compacted' | 'failed'; reason: string };
 /** A scheduled job's subagent model (Agent tool alias) and effort; `default` = the agents setting. */
 export const JOB_MODELS = [
   { id: 'default', label: 'Default · agents model' },
@@ -320,6 +325,12 @@ export function jobWhen(j: Job): string {
   if (j.times.length) return j.times.join(' · ');
   if (j.interval) return j.interval % 60 ? `every ${j.interval}s` : `every ${j.interval / 60} min`;
   return j.keep_alive ? 'always on' : 'on demand';
+}
+
+/** "18:30" for today, else "11-02 18:30"; `at` is the host's local "YYYY-MM-DD HH:MM:SS". */
+export function resultWhen(at: string, now = new Date()): string {
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return at.startsWith(day) ? at.slice(11, 16) : at.slice(5, 16);
 }
 
 // knowledge (the assistant's memory facts)

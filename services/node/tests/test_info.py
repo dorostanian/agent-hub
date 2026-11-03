@@ -291,6 +291,42 @@ def test_schedules_from_plists_and_launchctl(tmp_path, fake):
     assert all(c["args"][:2] == ["launchctl", "print"] for c in f.calls)
 
 
+def test_schedules_compact_outcome_from_its_log(tmp_path, fake):
+    la = tmp_path / "LaunchAgents"
+    la.mkdir()
+    log = tmp_path / "compact.err"
+    log.write_text(
+        "2026-11-03 18:20:01 compacted: context 124k/120k\n"
+        "2026-11-03 18:25:01 skipped: no new activity\n"
+        "Traceback (most recent call last): noise\n"
+        "2026-11-03 18:30:01 skipped: context 95k/120k below threshold\n"
+    )
+    plist(
+        la / "com.agent-hub.assistant-compact.plist",
+        "com.agent-hub.assistant-compact",
+        StartInterval=300,
+        StandardErrorPath=str(log),
+    )
+    plist(
+        la / "com.agent-hub.assistant-caffeinate.plist",
+        "com.agent-hub.assistant-caffeinate",
+        StandardErrorPath=str(tmp_path / "missing.err"),
+    )
+    fake({})
+    jobs = {j["job"]: j for j in info.schedules(la)["jobs"]}
+    assert jobs["compact"]["last_result"] == {
+        "at": "2026-11-03 18:30:01",
+        "status": "skipped",
+        "reason": "context 95k/120k below threshold",
+    }
+    assert jobs["compact"]["last_acted"]["status"] == "compacted"
+    assert jobs["compact"]["last_acted"]["reason"] == "context 124k/120k"
+    assert "last_result" not in jobs["caffeinate"]
+    log.write_text("2026-11-03 18:35:01 skipped: not idle\n")
+    [j] = [j for j in info.schedules(la)["jobs"] if j["job"] == "compact"]
+    assert j["last_result"]["reason"] == "not idle" and "last_acted" not in j
+
+
 def test_kickstart_only_allowlisted_jobs(fake):
     f = fake({"kickstart": (0, "")})
     assert info.kickstart("brief") is True

@@ -23,6 +23,7 @@ import {
   peerAllowed,
   peerCell,
   pctTone,
+  resultWhen,
   toggleHint,
   tabState,
   toggleTrusted,
@@ -152,6 +153,9 @@ test('ago and job schedule text', () => {
   assert.equal(jobWhen(job({ interval: 45 })), 'every 45s');
   assert.equal(jobWhen(job({ keep_alive: true })), 'always on');
   assert.equal(jobWhen(job({})), 'on demand');
+  const day = new Date(2026, 10, 3, 21, 0);
+  assert.equal(resultWhen('2026-11-03 18:30:01', day), '18:30');
+  assert.equal(resultWhen('2026-11-02 18:30:01', day), '11-02 18:30');
 });
 
 const POLICY: PeerPolicy = {

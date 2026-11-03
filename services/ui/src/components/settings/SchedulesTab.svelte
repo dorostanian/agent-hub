@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Bot, Clock, Gauge, Play } from '@lucide/svelte';
-  import { JOB_EFFORTS, JOB_MODELS, jobSetting, jobWhen, type HostSettings, type JobEffort, type JobModel, type JobPatch } from '../../lib/hostinfo';
+  import { JOB_EFFORTS, JOB_MODELS, jobSetting, jobWhen, resultWhen, type HostSettings, type JobEffort, type JobModel, type JobPatch } from '../../lib/hostinfo';
   import { summary } from '../../lib/jobschedule';
   import JobSchedule from './JobSchedule.svelte';
   import { runJob, setJob } from '../../lib/settings.svelte';
@@ -18,6 +18,7 @@
     await setJob(s.host, job, patch);
     saving = null;
   }
+  const TONE = { skipped: 'bg-line/60 text-mute', compacted: 'bg-idle/15 text-idle', failed: 'bg-busy/15 text-busy' };
 </script>
 
 <InfoHead name={s.host} title="Schedules" parts={['schedules']} at={sch?.at} hint="launchd jobs" />
@@ -71,9 +72,18 @@
         <div class="mt-1.5 flex flex-wrap gap-1 text-[10px]">
           <span class="rounded px-1.5 py-px {j.loaded ? 'bg-idle/15 text-idle' : 'bg-danger/10 text-danger'}">{j.loaded ? 'loaded' : 'not loaded'}</span>
           {#if j.state}<span class="rounded bg-line/60 px-1.5 py-px text-mute">{j.state}</span>{/if}
-          {#if j.runs != null}<span class="rounded bg-line/60 px-1.5 py-px text-mute">{j.runs} runs</span>{/if}
+          {#if j.runs != null}<span class="rounded bg-line/60 px-1.5 py-px text-mute">{j.runs} {j.last_result ? 'checks' : 'runs'}</span>{/if}
           {#if j.last_exit}<span class="rounded px-1.5 py-px {j.last_exit === '0' || j.last_exit.startsWith('(') ? 'bg-line/60 text-mute' : 'bg-busy/15 text-busy'}">last exit {j.last_exit}</span>{/if}
         </div>
+        {#if j.last_result}
+          {@const r = j.last_result}
+          <div class="mt-1 flex flex-wrap gap-1 text-[10px]">
+            <span class="rounded px-1.5 py-px {TONE[r.status] ?? TONE.skipped}" title={r.at}>{r.status} {resultWhen(r.at)}: {r.reason}</span>
+            {#if j.last_acted && r.status === 'skipped'}
+              <span class="rounded px-1.5 py-px {TONE[j.last_acted.status] ?? TONE.skipped}" title={j.last_acted.at}>last {j.last_acted.status} {resultWhen(j.last_acted.at)}: {j.last_acted.reason}</span>
+            {/if}
+          </div>
+        {/if}
       </div>
     {/each}
   </div>

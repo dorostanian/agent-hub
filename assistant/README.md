@@ -87,6 +87,8 @@ Set in the environment or in `assistant.env`. launchd runs read `assistant.env`.
 
 The scripts add `services/node/bin`, the newest nvm node, `~/.local/bin` and Homebrew to PATH, since launchd starts with a bare PATH.
 
+Each compact run logs its outcome to `~/Library/Logs/agent-hub-assistant/compact.err`, one line per run: `2026-11-03 18:30:01 skipped: context 95k/120k below threshold` (also `not idle`, `no new activity`, `compact in progress`, `no session`), `compacted: context 124k/120k` or `failed: ...`. The app's Jobs tab shows the newest one and the last real compaction, and counts runs as checks.
+
 ## Rules: generic plus local
 
 `assistant-session` starts the agent with one boot prompt: read `rules.md` and `rules.local.md` (if present), follow them, then post "online" with `hub-notify`.
