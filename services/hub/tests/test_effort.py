@@ -113,6 +113,14 @@ def test_claude_models_saved_queued_and_kept_next_to_codex(client):
     assert client.put(url(), json={"claude": {"main": "gpt-6-luna"}}).status_code == 422
 
 
+def test_register_returns_the_levels_for_the_spawn_hook(client):
+    first = client.post(f"{N}/register", json={"features": ["effort"]}).json()
+    assert first["effort"] == {"main": "low", "agents": "xhigh", "saved": False}
+    client.put(url(), json={"agents": "high", "claude": {"agents": "claude-opus-5-5"}})
+    again = client.post(f"{N}/register", json={"features": ["effort"]}).json()["effort"]
+    assert again["agents"] == "high" and again["claude"]["agents"] == "claude-opus-5-5"
+
+
 def test_migration_copies_hub_wide_effort_to_every_host(tmp_path):
     db = tmp_path / "hub.db"
     cfg = Config()

@@ -150,7 +150,8 @@ async def register(name: str, body: RegisterIn, request: Request, s: Session = D
     elif effort["saved"]:
         queue_effort(request, s, h, effort)
     publish_host(request, s, h)
-    return {"prefs": h.prefs or {}, "jobs": h.jobs or {}}
+    # effort: the node keeps the Subagents setting for its Agent spawn hook
+    return {"prefs": h.prefs or {}, "jobs": h.jobs or {}, "effort": effort}
 
 
 def pending(s: Session, host_id: int, after: int = 0) -> list[Delivery]:

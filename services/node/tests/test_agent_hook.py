@@ -1,0 +1,163 @@
+"""Subagent model and effort enforced on every Agent spawn (PreToolUse hook)."""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+
+import httpx
+
+from node import agent_hook
+from node.config import Config
+from node.main import Node
+
+JOBS = {"[scheduled] mail-watch": {"model": "sonnet", "effort": "medium"}}
+SUB = {"model": "opus", "effort": "high"}
+
+
+def spawn(**kw) -> dict:
+    return {"description": "Fix login bug", "prompt": "Find the bug.", **kw}
+
+
+def test_subagents_setting_replaces_what_the_assistant_passed():
+    out = agent_hook.rewrite(spawn(model="haiku", effort="medium"), SUB, JOBS)
+    assert out == spawn(model="opus", effort="high")
+    assert agent_hook.rewrite(spawn(), SUB, {}) == spawn(model="opus", effort="high")
+    # already right: nothing to rewrite
+    assert agent_hook.rewrite(spawn(model="opus", effort="high"), SUB, {}) is None
+
+
+def test_default_model_removes_the_model():
+    out = agent_hook.rewrite(spawn(model="haiku"), {"model": None, "effort": "xhigh"}, {})
+    assert out == spawn(effort="xhigh")
+
+
+def test_scheduled_job_keeps_its_own_values():
+    job = spawn(description="Scheduled mail-watch run", model="opus", effort="high")
+    assert agent_hook.rewrite(job, SUB, JOBS) == {**job, "model": "sonnet", "effort": "medium"}
+    first_line = spawn(description="Inbox scan", prompt="Mail watch for Amin.\nRead-only.")
+    assert agent_hook.rewrite(first_line, SUB, JOBS)["model"] == "sonnet"
+    # a job with only an effort tag: the Subagents model
+    only = {"[scheduled] check-in": {"effort": "low"}}
+    out = agent_hook.rewrite(spawn(description="Check-in scan"), SUB, only)
+    assert (out["model"], out["effort"]) == ("opus", "low")
+    # a job without settings gets the Subagents setting
+    plain = agent_hook.rewrite(spawn(description="Scheduled check-in run"), SUB, JOBS)
+    assert (plain["model"], plain["effort"]) == ("opus", "high")
+
+
+def test_fork_and_unset_hosts_are_left_alone():
+    assert agent_hook.rewrite(spawn(subagent_type="fork"), SUB, JOBS) is None
+    assert agent_hook.rewrite(spawn(model="haiku"), {}, JOBS) is None
+
+
+def test_handle_only_rewrites_agent_calls(tmp_path):
+    agent_hook.save(tmp_path, "opus", "high")
+    event = {"tool_name": "Agent", "tool_input": spawn(effort="low")}
+    out = agent_hook.handle(event, tmp_path)["hookSpecificOutput"]
+    assert out["hookEventName"] == "PreToolUse"
+    assert out["updatedInput"] == spawn(model="opus", effort="high")
+    assert agent_hook.handle({"tool_name": "Bash", "tool_input": {}}, tmp_path) is None
+    assert agent_hook.handle({"tool_name": "Agent", "tool_input": spawn()}, tmp_path / "x") is None
+
+
+def test_save_keeps_known_values(tmp_path):
+    assert agent_hook.save(tmp_path, "opus", "high") is True
+    assert agent_hook.save(tmp_path, None, "high") is False
+    assert agent_hook.save(tmp_path, "gpt-6", "turbo") is False
+    assert agent_hook.save(tmp_path, "default", None) is True
+    assert json.loads((tmp_path / agent_hook.FILE).read_text()) == {"model": None, "effort": "high"}
+
+
+def test_install_adds_once_and_keeps_other_hooks(tmp_path):
+    path = tmp_path / "settings.json"
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
+    old = {
+        "matcher": "Task",
+        "hooks": [{"type": "command", "command": "python3 /old/agent_hook.py"}],
+    }
+    path.write_text(json.dumps({"model": "opus", "hooks": {"PreToolUse": [other, old]}}))
+    before = path.read_text()
+    assert agent_hook.install(path) is True
+    assert (tmp_path / "settings.json.agent-hub.bak").read_text() == before
+    data = json.loads(path.read_text())
+    groups = data["hooks"]["PreToolUse"]
+    assert data["model"] == "opus" and groups[0] == other and len(groups) == 2
+    assert groups[1]["matcher"] == "Agent|Task"
+    assert groups[1]["hooks"][0]["command"] == agent_hook.command()
+    assert agent_hook.install(path) is False
+    # a missing file is created, an unreadable one left alone
+    assert agent_hook.install(tmp_path / "new.json") is True
+    (tmp_path / "bad.json").write_text("{")
+    assert agent_hook.install(tmp_path / "bad.json") is False
+    assert (tmp_path / "bad.json").read_text() == "{"
+    assert not (tmp_path / "bad.json.agent-hub.bak").exists()
+
+
+def run_script(event: dict, env: dict) -> str:
+    script = agent_hook.SCRIPT
+    r = subprocess.run(
+        [sys.executable, str(script)],
+        input=json.dumps(event),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    return r.stdout
+
+
+def test_script_acts_only_with_assistant_dir(tmp_path):
+    agent_hook.save(tmp_path, "sonnet", "max")
+    event = {"tool_name": "Agent", "tool_input": spawn()}
+    env = {"PATH": os.environ["PATH"]}
+    assert run_script(event, env) == ""
+    out = json.loads(run_script(event, {**env, "ASSISTANT_DIR": str(tmp_path)}))
+    assert out["hookSpecificOutput"]["updatedInput"] == spawn(model="sonnet", effort="max")
+    assert run_script({"bad": 1}, {**env, "ASSISTANT_DIR": str(tmp_path)}) == ""
+
+
+def make_node(tmp_path, register: dict | None = None) -> Node:
+    cfg = Config(
+        name="n1",
+        hub_url="http://hub",
+        tmux_target="hook-test:",
+        commands_file=tmp_path / "commands.json",
+        inbox_log=tmp_path / "inbox.log",
+        assistant_dir=tmp_path,
+        claude_settings=tmp_path / "settings.json",
+    )
+    reply = {"prefs": {}, **(register or {})}
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json=reply)),
+        base_url="http://hub/api/nodes/n1",
+    )
+    return Node(cfg, client)
+
+
+def stored(tmp_path) -> dict:
+    return json.loads((tmp_path / agent_hook.FILE).read_text())
+
+
+def test_node_stores_the_subagents_setting(tmp_path):
+    node = make_node(tmp_path)
+    claude = {"main": "claude-haiku-5-5", "agents": "claude-opus-5-5"}
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "high", "claude": claude}))
+    assert stored(tmp_path) == {"model": "opus", "effort": "high"}
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": None}))
+    assert stored(tmp_path) == {"model": "opus", "effort": "high"}
+    asyncio.run(node.handle({"cmd": "effort", "agents": "max", "claude": {"agents": "default"}}))
+    assert stored(tmp_path) == {"model": None, "effort": "max"}
+
+
+def test_register_seeds_the_setting_and_start_installs_the_hook(tmp_path):
+    levels = {"main": "low", "agents": "high", "claude": {"agents": "claude-sonnet-5-5"}}
+    node = make_node(tmp_path, {"effort": levels})
+    node.capabilities = lambda: {"agent": "claude"}
+    asyncio.run(node.register())
+    assert stored(tmp_path) == {"model": "sonnet", "effort": "high"}
+    node.install_agent_hook()
+    groups = json.loads((tmp_path / "settings.json").read_text())["hooks"]["PreToolUse"]
+    assert groups[0]["hooks"][0]["command"] == agent_hook.command()

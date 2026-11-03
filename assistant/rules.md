@@ -122,6 +122,7 @@ When the user asks to sort the chat history into threads:
 
 ## Effort
 Two levels, set per assistant in the web app (Settings, Assistants, Effort): **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
+- Subagent spawns are enforced from Settings: on the default agent CLI a node hook sets `model` and `effort` on every Agent spawn to the Subagents setting (a scheduled job's spawn to that job's values), whatever you pass. Still pass the explicit values below on every spawn, so older nodes and other CLIs get them too. A note or memory with another level (e.g. an old xhigh note) does not override Settings.
 - Keep this session fast at the main level: answer, route, reply (see Stay responsive).
 - Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode (a scheduled job with an `[effort]` tag uses that level, see Scheduled jobs). A spawn without it runs at the main level (`low`), which is wrong for real work.
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.

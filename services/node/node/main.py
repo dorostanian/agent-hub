@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from . import (
     account,
+    agent_hook,
     agents,
     commands,
     config,
@@ -318,6 +319,9 @@ class Node:
         r.raise_for_status()
         self.prefs = r.json()["prefs"]
         await self.apply_jobs(r.json().get("jobs"))
+        levels = r.json().get("effort")  # an older hub sends none
+        if isinstance(levels, dict):
+            await asyncio.to_thread(self.save_subagents, levels.get("agents"), levels.get("claude"))
 
     def shorten(self, text: str) -> str:
         """The text itself, or for a long one: its tag line plus the file holding the full text."""
@@ -982,6 +986,27 @@ class Node:
         if applied.get("agents_model") != settings["agents_model"]:
             await self.inject(f"[model] agents {settings['agents_model']}")
 
+    def save_subagents(self, level: str | None, claude: dict | None) -> None:
+        """The Subagents model and effort for the Agent spawn hook (agent_hook.py)."""
+        if not self.cfg.assistant_dir:
+            return
+        model = (claude or {}).get("agents") if isinstance(claude, dict) else None
+        alias = "default" if model == "default" else effort.CLAUDE_MODELS.get(model or "")
+        try:
+            agent_hook.save(self.cfg.assistant_dir, alias, level)
+        except OSError as e:
+            log.warning("subagent settings not saved: %s", e)
+
+    def install_agent_hook(self) -> None:
+        """Put the Agent spawn hook into the agent CLI's settings.json (once per start)."""
+        if not self.cfg.claude_settings or not self.cfg.assistant_dir:
+            return
+        try:
+            if agent_hook.install(self.cfg.claude_settings):
+                log.info("agent spawn hook installed in %s", self.cfg.claude_settings)
+        except OSError as e:
+            log.warning("agent spawn hook not installed: %s", e)
+
     async def apply_effort(
         self,
         main: str | None,
@@ -996,6 +1021,7 @@ class Node:
         subagents with those."""
         if self.work and agents_level in effort.LEVELS:
             self.work.set_effort(agents_level)
+        await asyncio.to_thread(self.save_subagents, agents_level, claude)
         if self.cfg.assistant_dir and not self.cfg.inbox_log and self.provider() == "codex":
             await self.apply_codex_settings(main, agents_level, models)
             return
@@ -1634,6 +1660,7 @@ class Node:
         return api
 
     async def run(self) -> None:
+        await asyncio.to_thread(self.install_agent_hook)
         server = uvicorn.Server(
             uvicorn.Config(
                 self.local_api(), host="127.0.0.1", port=self.cfg.port, log_level="warning"

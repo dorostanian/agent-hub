@@ -18,6 +18,7 @@ assistant/provider-state.json
 assistant/provider-state.tmp
 
 assistant/job-settings.json
+assistant/subagent-settings.json
 assistant/job-settings.tmp
 assistant/job-schedules.json
 
