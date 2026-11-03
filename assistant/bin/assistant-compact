@@ -35,7 +35,7 @@ grep -qE '…[[:space:]]*\([0-9]+[ms]' <<<"$pane" && { log "skipped: not idle"; 
 f=$(ls -t "$AGENT_TRANSCRIPTS_DIR"/*.jsonl 2>/dev/null | head -1)
 [ -z "$f" ] && { log "skipped: no transcript"; exit 0; }
 # No new activity since the last check: nothing to do.
-mt=$(stat -f %m "$f")
+mt=$(date -r "$f" +%s) # portable mtime: BSD stat -f breaks on Linux CI
 [ "$mt" = "$(cat "$STATE.mtime" 2>/dev/null)" ] && { log "skipped: no new activity"; exit 0; }
 echo "$mt" >"$STATE.mtime"
 
