@@ -1809,6 +1809,86 @@ def test_plan_usage_read_and_pushed(tmp_path):
     assert "usage" not in seen[0] and seen[1]["usage"] == {"five_hour": five, "at": 1761830000}
 
 
+def test_day_quota_budget_snapshot_and_edges(tmp_path):
+    from datetime import datetime
+
+    from node import sysstat
+
+    path = tmp_path / "usage-day.json"
+    # naive local times: the day boundary and the reset are in the same zone on any machine
+    fri, tue = datetime(2026, 10, 30, 15, 42), datetime(2026, 11, 3, 9, 5)
+    reset = int(tue.timestamp())
+
+    def usage(used, at=fri, resets=reset):
+        week = {"used_percentage": used, "resets_at": resets}
+        return {"seven_day": week, "at": int(at.timestamp())}
+
+    # first reading today = start of day: 80% left over 4 days 9 h 5 min from Friday 00:00
+    days = (tue - datetime(2026, 10, 30)).total_seconds() / 86400
+    d = sysstat.day_quota(usage(20), path, fri)
+    assert d == {
+        "budget": round(80 / days, 2),
+        "used": 0,
+        "left": round(80 / days, 2),
+        "start_used": 20,
+        "start_at": int(fri.timestamp()),
+    }
+    # later the same day the stored snapshot stays the start; used since then is subtracted
+    d = sysstat.day_quota(usage(22.5), path, datetime(2026, 10, 30, 20, 0))
+    assert (d["start_used"], d["used"], d["left"]) == (20, 2.5, round(80 / days - 2.5, 2))
+    assert json.loads(path.read_text())["date"] == "2026-10-30"
+    # spent more than the day's budget: nothing left, never negative
+    assert sysstat.day_quota(usage(60), path, fri)["left"] == 0
+    # a new local date takes a new snapshot
+    sat = datetime(2026, 10, 31, 8, 0)
+    d = sysstat.day_quota(usage(60, sat), path, sat)
+    assert d["start_used"] == 60 and d["used"] == 0
+    assert json.loads(path.read_text())["date"] == "2026-10-31"
+    # the last day: fewer than 24 h left still counts as one day, the day gets all that is left
+    last = datetime(2026, 11, 3, 8, 0)
+    d = sysstat.day_quota(usage(70, last), path, last)
+    assert d["budget"] == d["left"] == 30
+    # a window that began today starts at 0 used, whatever the first reading says, and the old
+    # window's snapshot of today is dropped
+    new_reset = int(datetime(2026, 11, 10, 9, 5).timestamp())
+    now = datetime(2026, 11, 3, 10, 0)
+    d = sysstat.day_quota(usage(1.5, now, new_reset), path, now)
+    assert (d["start_used"], d["used"], d["budget"]) == (0, 1.5, round(100 / 7, 2))
+    assert d["start_at"] == int(tue.timestamp())
+    assert json.loads(path.read_text())["resets_at"] == new_reset
+    # a week that is over, or no weekly window: nothing
+    assert sysstat.day_quota(usage(10), path, datetime(2026, 11, 4)) is None
+    assert sysstat.day_quota({"five_hour": {"resets_at": 1}, "at": 1}, path) is None
+    # a broken snapshot is replaced; an unwritable one does not break the numbers
+    path.write_text("{")
+    assert sysstat.day_quota(usage(20), path, fri)["start_used"] == 20
+    path.write_text(json.dumps({"date": "2026-10-30", "used": "x", "resets_at": reset, "at": 1}))
+    assert sysstat.day_quota(usage(20), path, fri)["start_used"] == 20
+    blocked = tmp_path / "file" / "usage-day.json"
+    (tmp_path / "file").write_text("")
+    assert sysstat.day_quota(usage(20), blocked, fri)["start_used"] == 20
+
+
+def test_day_quota_pushed_with_the_plan_usage(tmp_path):
+    path = tmp_path / "usage.json"
+    reset = int(time.time()) + 3 * 86400
+    week = {"used_percentage": 30, "resets_at": reset}
+    path.write_text(json.dumps({"seven_day": week, "at": int(time.time())}))
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"ok": True})
+
+    node = node_with(tmp_path, handler)
+    node.cfg.usage_file = path
+    asyncio.run(node.push_system())
+    day = seen[0]["usage"]["day"]
+    assert set(day) == {"budget", "used", "left", "start_used", "start_at"}
+    assert day["start_used"] == 30 and day["used"] == 0 and 0 < day["budget"] <= 70
+    assert json.loads((tmp_path / "usage-day.json").read_text())["used"] == 30
+
+
 def test_statusline_wrapper_saves_usage_and_passes_stdin_on(tmp_path):
     script = Path(__file__).parent.parent / "bin" / "statusline-usage"
     path = tmp_path / "state" / "usage.json"

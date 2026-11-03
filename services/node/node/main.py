@@ -1316,6 +1316,8 @@ class Node:
             and (usage := sysstat.plan_usage(self.cfg.usage_file))
         ):
             data["usage"] = usage
+            if day := sysstat.day_quota(usage, self.cfg.usage_file.with_name("usage-day.json")):
+                usage["day"] = day
         if self.account_info:
             data["account"] = self.account_info
         r = await self.client.put("/system", json=data)

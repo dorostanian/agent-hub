@@ -3,7 +3,11 @@
 
 /** Times in epoch seconds: `resets_at`, and `at` when the status line last saw the windows. */
 export type UsageWindow = { used_percentage: number; resets_at: number };
-export type PlanUsage = { five_hour?: UsageWindow | null; seven_day?: UsageWindow | null; at: number };
+/** Today's share of the weekly quota, all in % of the week: `budget` for the day (weekly % left at the
+ * start of today over the days to the reset), `used` since then, `left` of the budget; `start_at` is
+ * when the starting reading was taken (epoch seconds). */
+export type DayQuota = { budget: number; used: number; left: number; start_used: number; start_at: number };
+export type PlanUsage = { five_hour?: UsageWindow | null; seven_day?: UsageWindow | null; day?: DayQuota | null; at: number };
 
 export type UsageRow = { key: '5h' | 'week'; name: string; used: number; left: number; resets: string; resets_at: number };
 
@@ -31,6 +35,36 @@ export function usageRows(u: PlanUsage | null | undefined, now: number): UsageRo
   );
 }
 
+export type DayRow = { pct: number; share: string; budget: string; week: number; from: string };
+
+/** % of the week: one decimal below 10 ("3.1"), whole above ("12"). */
+const weekPct = (n: number) => String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
+
+/** What is left of today's budget while the weekly window runs: % of the day's budget (0 to 100),
+ * the share of the week it is, the budget, the weekly % left, and where the count started. */
+export function dayRow(u: PlanUsage | null | undefined, now: number): DayRow | null {
+  const week = usageRows(u, now).find((r) => r.key === 'week');
+  const d = u?.day;
+  if (!d || !week) return null;
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  return {
+    pct: d.budget > 0 ? Math.min(100, Math.max(0, Math.round((d.left / d.budget) * 100))) : 0,
+    share: weekPct(d.left),
+    budget: weekPct(d.budget),
+    week: week.left,
+    from: d.start_at * 1000 < midnight ? 'start of day' : resetLabel(d.start_at, now),
+  };
+}
+
+const dayLeft = (d: DayRow) => `${d.pct}% left (≈${d.share}% of week)`;
+const dayLines = (d: DayRow) => [`Today: ${dayLeft(d)}`, `Day budget ${d.budget}% of week, counted from ${d.from}`];
+
+/** "today 62% left (≈3.1% of week)". */
+export const dayLabel = (d: DayRow) => `today ${dayLeft(d)}`;
+
+/** Tooltip of the day chip: today and its budget, then the weekly % left. */
+export const dayTitle = (d: DayRow) => [...dayLines(d), `Weekly: ${d.week}% left`].join('\n');
+
 /** The window closest to its limit: least left, the later reset on a tie (it blocks longer). */
 export const bottleneck = (rows: UsageRow[]): UsageRow | undefined =>
   [...rows].sort((a, b) => a.left - b.left || b.resets_at - a.resets_at)[0];
@@ -41,14 +75,17 @@ export function usageTone(left: number, stale: boolean): string {
   return left <= 5 ? 'text-danger' : left <= 20 ? 'text-busy' : 'text-mute';
 }
 
-/** Status card line: "5h 62% left, resets 18:00 · week 80% left, resets Tue 09:00". */
-export const usageLine = (rows: UsageRow[]) => rows.map((r) => `${r.key} ${r.left}% left, resets ${r.resets}`).join(' · ');
+/** Status card line: "5h 62% left, resets 18:00 · week 80% left, resets Tue 09:00 · today 62% left (≈3.1% of week)". */
+export const usageLine = (rows: UsageRow[], day?: DayRow | null) =>
+  [...rows.map((r) => `${r.key} ${r.left}% left, resets ${r.resets}`), ...(day ? [dayLabel(day)] : [])].join(' · ');
 
 export function usageTitle(u: PlanUsage, rows: UsageRow[], now: number): string {
   const seen = resetLabel(u.at, now);
+  const day = dayRow(u, now);
   return [
     'Plan usage',
     ...rows.map((r) => `${r.name}: ${r.left}% left, resets ${r.resets}`),
+    ...(day ? dayLines(day) : []),
     usageStale(u, now) ? `stale, last seen ${seen}` : `seen ${seen}`,
   ].join('\n');
 }

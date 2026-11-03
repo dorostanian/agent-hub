@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accountTitle, bottleneck, resetLabel, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
+import { accountTitle, bottleneck, dayLabel, dayRow, dayTitle, resetLabel, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
 
 // local times, so the labels do not depend on the machine's time zone
 const now = new Date(2026, 9, 30, 15, 42).getTime(); // Fri 30 Oct
@@ -55,6 +55,42 @@ test('stale after 15 minutes, tooltip with both windows', () => {
     'Plan usage\n5-hour: 62% left, resets 18:00\nWeekly: 80% left, resets Tue 09:05\nseen 15:41',
   );
   assert.match(usageTitle(old, usageRows(old, now), now), /\nstale, last seen 15:26$/);
+});
+
+test('day row: % of the day budget left, its share of the week, where the count started', () => {
+  // 80% left over 4.4 days = 18.3% of the week a day; 7 of it used, 11.3 left
+  const day = { budget: 18.3, used: 7, left: 11.3, start_used: 20, start_at: sec(2026, 9, 30, 0, 0) - 120 };
+  const d = dayRow({ ...u, day }, now)!;
+  assert.deepEqual(d, { pct: 62, share: '11', budget: '18', week: 80, from: 'start of day' });
+  assert.equal(dayLabel(d), 'today 62% left (≈11% of week)');
+  // under 10% of the week: one decimal; first reading of the day: its time
+  const small = dayRow({ ...u, day: { budget: 5, used: 1.9, left: 3.1, start_used: 20, start_at: sec(2026, 9, 30, 8, 3) } }, now)!;
+  assert.deepEqual([small.pct, small.share, small.budget, small.from], [62, '3.1', '5', '08:03']);
+  assert.equal(dayTitle(small), 'Today: 62% left (≈3.1% of week)\nDay budget 5% of week, counted from 08:03\nWeekly: 80% left');
+  // spent: 0, never negative; a zero budget (week used up) is 0 too; never above 100
+  assert.equal(dayRow({ ...u, day: { ...day, left: 0 } }, now)?.pct, 0);
+  assert.equal(dayRow({ ...u, day: { ...day, budget: 0, left: 0 } }, now)?.pct, 0);
+  assert.equal(dayRow({ ...u, day: { ...day, left: 25 } }, now)?.pct, 100);
+  // none without the numbers, or once the weekly window is over
+  assert.equal(dayRow(u, now), null);
+  assert.equal(dayRow({ ...u, day: null }, now), null);
+  assert.equal(dayRow(null, now), null);
+  assert.equal(dayRow({ ...u, day, seven_day: { used_percentage: 20, resets_at: now / 1000 - 1 } }, now), null);
+});
+
+test('day shows in the status line and the tooltip, the old text is unchanged without it', () => {
+  const day = { budget: 5, used: 1.9, left: 3.1, start_used: 20, start_at: sec(2026, 9, 30, 8, 3) };
+  const withDay = { ...u, day };
+  const rows = usageRows(withDay, now);
+  assert.equal(
+    usageLine(rows, dayRow(withDay, now)),
+    '5h 62% left, resets 18:00 · week 80% left, resets Tue 09:05 · today 62% left (≈3.1% of week)',
+  );
+  assert.equal(
+    usageTitle(withDay, rows, now),
+    'Plan usage\n5-hour: 62% left, resets 18:00\nWeekly: 80% left, resets Tue 09:05\nToday: 62% left (≈3.1% of week)\nDay budget 5% of week, counted from 08:03\nseen 15:41',
+  );
+  assert.equal(usageLine(rows), '5h 62% left, resets 18:00 · week 80% left, resets Tue 09:05');
 });
 
 test('account pill title: A, or B with the time A is back', () => {

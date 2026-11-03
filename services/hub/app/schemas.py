@@ -117,11 +117,24 @@ class UsageWindowIn(BaseModel):
     resets_at: int = Field(ge=0)
 
 
+class DayQuotaIn(BaseModel):
+    """Today's share of the weekly quota, all in % of the week: `budget` for the day, `used` since
+    the start of today, `left` of the budget; `start_used` (weekly % used then) was read at
+    `start_at` (epoch seconds)."""
+
+    budget: float = Field(ge=0, le=100)
+    used: float = Field(ge=0, le=100)
+    left: float = Field(ge=0, le=100)
+    start_used: float = Field(ge=0, le=100)
+    start_at: int = Field(ge=0)
+
+
 class UsageIn(BaseModel):
     """Plan usage from the node's status line wrapper; `at` and `resets_at` are epoch seconds."""
 
     five_hour: UsageWindowIn | None = None
     seven_day: UsageWindowIn | None = None
+    day: DayQuotaIn | None = None
     at: int = Field(ge=0)
 
 

@@ -4,7 +4,7 @@
   import { inFlight, markWorkingOnStale, workingOnStale } from '../lib/status';
   import { currentHost, refOpts, store } from '../lib/store.svelte';
   import { clock, enhance } from '../lib/util';
-  import { usageLine, usageRows, usageStale, usageTitle } from '../lib/usage';
+  import { dayRow, usageLine, usageRows, usageStale, usageTitle } from '../lib/usage';
 
   // Working on / Done today; "Waiting on you" items live in the Needs you popup
   let { bare = false }: { bare?: boolean } = $props();
@@ -54,7 +54,7 @@
               title={usageTitle(plan, planRows, store.now)}
             >
               <Gauge size={11} class="shrink-0" />
-              <span>{usageLine(planRows)}</span>
+              <span>{usageLine(planRows, dayRow(plan, store.now))}</span>
             </div>
           {/if}
         </div>

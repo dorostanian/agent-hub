@@ -493,8 +493,17 @@ def test_node_plan_usage_sent_with_the_system_stats(client):
     assert client.get("/api/hosts").json()[0]["system"]["usage"] is None
     usage = {"five_hour": {"used_percentage": 38.5, "resets_at": 1761843600}, "at": 1761830000}
     assert client.put(f"{N}/system", json={**body, "usage": usage}).status_code == 200
-    assert client.get("/api/hosts").json()[0]["system"]["usage"] == {**usage, "seven_day": None}
+    got = client.get("/api/hosts").json()[0]["system"]["usage"]
+    assert got == {**usage, "seven_day": None, "day": None}
     bad = {**usage, "five_hour": {"used_percentage": 120, "resets_at": 1761843600}}
+    assert client.put(f"{N}/system", json={**body, "usage": bad}).status_code == 422
+    # today's share of the weekly quota passes through; out of range is refused
+    day = {"budget": 14.29, "used": 2.5, "left": 11.79, "start_used": 20, "start_at": 1761830000}
+    week = {"used_percentage": 22.5, "resets_at": 1762300000}
+    full = {**usage, "seven_day": week, "day": day}
+    assert client.put(f"{N}/system", json={**body, "usage": full}).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["usage"]["day"] == day
+    bad = {**usage, "day": {**day, "left": -1}}
     assert client.put(f"{N}/system", json={**body, "usage": bad}).status_code == 422
 
 
