@@ -8,6 +8,7 @@ import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, dropMessages, inView, parseView, sortThreads } from './threads';
 import { hitView } from './search';
+import { loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import type { Ref, RefOpts } from './links';
@@ -48,6 +49,7 @@ export const store = $state({
   connected: false,
   me: null as { login: string | null; name: string | null } | null,
   sidebar: false,
+  sidebarHidden: loadSidebarHidden(), // desktop sidebar collapsed (phones use the drawer)
   palette: null as null | 'all' | 'commands',
   search: false, // message search overlay (current assistant)
   help: false,
@@ -74,6 +76,11 @@ export const isTouch = () => matchMedia('(pointer: coarse)').matches;
 export function toast(text: string) {
   store.toast = text;
   setTimeout(() => store.toast === text && (store.toast = ''), 3000);
+}
+
+export function toggleSidebar() {
+  store.sidebarHidden = !store.sidebarHidden;
+  saveSidebarHidden(store.sidebarHidden);
 }
 
 export function toggleTheme() {

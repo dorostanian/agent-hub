@@ -393,7 +393,7 @@ API: `GET /api/auth/status`, `POST /api/auth/setup`, `/unlock`, `/lock`, `/chang
 
 ### Keyboard shortcuts
 
-Cmd/Ctrl+K palette (Tab in it searches all messages of every assistant that is not hidden), Cmd/Ctrl+1..9 switch assistant, Cmd/Ctrl+Shift+I interrupt, `/` commands, `?` help, Esc closes panels.
+Cmd/Ctrl+K palette (Tab in it searches all messages of every assistant that is not hidden), Cmd/Ctrl+1..9 switch assistant, Cmd/Ctrl+B hide or show the sidebar on desktop (also the panel icon in the sidebar header, or in the top bar while hidden; kept per device), Cmd/Ctrl+Shift+I interrupt, `/` commands, `?` help, Esc closes panels.
 
 ## Assistant
 

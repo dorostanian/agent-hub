@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, Moon, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
-  import { currentHost, store, toggleTheme } from '../lib/store.svelte';
+  import { Bot, Check, ChevronDown, Clock, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
+  import { currentHost, store, toggleSidebar, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, needsYouCount, processCounts } from '../lib/effort';
@@ -40,6 +40,12 @@
           <span class="absolute top-1 right-1 size-1.5 rounded-full bg-accent"></span>
         {/if}
       </button>
+      {#if store.sidebarHidden}
+        <!-- desktop: the sidebar is hidden, this brings it back -->
+        <button class="-ml-1 hidden rounded-md p-1.5 text-mute hover:bg-line/50 md:block" onclick={toggleSidebar} title="Show sidebar (Ctrl/Cmd+B)" aria-label="Show sidebar">
+          <PanelLeftOpen size={15} strokeWidth={1.75} />
+        </button>
+      {/if}
       <!-- narrow phone: the name truncates; clipping is only a last resort -->
       <div class="min-w-0 overflow-hidden">
         <div class="flex items-center gap-1.5 sm:gap-2">

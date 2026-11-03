@@ -19,8 +19,10 @@
   import StatusLine from './components/StatusLine.svelte';
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
-  import { goHistory, init, interrupt, select, setView, sidebarHosts, start, stop, store } from './lib/store.svelte';
+  import { PanelLeftOpen } from '@lucide/svelte';
+  import { goHistory, init, interrupt, select, setView, sidebarHosts, start, stop, store, toggleSidebar } from './lib/store.svelte';
   import { historyKey } from './lib/history';
+  import { isSidebarShortcut } from './lib/sidebar';
   import { isAllShortcut } from './lib/threads';
 
   onMount(() => {
@@ -55,6 +57,9 @@
     } else if (mod && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       store.palette = store.palette ? null : 'all';
+    } else if (isSidebarShortcut(e)) {
+      e.preventDefault();
+      toggleSidebar();
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'i') {
       e.preventDefault();
       interrupt();
@@ -92,7 +97,7 @@
   <Lock />
 {:else}
   <div class="flex h-dvh overflow-hidden">
-    <div class="hidden w-64 shrink-0 border-r border-line md:block">
+    <div class="hidden w-64 shrink-0 border-r border-line {store.sidebarHidden ? '' : 'md:block'}" data-sidebar={store.sidebarHidden ? 'hidden' : 'shown'}>
       <Sidebar />
     </div>
     <MobileDrawer />
@@ -112,6 +117,11 @@
             {store.connected ? 'Waiting for an assistant to connect. Run a node on a laptop to get started.' : 'Connecting to the hub…'}
           </p>
           <button class="rounded-lg border border-line px-3 py-1.5 text-[12px] md:hidden" onclick={() => (store.sidebar = true)}>Assistants</button>
+          {#if store.sidebarHidden}
+            <button class="hidden items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[12px] text-mute hover:text-ink md:flex" onclick={toggleSidebar}>
+              <PanelLeftOpen size={14} strokeWidth={1.75} />Show sidebar
+            </button>
+          {/if}
         </div>
       {/if}
     </main>
