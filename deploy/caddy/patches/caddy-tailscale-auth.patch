@@ -1,0 +1,42 @@
+--- a/auth.go	2026-11-03 18:34:36
++++ b/auth.go	2026-11-03 18:34:36
+@@ -11,6 +11,7 @@
+ 	"net/http"
+ 	"reflect"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/caddyserver/caddy/v2"
+ 	"github.com/caddyserver/caddy/v2/caddyconfig"
+@@ -27,6 +28,9 @@
+ 	httpcaddyfile.RegisterDirectiveOrder("tailscale_auth", httpcaddyfile.After, "basicauth")
+ }
+ 
++// authClientMu guards the lazy initialisation of Auth.localclient.
++var authClientMu sync.Mutex
++
+ // Auth is an HTTP authentication provider that authenticates users based on their Tailscale identity.
+ // If configured on a caddy site that is listening on a tailscale node,
+ // that node will be used to identify the user information for inbound requests.
+@@ -94,6 +98,8 @@
+ // If the LocalClient has not already been configured, the provided request will be used to
+ // lookup the tailscale node that serviced the request, and get the associated LocalClient.
+ func (ta *Auth) client(r *http.Request) (*local.Client, error) {
++	authClientMu.Lock()
++	defer authClientMu.Unlock()
+ 	if ta.localclient != nil {
+ 		return ta.localclient, nil
+ 	}
+@@ -132,7 +138,11 @@
+ //   - tailscale_name: the user's display name
+ //   - tailscale_profile_picture: the user's profile picture URL
+ //   - tailscale_tailnet: the user's tailnet name (if the user is not connecting to a shared node)
+-func (ta Auth) Authenticate(w http.ResponseWriter, r *http.Request) (caddyauth.User, bool, error) {
++//
++// The receiver must be a pointer: with a value receiver the cached localclient was lost after every
++// request, so each request built a new local.Client (and http.Transport) whose keep-alive
++// connection to the local API was never closed.
++func (ta *Auth) Authenticate(w http.ResponseWriter, r *http.Request) (caddyauth.User, bool, error) {
+ 	user := caddyauth.User{}
+ 
+ 	client, err := ta.client(r)

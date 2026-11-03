@@ -154,9 +154,10 @@ The hub can also answer at its own name, for example `https://agent.neuroship.nl
 - DNS: an A record (DNS only, not proxied) pointing to the hub machine's Tailscale IPv4.
 - `tailscale serve --bg --tcp=443 --proxy-protocol=2 tcp://127.0.0.1:8449` hands tailnet port 443 to Caddy on 127.0.0.1, with the client IP in the PROXY header.
 - Caddy (`deploy/caddy/Caddyfile`) gets the certificate by Cloudflare DNS challenge, runs `tailscale_auth` (a WhoIs per request, 401 for anything not on the tailnet or tagged) and passes the login on as `Tailscale-User-Login`, so `HUB_ALLOWED_LOGINS` works as behind `tailscale serve`. SSE streams are not buffered.
-- Build Caddy with both modules: `xcaddy build --with github.com/caddy-dns/cloudflare --with github.com/tailscale/caddy-tailscale` and put it in `~/.local/bin`.
+- Build Caddy with both modules and the `tailscale_auth` fix: `deploy/caddy/build.sh` (xcaddy plus `deploy/caddy/patches/caddy-tailscale-auth.patch`), then move the result to `~/.local/bin/caddy`. Without the patch the plugin leaks one connection to the Tailscale local API per request and Caddy runs out of ports after about 55 hours.
 - `task caddy:secrets-sync` copies `op://assistant/CLOUDFLARE_API_TOKEN/credential` (a token with Zone DNS Edit) into the macOS Keychain; `deploy/caddy/run.sh` reads it from there at start.
 - Install `deploy/com.agent-hub.caddy.plist` like the node plist (log in `~/Library/Logs/agent-hub/caddy.log`) and add the name to `HUB_ALLOWED_HOSTS`.
+- Safety net: `deploy/com.agent-hub.caddy-watch.plist` (every 5 minutes, restarts Caddy above 3000 TCP sockets and tells thread t4) and `deploy/com.agent-hub.caddy-restart.plist` (daily restart at 04:00), both running `deploy/caddy-watch.sh`. Install them like the other plists; logs in `~/Library/Logs/agent-hub/caddy-watch.log`.
 
 ### Node (every laptop with an assistant)
 
