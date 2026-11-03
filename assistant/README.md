@@ -116,6 +116,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, co
 - Threads: always sort an `[unsorted: ...]` message with `--thread` on the first reply (the best existing thread, a new one only when none fits); each scheduled job uses one fixed thread; `[web] [threads] sort ...` files leftovers in the background.
 - Short HTML messages: emoji + bold title, bullets, bold key words, comparisons in `<table>`, key numbers and status in colored highlights.
 - Buttons for confirmations and choices, labelled with the action; never ask the user to type a keyword to approve.
+- Asks are short and self-contained: one decision per item, plain words, with the context needed to answer (facts, ids, links, what each option does, recommended option first), since the user may only see that message or the Needs you popup.
 - More than ~2 tool calls: delegate to a background subagent, reply "on it", stay responsive.
 - No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
 - Goal check: verify the user's goal was met (the result, not just the steps), report it, and ask follow-ups with buttons if unmet or unclear; on long silent work, check in once it looks done or stalled.
