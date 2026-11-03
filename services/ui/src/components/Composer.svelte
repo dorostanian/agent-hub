@@ -8,6 +8,7 @@
   import { fileSize, longpress, plain } from '../lib/util';
   import { menu } from '../lib/menu.svelte';
   import { loadDraft, saveDraft } from '../lib/drafts';
+  import { attachments } from '../lib/attachments';
   import Icon from './Icon.svelte';
 
   const host = $derived(currentHost());
@@ -20,17 +21,32 @@
   const pinned = $derived(cmds.filter((c) => c.pinned));
   let text = $state('');
   let ta: HTMLTextAreaElement | undefined = $state();
-  // one draft per assistant: switching restores that assistant's text, every edit is saved for the current one
+  // one draft per assistant: switching restores that assistant's text and attachments, every edit is saved for the current one
   let draftHost: string | null = null;
   $effect(() => {
     const h = host?.name ?? null;
     const t = text;
+    const files = { photos: photos.map((p) => p.file), docs: [...docs] };
     if (h !== draftHost) {
       draftHost = h;
       text = h ? loadDraft(h) : '';
+      restore(h);
       return;
     }
-    if (h) saveDraft(h, t);
+    if (h) {
+      saveDraft(h, t);
+      attachments.save(h, files);
+    }
+  });
+  function restore(h: string | null) {
+    const a = h ? attachments.load(h) : { photos: [], docs: [] };
+    for (const p of photos) URL.revokeObjectURL(p.url);
+    photos = a.photos.map((file) => ({ file, url: URL.createObjectURL(file) }));
+    docs = a.docs;
+  }
+  // after a reload the files arrive from storage a moment later
+  attachments.hydrate().then(() => {
+    if (draftHost && !photos.length && !docs.length) restore(draftHost);
   });
   let hi = $state(0);
 
