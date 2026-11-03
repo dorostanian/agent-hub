@@ -105,7 +105,7 @@ A launchd job calls `bin/assistant-prompt "[scheduled] <job>"`. That types the l
 | Job | When | Does |
 | --- | --- | --- |
 | morning brief | 08:00 | Calendar, due tasks, important mail, payments to approve |
-| check-in | 11, 14, 17, 20h | Next 3h, urgent mail and chat, approvals; silent if nothing |
+| check-in | 11, 14, 17, 20h | Next 3h, open tasks, urgent mail and chat, approvals; silent if nothing new |
 | mail-watch | hourly :30 | Received and sent mail, last 3 days; new items only (told log) |
 
 The web app can set a model and effort per job (Settings, Assistants, Jobs). `bin/assistant-prompt` then adds them to the line, e.g. `[scheduled] mail-watch [model sonnet] [effort medium]`, from `job-settings.json` (written by the node, gitignored), and the job's subagent uses them instead of the Subagents setting.
