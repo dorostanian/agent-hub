@@ -150,7 +150,7 @@ async def register(name: str, body: RegisterIn, request: Request, s: Session = D
     elif effort["saved"]:
         queue_effort(request, s, h, effort)
     publish_host(request, s, h)
-    return {"prefs": h.prefs or {}}
+    return {"prefs": h.prefs or {}, "jobs": h.jobs or {}}
 
 
 def pending(s: Session, host_id: int, after: int = 0) -> list[Delivery]:

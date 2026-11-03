@@ -10,7 +10,7 @@ export type UsageWindow = { used_percentage: number; resets_at: number };
 export type DayQuota = { budget: number; used: number; left: number; start_used: number; start_at: number; estimated?: boolean };
 export type PlanUsage = { five_hour?: UsageWindow | null; seven_day?: UsageWindow | null; day?: DayQuota | null; at: number };
 
-export type UsageRow = { key: '5h' | 'week'; name: string; used: number; left: number; resets: string; resets_at: number };
+export type UsageRow = { key: '5h' | 'week'; name: string; used: number; left: number; resets: string; timeLeft: string; resets_at: number };
 
 export const USAGE_STALE_MS = 15 * 60_000;
 
@@ -26,12 +26,21 @@ export function resetLabel(epoch: number, now: number): string {
   return d.toDateString() === new Date(now).toDateString() ? time : `${DAYS[d.getDay()]} ${time}`;
 }
 
+/** Time to a reset: "3.4d" from a day up (one decimal, "1d", "3d"), "9h" under a day, "42m" under an hour. */
+export function timeLeft(epoch: number, now: number): string {
+  const ms = Math.max(0, epoch * 1000 - now);
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `${Math.max(1, mins)}m`;
+  const hours = Math.round(ms / 3_600_000);
+  return hours < 24 ? `${hours}h` : `${Math.round(ms / 8_640_000) / 10}d`;
+}
+
 /** The windows still running (a passed reset makes its numbers wrong), 5-hour first. */
 export function usageRows(u: PlanUsage | null | undefined, now: number): UsageRow[] {
   const wins = [['5h', '5-hour', u?.five_hour], ['week', 'Weekly', u?.seven_day]] as const;
   return wins.flatMap(([key, name, w]) =>
     w && w.resets_at * 1000 > now
-      ? [{ key, name, used: w.used_percentage, left: Math.max(0, Math.round(100 - w.used_percentage)), resets: resetLabel(w.resets_at, now), resets_at: w.resets_at }]
+      ? [{ key, name, used: w.used_percentage, left: Math.max(0, Math.round(100 - w.used_percentage)), resets: resetLabel(w.resets_at, now), timeLeft: timeLeft(w.resets_at, now), resets_at: w.resets_at }]
       : [],
   );
 }

@@ -74,7 +74,7 @@
           <div class="mt-1 h-1 overflow-hidden rounded-full bg-line/60">
             <div class="h-full rounded-full bg-current {usageTone(w.left, stale)}" style:width="{Math.min(100, w.used)}%"></div>
           </div>
-          <div class="mt-0.5 text-[10px] text-mute">resets {w.resets}</div>
+          <div class="mt-0.5 text-[10px] text-mute">resets {w.resets} · {w.timeLeft} left</div>
           {#if w.key === 'week' && day}
             <div class="mt-1.5 border-t border-line/50 pt-1.5">
               <div class="flex items-baseline gap-1.5 tabular-nums">

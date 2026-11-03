@@ -1,6 +1,6 @@
 import type { AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
-import type { FactChange, HostSettings, InfoPart, PeerPatch, PeerPolicy } from './hostinfo';
+import type { FactChange, HostSettings, InfoPart, JobSetting, PeerPatch, PeerPolicy } from './hostinfo';
 import type { Answer } from './msgmenu';
 import type { TtsSettings } from './readaloud';
 import type { SecretItem } from './secrets';
@@ -103,6 +103,9 @@ export const api = {
   putPeers: (patch: PeerPatch) => req<PeerPolicy & { dropped: number }>('PUT', '/api/settings/peers', patch),
   hostSettings: (host: string) => req<HostSettings>('GET', `${h(host)}/settings`),
   refreshHost: (host: string, parts: InfoPart[]) => req<{ req: string }>('POST', `${h(host)}/settings/refresh`, { parts }),
+  // model and effort of one scheduled job's subagent; a missing field stays as it is
+  putJob: (host: string, job: string, patch: JobSetting) =>
+    req<{ jobs: Record<string, JobSetting>; queued: boolean }>('PUT', `${h(host)}/settings/jobs/${encodeURIComponent(job)}`, patch),
   runJob: (host: string, job: string) => req<{ req: string }>('POST', `${h(host)}/settings/schedules/${encodeURIComponent(job)}/run`),
   reloadRules: (host: string) => req<{ req: string }>('POST', `${h(host)}/settings/rules/reload`),
   // secrets of one assistant: names and masked values only, the hub never returns a value

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { accountTitle, bottleneck, dayLabel, dayPct, dayRow, dayTitle, resetLabel, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
+import { accountTitle, bottleneck, dayLabel, dayPct, dayRow, dayTitle, resetLabel, timeLeft, usageLine, usageRows, usageStale, usageTitle, usageTone } from './usage.ts';
 
 // local times, so the labels do not depend on the machine's time zone
 const now = new Date(2026, 9, 30, 15, 42).getTime(); // Fri 30 Oct
@@ -16,9 +16,24 @@ test('reset label: time today, weekday otherwise', () => {
   assert.equal(resetLabel(sec(2026, 9, 31, 1, 30), now), 'Sat 01:30');
 });
 
+test('time left: days from a day up, hours under a day, minutes under an hour', () => {
+  const at = (ms: number) => (now + ms) / 1000;
+  const h = 3_600_000;
+  assert.equal(timeLeft(at(4 * 24 * h + 17 * h), now), '4.7d');
+  assert.equal(timeLeft(at(3 * 24 * h), now), '3d');
+  assert.equal(timeLeft(at(24 * h), now), '1d');
+  assert.equal(timeLeft(at(23.6 * h), now), '1d');
+  assert.equal(timeLeft(at(23 * h), now), '23h');
+  assert.equal(timeLeft(at(2.3 * h), now), '2h');
+  assert.equal(timeLeft(at(40 * 60_000), now), '40m');
+  assert.equal(timeLeft(at(10_000), now), '1m');
+  assert.equal(timeLeft(at(-5_000), now), '1m');
+});
+
 test('rows: % left rounded, 5-hour first, passed windows dropped', () => {
   const rows = usageRows(u, now);
   assert.deepEqual(rows.map((r) => [r.key, r.left, r.resets]), [['5h', 62, '18:00'], ['week', 80, 'Tue 09:05']]);
+  assert.deepEqual(rows.map((r) => r.timeLeft), ['2h', '3.7d']);
   assert.equal(usageLine(rows), '5h 62% left, resets 18:00 · week 80% left, resets Tue 09:05');
   const passed = { ...u, five_hour: { used_percentage: 99, resets_at: now / 1000 - 1 } };
   assert.deepEqual(usageRows(passed, now).map((r) => r.key), ['week']);

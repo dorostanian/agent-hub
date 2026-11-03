@@ -211,6 +211,8 @@ class Capabilities(BaseModel):
     rules: bool = False
     # the agent CLI's memory directory (facts); None from nodes older than this
     knowledge: bool | None = None
+    # per-job model and effort for scheduled jobs; None from nodes older than this
+    job_settings: bool | None = None
 
 
 class RegisterIn(BaseModel):
@@ -339,6 +341,14 @@ class EffortIn(BaseModel):
     codex: CodexModels | None = None
     main: EffortLevel | None = None
     agents: EffortLevel | None = None
+
+
+class JobIn(BaseModel):
+    """A scheduled job's subagent model (Agent tool alias) and effort; a missing field stays
+    as it is, `default` = the host's agents setting."""
+
+    model: Literal["default", "haiku", "sonnet", "opus", "fable"] | None = None
+    effort: Literal["default", "low", "medium", "high", "xhigh", "max"] | None = None
 
 
 class TTSIn(BaseModel):

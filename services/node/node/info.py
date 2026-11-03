@@ -284,8 +284,9 @@ def launchctl_state(label: str) -> dict:
     }
 
 
-def schedules(launch_agents: Path) -> dict:
-    jobs = []
+def job_plists(launch_agents: Path):
+    """(job, label, plist, prompt) per assistant launchd job; `prompt` is the text a job types
+    into the assistant with assistant-prompt, else None."""
     for path in sorted(launch_agents.glob(f"{LABEL_PREFIX}*.plist")):
         try:
             plist = plistlib.loads(path.read_bytes())
@@ -294,9 +295,23 @@ def schedules(launch_agents: Path) -> dict:
         label = str(plist.get("Label") or path.stem)
         if not label.startswith(LABEL_PREFIX):
             continue
-        job = label.removeprefix(LABEL_PREFIX)
         args = [str(a) for a in plist.get("ProgramArguments") or []]
         prompt = args[-1] if len(args) >= 3 and args[-2].endswith("assistant-prompt") else None
+        yield label.removeprefix(LABEL_PREFIX), label, plist, prompt
+
+
+def job_prompts(launch_agents: Path) -> dict[str, str]:
+    """Job -> prompt for the allowlisted `[scheduled]` jobs (the ones with a model and effort)."""
+    return {
+        job: prompt
+        for job, _, _, prompt in job_plists(launch_agents)
+        if job in RUN_JOBS and prompt and prompt.startswith("[scheduled]")
+    }
+
+
+def schedules(launch_agents: Path) -> dict:
+    jobs = []
+    for job, label, plist, prompt in job_plists(launch_agents):
         interval = plist.get("StartInterval")
         jobs.append(
             {

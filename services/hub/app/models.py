@@ -31,6 +31,9 @@ class Host(Base):
     effort: Mapped[dict | None] = mapped_column(JSON)
     # effort levels last queued to this host's node ({"main", "agents"}), to skip repeats
     effort_applied: Mapped[dict | None] = mapped_column(JSON)
+    # model and effort per scheduled job: {"mailwatch": {"model": "sonnet", "effort": "medium"}};
+    # `default` is never stored, so a job without an entry runs at the agents level
+    jobs: Mapped[dict | None] = mapped_column(JSON)
     # silenced on every device: no push, toast or sound (unread still counts)
     muted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # what the node can report and do, sent at register (None: older node, nothing reported)

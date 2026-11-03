@@ -22,6 +22,7 @@ from .peers import DEFAULT_PEERS, drop_blocked, get_policy, policy_json
 from .schemas import (
     ConnectorToggleIn,
     HiddenIn,
+    JobIn,
     KnowledgeChangeIn,
     PeersIn,
     RefreshIn,
@@ -172,6 +173,7 @@ async def host_settings(name: str, request: Request, s: Session = Depends(get_db
         "host": h.name,
         "capabilities": h.capabilities,
         "info": info_json(request.app.state.local_rules, h, request.app.state.knowledge),
+        "jobs": h.jobs or {},
     }
 
 
@@ -253,6 +255,36 @@ async def toggle_connector(
     payload = command("connector", name=body.name, enabled=body.enabled)
     enqueue(request, s, h, payload)
     return {"req": payload["req"]}
+
+
+@router.get("/hosts/{name}/settings/jobs")
+async def get_jobs(name: str, s: Session = Depends(get_db)):
+    return {"jobs": get_host(s, name).jobs or {}}
+
+
+@router.put("/hosts/{name}/settings/jobs/{job}")
+async def put_job(name: str, job: str, body: JobIn, request: Request, s: Session = Depends(get_db)):
+    """Model and effort for one scheduled job's subagent. The node adds them to the job's
+    `[scheduled] <job>` line; `default` = the host's agents setting (nothing is stored)."""
+    if job not in RUN_JOBS:
+        raise HTTPException(400, f"{job} has no model or effort setting")
+    h = get_host(s, name)
+    capable(h, "job_settings")
+    before = h.jobs or {}
+    entry = {**before.get(job, {})}
+    for key in ("model", "effort"):
+        if (value := getattr(body, key)) is not None:
+            entry[key] = value
+    entry = {k: v for k, v in entry.items() if v != "default"}
+    jobs = {k: v for k, v in before.items() if k != job}
+    if entry:
+        jobs[job] = entry
+    queued = jobs != before
+    if queued:
+        h.jobs = jobs
+        s.commit()
+        enqueue(request, s, h, {"cmd": "jobs", "jobs": jobs})
+    return {"jobs": jobs, "queued": queued}
 
 
 @router.post("/hosts/{name}/settings/rules/reload")

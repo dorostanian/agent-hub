@@ -17,5 +17,8 @@ assistant/assistant.env
 assistant/provider-state.json
 assistant/provider-state.tmp
 
+assistant/job-settings.json
+assistant/job-settings.tmp
+
 assistant/.codex/
 assistant/.copilot/

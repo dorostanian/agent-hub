@@ -20,6 +20,7 @@ CAPS = {
     "schedules": "launchd",
     "rules": True,
     "knowledge": True,
+    "job_settings": True,
 }
 
 
@@ -35,6 +36,7 @@ def test_capabilities_at_register_and_older_node(client):
         "host": "n1",
         "capabilities": CAPS,
         "info": {},
+        "jobs": {},
     }
     # the same host after a downgrade (or an old node): nothing reported, UI says update
     client.post(f"{N}/register", json={})

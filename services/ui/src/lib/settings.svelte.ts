@@ -8,6 +8,7 @@ import {
   type HostSettings,
   type HostTab,
   type InfoPart,
+  type JobSetting,
   type PeerPatch,
   type PeerPolicy,
 } from './hostinfo';
@@ -98,6 +99,18 @@ export async function runJob(name: string, job: string) {
   try {
     await api.runJob(name, job);
     toast(`${job}: sent to ${name}`);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+/** Save one scheduled job's model and/or effort; the hub sends them to the node. */
+export async function setJob(name: string, job: string, patch: JobSetting) {
+  try {
+    const r = await api.putJob(name, job, patch);
+    const cur = panel.hosts[name];
+    if (cur) cur.jobs = r.jobs;
+    toast(r.queued ? `${job}: sent to ${name}` : `${job}: no change`);
   } catch (e) {
     toast(String(e));
   }

@@ -1,12 +1,14 @@
 #!/bin/bash
 # Types a prompt into the assistant session. Usage: assistant-prompt "[scheduled] check-in"
+# A scheduled job's model and effort from the app are added (e.g. "[scheduled] mail-watch [model sonnet] [effort medium]").
 # shellcheck source=_env.sh
 . "$(dirname "$0")/_env.sh"
 [ -n "$1" ] || { echo "usage: $0 \"text\"" >&2; exit 2; }
 t="$ASSISTANT_SESSION:"
+text=$(python3 "$AGENT_HUB_DIR/services/node/node/job_settings.py" "$ASSISTANT_DIR" "$1" 2>/dev/null) || text=$1
 
 tmux has-session -t "$t" 2>/dev/null || exit 1
-tmux send-keys -t "$t" -l -- "$1"
+tmux send-keys -t "$t" -l -- "$text"
 sleep 0.3
 tmux send-keys -t "$t" Enter
 # A fast Enter can be swallowed (treated as part of a paste), leaving the text in the input box.

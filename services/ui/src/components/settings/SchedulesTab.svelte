@@ -1,12 +1,20 @@
 <script lang="ts">
-  import { Clock, Play } from '@lucide/svelte';
-  import { jobWhen, type HostSettings } from '../../lib/hostinfo';
-  import { runJob } from '../../lib/settings.svelte';
+  import { Bot, Clock, Gauge, Play } from '@lucide/svelte';
+  import { JOB_EFFORTS, JOB_MODELS, jobSetting, jobWhen, type HostSettings, type JobEffort, type JobModel } from '../../lib/hostinfo';
+  import { runJob, setJob } from '../../lib/settings.svelte';
   import InfoHead from './InfoHead.svelte';
   import Notice from './Notice.svelte';
 
   let { s }: { s: HostSettings } = $props();
   const sch = $derived(s.info.schedules);
+  const settable = $derived(!!s.capabilities?.job_settings);
+  let saving = $state<string | null>(null);
+
+  async function save(job: string, patch: { model?: JobModel; effort?: JobEffort }) {
+    saving = job;
+    await setJob(s.host, job, patch);
+    saving = null;
+  }
 </script>
 
 <InfoHead name={s.host} title="Schedules" parts={['schedules']} at={sch?.at} hint="launchd jobs" />
@@ -30,6 +38,29 @@
           {/if}
         </div>
         {#if j.prompt}<div class="mt-1 truncate font-mono text-[10.5px] text-mute">{j.prompt}</div>{/if}
+        {#if j.runnable && settable}
+          {@const cur = jobSetting(s.jobs, j.job)}
+          <div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-mute">
+            <label class="flex min-w-0 flex-1 items-center gap-1.5">
+              <Bot size={12} class="shrink-0" /> Model
+              <select aria-label="{j.job} model" disabled={saving === j.job}
+                class="min-w-0 flex-1 rounded-md border border-line bg-panel px-1.5 py-1 text-[11px] text-ink"
+                value={cur.model}
+                onchange={(e) => save(j.job, { model: e.currentTarget.value as JobModel })}>
+                {#each JOB_MODELS as m (m.id)}<option value={m.id}>{m.label}</option>{/each}
+              </select>
+            </label>
+            <label class="flex min-w-0 flex-1 items-center gap-1.5">
+              <Gauge size={12} class="shrink-0" /> Effort
+              <select aria-label="{j.job} effort" disabled={saving === j.job}
+                class="min-w-0 flex-1 rounded-md border border-line bg-panel px-1.5 py-1 text-[11px] text-ink"
+                value={cur.effort}
+                onchange={(e) => save(j.job, { effort: e.currentTarget.value as JobEffort })}>
+                {#each JOB_EFFORTS as l (l.id)}<option value={l.id}>{l.label}</option>{/each}
+              </select>
+            </label>
+          </div>
+        {/if}
         <div class="mt-1.5 flex flex-wrap gap-1 text-[10px]">
           <span class="rounded px-1.5 py-px {j.loaded ? 'bg-idle/15 text-idle' : 'bg-danger/10 text-danger'}">{j.loaded ? 'loaded' : 'not loaded'}</span>
           {#if j.state}<span class="rounded bg-line/60 px-1.5 py-px text-mute">{j.state}</span>{/if}
@@ -39,5 +70,9 @@
       </div>
     {/each}
   </div>
-  <div class="mt-2 text-[10.5px] text-mute">Only brief, check-in and mail-watch can be started from here. Times are edited on the host for now.</div>
+  <div class="mt-2 text-[10.5px] text-mute">
+    Only brief, check-in and mail-watch can be started from here. Times are edited on the host for now.
+    {#if settable}The model and effort of a job apply to the subagent it starts; Default keeps the Subagents setting.
+    {:else}Update the node to set a model and effort per job.{/if}
+  </div>
 {/if}

@@ -31,6 +31,7 @@ from . import (
     copilot,
     effort,
     info,
+    job_settings,
     knowledge,
     providers,
     restart,
@@ -315,6 +316,7 @@ class Node:
         r = await self.client.post("/register", json=body)
         r.raise_for_status()
         self.prefs = r.json()["prefs"]
+        await self.apply_jobs(r.json().get("jobs"))
 
     def shorten(self, text: str) -> str:
         """The text itself, or for a long one: its tag line plus the file holding the full text."""
@@ -684,6 +686,14 @@ class Node:
             paths = await self.save_files(p["id"], p.get("files") or [])
             line = await self.thread_line(p, lambda q: format_photo(q, paths, kind="file"))
             return line, "[web] "
+        if cmd == "deliver" and p.get("kind", "text") == "text":
+            # a scheduled job started from the app carries its model and effort like a launchd one
+            p = {
+                **p,
+                "text": job_settings.tagged(
+                    p.get("text") or "", job_settings.load(self.cfg.assistant_dir)
+                ),
+            }
         return await self.thread_line(p, format_inbound), "[web] "
 
     async def report(self, method: str, path: str, **kw) -> None:
@@ -884,6 +894,8 @@ class Node:
             await self.apply_effort(
                 p.get("main"), p.get("agents"), p.get("codex"), p.get("claude"), p.get("copilot")
             )
+        elif cmd == "jobs":
+            await self.apply_jobs(p.get("jobs"))
         elif cmd == "info":
             self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
         elif cmd == "kickstart":
@@ -1084,6 +1096,7 @@ class Node:
             "model": agent == "claude" and cfg.project_dir.is_dir(),
             "compact": bool(cfg.assistant_dir and cfg.assistant_dir.is_dir()),
             "schedules": "launchd" if launchd else None,
+            "job_settings": bool(cfg.assistant_dir and launchd),
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
             "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
         }
@@ -1147,6 +1160,16 @@ class Node:
                 log.warning("info push failed: %s", e)
             finally:
                 self.collecting.difference_update(group)
+
+    async def apply_jobs(self, settings) -> None:
+        """Model and effort per scheduled job, from the hub: kept per job prompt for the
+        `[scheduled]` lines typed by the app and by launchd's assistant-prompt (job_settings.py)."""
+        cfg = self.cfg
+        if not isinstance(settings, dict) or not cfg.assistant_dir or not cfg.launch_agents:
+            return
+        prompts = await asyncio.to_thread(info.job_prompts, cfg.launch_agents)
+        by_prompt = job_settings.by_prompt(settings, prompts)
+        await asyncio.to_thread(job_settings.save, cfg.assistant_dir, by_prompt)
 
     async def run_job(self, job: str, req: str | None = None) -> None:
         """ "Run now" from the app: kickstart an allowlisted launchd job, report the result."""

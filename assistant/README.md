@@ -106,6 +106,8 @@ A launchd job calls `bin/assistant-prompt "[scheduled] <job>"`. That types the l
 | check-in | 11, 14, 17, 20h | Next 3h, urgent mail and chat, approvals; silent if nothing |
 | mail-watch | hourly :30 | Received and sent mail, last 3 days; new items only (told log) |
 
+The web app can set a model and effort per job (Settings, Assistants, Jobs). `bin/assistant-prompt` then adds them to the line, e.g. `[scheduled] mail-watch [model sonnet] [effort medium]`, from `job-settings.json` (written by the node, gitignored), and the job's subagent uses them instead of the Subagents setting.
+
 Change times in `launchd/*.plist` and run `./install.sh` again. To add a job, copy a plist, change the label, schedule and prompt, and describe the job in the rules. A shortcut command in the web app can send the same `[scheduled] ...` text on demand.
 
 `assistant-compact` runs every 5 min. When the session is idle and its context is past `COMPACT_AT`, it types `/compact` with a hint to keep one line per active thread, so automatic compaction never starts mid-task. If "Compacting" stays on screen for 15+ min it posts an alert to the hub.

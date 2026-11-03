@@ -13,6 +13,8 @@ export type Capabilities = {
   rules: boolean;
   /** the agent CLI's memory dir; null or missing from nodes older than this */
   knowledge?: boolean | null;
+  /** model and effort per scheduled job; null or missing from nodes older than this */
+  job_settings?: boolean | null;
 };
 
 type Stamped = { at?: string };
@@ -92,6 +94,31 @@ export type Job = {
   runs?: number | null;
   last_exit?: string | null;
 };
+/** A scheduled job's subagent model (Agent tool alias) and effort; `default` = the agents setting. */
+export const JOB_MODELS = [
+  { id: 'default', label: 'Default · agents model' },
+  { id: 'haiku', label: 'Haiku · fast' },
+  { id: 'sonnet', label: 'Sonnet · balanced' },
+  { id: 'opus', label: 'Opus · deep work' },
+  { id: 'fable', label: 'Fable' },
+] as const;
+export const JOB_EFFORTS = [
+  { id: 'default', label: 'Default · agents level' },
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+  { id: 'xhigh', label: 'Extra high' },
+  { id: 'max', label: 'Max' },
+] as const;
+export type JobModel = (typeof JOB_MODELS)[number]['id'];
+export type JobEffort = (typeof JOB_EFFORTS)[number]['id'];
+export type JobSetting = { model?: JobModel; effort?: JobEffort };
+
+/** What a job runs with: its saved model and effort, `default` for what was never set. */
+export function jobSetting(jobs: Record<string, JobSetting> | undefined, job: string): Required<JobSetting> {
+  return { model: jobs?.[job]?.model ?? 'default', effort: jobs?.[job]?.effort ?? 'default' };
+}
+
 export type SchedulesInfo = Stamped & { jobs?: Job[]; kicked?: { job: string; ok: boolean; at: string } };
 export type RulesInfo = Stamped & {
   shared?: { text: string | null; sha: string | null; dirty: boolean | null; ahead: number | null; behind: number | null };
@@ -135,7 +162,7 @@ export type HostInfo = Partial<{
   knowledge: KnowledgeInfo;
 }>;
 export type InfoPart = keyof HostInfo;
-export type HostSettings = { host: string; capabilities: Capabilities | null; info: HostInfo };
+export type HostSettings = { host: string; capabilities: Capabilities | null; info: HostInfo; jobs?: Record<string, JobSetting> };
 
 // tabs
 

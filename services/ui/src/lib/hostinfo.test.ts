@@ -15,6 +15,9 @@ import {
   validFactFile,
   contextPct,
   fmtTokens,
+  JOB_EFFORTS,
+  JOB_MODELS,
+  jobSetting,
   jobWhen,
   mergeInfo,
   peerAllowed,
@@ -261,4 +264,15 @@ test('fact form problems', () => {
   assert.match(factProblem({ ...ok, body: ' ' }, true), /fact itself/);
   assert.equal(factProblem({ ...ok, body: '' }, false), '');
   assert.match(factProblem({ ...ok, description: '' }, false), /description/);
+});
+
+test('job settings: saved values, default for what was never set', () => {
+  assert.deepEqual(jobSetting(undefined, 'mailwatch'), { model: 'default', effort: 'default' });
+  const jobs = { mailwatch: { model: 'sonnet', effort: 'medium' }, checkin: { effort: 'high' } } as const;
+  assert.deepEqual(jobSetting(jobs, 'mailwatch'), { model: 'sonnet', effort: 'medium' });
+  assert.deepEqual(jobSetting(jobs, 'checkin'), { model: 'default', effort: 'high' });
+  assert.deepEqual(jobSetting(jobs, 'brief'), { model: 'default', effort: 'default' });
+  // the choices start with default and match what the hub accepts
+  assert.deepEqual(JOB_MODELS.map((m) => m.id), ['default', 'haiku', 'sonnet', 'opus', 'fable']);
+  assert.deepEqual(JOB_EFFORTS.map((l) => l.id), ['default', 'low', 'medium', 'high', 'xhigh', 'max']);
 });

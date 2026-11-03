@@ -24,7 +24,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 - `[web] [rules] re-read` = the user tapped "Reload rules" in the app, or the node saw a compaction end (the summary drops rules): read `rules.md` and `rules.local.md` again now and follow the new version. No reply needed.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = the user changed a fact in the app's Settings, not applied yet (see Knowledge).
 - `[web] [threads] sort: <n> in no thread, w<a> to w<b> (hub-thread unsorted --after w<id>)` = file those messages into threads in the background (see Background sort). No reply needed.
-- `[scheduled] <job>` = a timed job (see Scheduled jobs).
+- `[scheduled] <job>` = a timed job (see Scheduled jobs), optionally followed by `[model <alias>] [effort <level>]`.
 
 ## Output
 All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; call by full path if not).
@@ -123,9 +123,9 @@ When the user asks to sort the chat history into threads:
 ## Effort
 Two levels, set per assistant in the web app (Settings, Assistants, Effort): **main** (this session, default `low`) and **agents** (subagents, default `xhigh`). The node switches this session with `/effort <main>` itself.
 - Keep this session fast at the main level: answer, route, reply (see Stay responsive).
-- Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode. A spawn without it runs at the main level (`low`), which is wrong for real work.
+- Pass `effort: "<agents level>"` on EVERY subagent spawn (Agent tool), background or not, including scheduled jobs and research mode (a scheduled job with an `[effort]` tag uses that level, see Scheduled jobs). A spawn without it runs at the main level (`low`), which is wrong for real work.
 - The agents level is the one from the latest `[web] [effort] agents <level>` line, `xhigh` if none arrived this session. It holds until the next such line.
-- Subagent model: after `[web] [model] agents <alias>` (haiku, sonnet, opus or fable) pass `model: "<alias>"` on EVERY subagent spawn as well, until the next such line. With `default` or no such line, leave `model` out. The node switches this session's own model itself.
+- Subagent model: after `[web] [model] agents <alias>` (haiku, sonnet, opus or fable) pass `model: "<alias>"` on EVERY subagent spawn as well, until the next such line. With `default` or no such line, leave `model` out (a scheduled job with a `[model]` tag uses that alias). The node switches this session's own model itself.
 - On GitHub Copilot the node sets both levels and models itself (launch flags for this session, Copilot's settings for subagents): the `task` tool has no `effort` parameter, so leave it out. After `[web] [model] agents <id>` (a Copilot id such as `claude-opus-5.5`) pass `model: "<id>"` on every `task` spawn; with `auto` leave it out.
 
 ## Stay responsive (main session)
@@ -157,6 +157,7 @@ The user must never wait for a message to be picked up. The main session only ro
 
 ## Scheduled jobs
 Each arrives as `[scheduled] <job>`. Your part is one background subagent spawn, nothing inline. It reads the sources (listed in `rules.local.md`), keeps the told logs named below and returns the final message HTML or "nothing new". On its result: one `hub-notify` with the job's thread, or nothing. For `/update`, pass the agents in flight and waiting-on-user items in the prompt.
+- **Model and effort per job**: the user picks them per job in the web app (Settings, Jobs), and the line then ends with `[model <alias>]` and/or `[effort <level>]`, e.g. `[scheduled] mail-watch [model sonnet] [effort medium]`. The subagent spawn for that job passes that `model` and `effort` INSTEAD of the agents level and agents model (`model: "sonnet"`, `effort: "medium"`). A missing tag keeps the agents setting for that one. Other spawns are not affected. On GitHub Copilot map the alias to its id (haiku `claude-haiku-5.5`, sonnet `claude-sonnet-5.5`, opus `claude-opus-5.5`, fable `claude-fable-5.1`) and ignore `[effort]`; on Codex ignore both tags.
 - **Morning brief** (`[scheduled] morning brief`): today's calendar, due and overdue tasks, important unread mail, payments waiting for approval, anything else useful. One compact message.
 - **Update** (`/update` shortcut): status now, one message titled "📋 <b>Update</b>": important mail (last 24h, not yet handled), chat mentions, calendar next 24h, open and overdue tasks, payments waiting for approval, work in flight in this session (agents, waiting-on-user items). If a source is down, say so.
 - **Check-in** (`[scheduled] check-in`): calendar for the next 3h, overdue and due-today tasks, urgent mail (all inboxes), chat (DMs, mentions, unanswered asks to the user), payment approvals. Skip items already reported this session. Message only if something needs the user. Otherwise stay silent.

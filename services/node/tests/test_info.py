@@ -398,6 +398,7 @@ def test_capabilities_and_register(tmp_path, fake, pane, monkeypatch):
         "model": True,
         "compact": True,
         "schedules": "launchd",
+        "job_settings": True,
         "rules": True,
         "knowledge": True,
     }
@@ -405,7 +406,7 @@ def test_capabilities_and_register(tmp_path, fake, pane, monkeypatch):
     bare = make_node(tmp_path, handler)
     caps = bare.capabilities()
     assert caps["account"] is False and caps["schedules"] is None and caps["rules"] is False
-    assert caps["knowledge"] is False
+    assert caps["knowledge"] is False and caps["job_settings"] is False
     assert caps["version"] is None
 
 
