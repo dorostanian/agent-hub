@@ -19,6 +19,7 @@ assistant/provider-state.tmp
 
 assistant/job-settings.json
 assistant/job-settings.tmp
+assistant/job-schedules.json
 
 assistant/.codex/
 assistant/.copilot/

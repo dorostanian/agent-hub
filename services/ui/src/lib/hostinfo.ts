@@ -1,5 +1,6 @@
 // Settings data: per-assistant snapshot (capabilities + info sections the node pushes) and the
 // hub-wide peer policy. Pure helpers only, so they run under node --test.
+import type { Schedule } from './jobschedule.ts';
 
 export type Capabilities = {
   agent: 'claude' | 'opencode' | 'codex' | 'copilot' | null;
@@ -15,6 +16,8 @@ export type Capabilities = {
   knowledge?: boolean | null;
   /** model and effort per scheduled job; null or missing from nodes older than this */
   job_settings?: boolean | null;
+  /** when a scheduled job runs; null or missing from nodes older than this */
+  job_schedule?: boolean | null;
 };
 
 type Stamped = { at?: string };
@@ -112,10 +115,12 @@ export const JOB_EFFORTS = [
 ] as const;
 export type JobModel = (typeof JOB_MODELS)[number]['id'];
 export type JobEffort = (typeof JOB_EFFORTS)[number]['id'];
-export type JobSetting = { model?: JobModel; effort?: JobEffort };
+export type JobSetting = { model?: JobModel; effort?: JobEffort; schedule?: Schedule };
+/** A change sent to the hub: `schedule: 'default'` restores the installed schedule. */
+export type JobPatch = Omit<JobSetting, 'schedule'> & { schedule?: Schedule | 'default' };
 
 /** What a job runs with: its saved model and effort, `default` for what was never set. */
-export function jobSetting(jobs: Record<string, JobSetting> | undefined, job: string): Required<JobSetting> {
+export function jobSetting(jobs: Record<string, JobSetting> | undefined, job: string): Required<Pick<JobSetting, 'model' | 'effort'>> {
   return { model: jobs?.[job]?.model ?? 'default', effort: jobs?.[job]?.effort ?? 'default' };
 }
 

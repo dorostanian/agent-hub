@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Command(BaseModel):
@@ -213,6 +213,8 @@ class Capabilities(BaseModel):
     knowledge: bool | None = None
     # per-job model and effort for scheduled jobs; None from nodes older than this
     job_settings: bool | None = None
+    # when a scheduled job runs (the node rewrites its launchd plist); None from older nodes
+    job_schedule: bool | None = None
 
 
 class RegisterIn(BaseModel):
@@ -343,12 +345,54 @@ class EffortIn(BaseModel):
     agents: EffortLevel | None = None
 
 
+CLOCK = r"^([01]\d|2[0-3]):([0-5]\d)$"
+
+
+class ScheduleIn(BaseModel):
+    """When a job runs: off, every N minutes (inside from-to), or at fixed times of day; on all
+    days or only on `days` (0 = Sunday)."""
+
+    off: bool = False
+    every: int | None = Field(None, ge=15, le=720)
+    from_: str | None = Field(None, alias="from", pattern=CLOCK)
+    to: str | None = Field(None, pattern=CLOCK)
+    at: list[Annotated[str, Field(pattern=CLOCK)]] | None = Field(None, min_length=1, max_length=24)
+    days: list[Annotated[int, Field(ge=0, le=6)]] | None = Field(None, max_length=7)
+
+    @model_validator(mode="after")
+    def one_shape(self):
+        if self.off:
+            return self
+        if (self.every is None) == (self.at is None):
+            raise ValueError("give `every` or `at`, or set `off`")
+        if self.at is not None and (self.from_ or self.to):
+            raise ValueError("`from` and `to` go with `every`")
+        if (self.from_ or "00:00") > (self.to or "23:59"):
+            raise ValueError("`from` must be before `to`")
+        return self
+
+    def stored(self) -> dict:
+        """The schedule as the node reads it: only the fields that matter, days sorted."""
+        if self.off:
+            return {"off": True}
+        out: dict = (
+            {"every": self.every, "from": self.from_ or "00:00", "to": self.to or "23:59"}
+            if self.every is not None
+            else {"at": sorted(set(self.at or []))}
+        )
+        if self.days and len(set(self.days)) < 7:
+            out["days"] = sorted(set(self.days))
+        return out
+
+
 class JobIn(BaseModel):
     """A scheduled job's subagent model (Agent tool alias) and effort; a missing field stays
-    as it is, `default` = the host's agents setting."""
+    as it is, `default` = the host's agents setting. `schedule` sets when it runs, `default`
+    restores the installed schedule."""
 
     model: Literal["default", "haiku", "sonnet", "opus", "fable"] | None = None
     effort: Literal["default", "low", "medium", "high", "xhigh", "max"] | None = None
+    schedule: ScheduleIn | Literal["default"] | None = None
 
 
 class TTSIn(BaseModel):

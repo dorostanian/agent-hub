@@ -21,6 +21,7 @@ CAPS = {
     "rules": True,
     "knowledge": True,
     "job_settings": True,
+    "job_schedule": True,
 }
 
 

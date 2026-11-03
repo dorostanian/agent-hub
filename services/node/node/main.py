@@ -31,6 +31,7 @@ from . import (
     copilot,
     effort,
     info,
+    job_schedule,
     job_settings,
     knowledge,
     providers,
@@ -1097,6 +1098,7 @@ class Node:
             "compact": bool(cfg.assistant_dir and cfg.assistant_dir.is_dir()),
             "schedules": "launchd" if launchd else None,
             "job_settings": bool(cfg.assistant_dir and launchd),
+            "job_schedule": bool(cfg.assistant_dir and launchd),
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
             "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
         }
@@ -1162,14 +1164,23 @@ class Node:
                 self.collecting.difference_update(group)
 
     async def apply_jobs(self, settings) -> None:
-        """Model and effort per scheduled job, from the hub: kept per job prompt for the
-        `[scheduled]` lines typed by the app and by launchd's assistant-prompt (job_settings.py)."""
+        """Model, effort and schedule per scheduled job, from the hub. Model and effort are kept
+        per job prompt for the `[scheduled]` lines typed by the app and by launchd's
+        assistant-prompt (job_settings.py); schedules go into the job's plist (job_schedule.py)."""
         cfg = self.cfg
         if not isinstance(settings, dict) or not cfg.assistant_dir or not cfg.launch_agents:
             return
         prompts = await asyncio.to_thread(info.job_prompts, cfg.launch_agents)
         by_prompt = job_settings.by_prompt(settings, prompts)
         await asyncio.to_thread(job_settings.save, cfg.assistant_dir, by_prompt)
+        if await asyncio.to_thread(
+            job_schedule.sync, cfg.launch_agents, cfg.assistant_dir, settings
+        ):
+            data = await asyncio.to_thread(info.schedules, cfg.launch_agents)
+            try:
+                await self.client.put("/info", json={"parts": {"schedules": data}})
+            except Exception as e:  # noqa: BLE001
+                log.warning("info push failed: %s", e)
 
     async def run_job(self, job: str, req: str | None = None) -> None:
         """ "Run now" from the app: kickstart an allowlisted launchd job, report the result."""

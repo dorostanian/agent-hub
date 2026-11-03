@@ -264,18 +264,26 @@ async def get_jobs(name: str, s: Session = Depends(get_db)):
 
 @router.put("/hosts/{name}/settings/jobs/{job}")
 async def put_job(name: str, job: str, body: JobIn, request: Request, s: Session = Depends(get_db)):
-    """Model and effort for one scheduled job's subagent. The node adds them to the job's
-    `[scheduled] <job>` line; `default` = the host's agents setting (nothing is stored)."""
+    """Model, effort and schedule of one scheduled job. The node adds the model and effort to the
+    job's `[scheduled] <job>` line (`default` = the host's agents setting, nothing is stored) and
+    writes the schedule into the job's launchd plist (`default` = the installed schedule)."""
     if job not in RUN_JOBS:
-        raise HTTPException(400, f"{job} has no model or effort setting")
+        raise HTTPException(400, f"{job} has no settings")
     h = get_host(s, name)
-    capable(h, "job_settings")
+    if body.model is not None or body.effort is not None or body.schedule is None:
+        capable(h, "job_settings")
+    if body.schedule is not None:
+        capable(h, "job_schedule")
     before = h.jobs or {}
     entry = {**before.get(job, {})}
     for key in ("model", "effort"):
         if (value := getattr(body, key)) is not None:
             entry[key] = value
     entry = {k: v for k, v in entry.items() if v != "default"}
+    if body.schedule == "default":
+        entry.pop("schedule", None)
+    elif body.schedule is not None:
+        entry["schedule"] = body.schedule.stored()
     jobs = {k: v for k, v in before.items() if k != job}
     if entry:
         jobs[job] = entry

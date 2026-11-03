@@ -8,7 +8,7 @@ import {
   type HostSettings,
   type HostTab,
   type InfoPart,
-  type JobSetting,
+  type JobPatch,
   type PeerPatch,
   type PeerPolicy,
 } from './hostinfo';
@@ -104,8 +104,8 @@ export async function runJob(name: string, job: string) {
   }
 }
 
-/** Save one scheduled job's model and/or effort; the hub sends them to the node. */
-export async function setJob(name: string, job: string, patch: JobSetting) {
+/** Save one scheduled job's model, effort and/or schedule; the hub sends them to the node. */
+export async function setJob(name: string, job: string, patch: JobPatch) {
   try {
     const r = await api.putJob(name, job, patch);
     const cur = panel.hosts[name];
