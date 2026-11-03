@@ -1,8 +1,22 @@
 import type { Msg, Thread, View } from './types';
 
 export const TITLE_MAX = 60;
-/** the hub's limit for a pinned message */
+/** the hub's limits for a thread's pins: characters of text and title, pins per thread */
 export const PIN_MAX = 1000;
+export const PIN_TITLE_MAX = 80;
+export const PIN_COUNT = 12;
+
+/** Pin ids with the one at `from` moved to `to` (clamped to the list). */
+export function movePin(ids: readonly number[], from: number, to: number): number[] {
+  const out = [...ids];
+  if (from < 0 || from >= out.length) return out;
+  const [id] = out.splice(from, 1);
+  out.splice(Math.min(Math.max(to, 0), out.length), 0, id);
+  return out;
+}
+
+/** "1 pin", "3 pins" */
+export const pinCount = (n: number) => `${n} ${n === 1 ? 'pin' : 'pins'}`;
 
 /** The message belongs in the open tab: All shows everything (also messages in no thread). */
 export function inView(m: Pick<Msg, 'thread_id'>, view: View): boolean {

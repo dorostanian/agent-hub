@@ -156,12 +156,24 @@ export type Thread = {
   /** latest assistant message, for the unseen dot */
   last_out_id: number | null;
   count: number;
-  /** pinned message: the thread's key facts, shown above its messages ('' = none) */
-  pin?: string;
-  pin_by?: 'user' | 'assistant' | '';
-  /** the message it was pinned from, until the text is edited */
-  pin_msg?: number | null;
-  pin_at?: string | null;
+  /** the thread's key facts, shown above its messages, in order */
+  pins?: Pin[];
+};
+
+/** One of a thread's pins. */
+export type Pin = {
+  id: number;
+  title: string;
+  /** the source, edited as is: light markdown (**bold**, `code`, [text](url)) or message HTML */
+  text: string;
+  /** `text` rendered and sanitized by the hub, like a message */
+  html: string;
+  /** who last wrote it */
+  by: 'user' | 'assistant';
+  /** the message it was pinned from */
+  message_id: number | null;
+  created_at: string;
+  updated_at: string;
 };
 
 /** The open tab of a host's chat: everything or one thread. */

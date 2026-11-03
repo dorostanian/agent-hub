@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, parseView, sortThreads, unreadFirst, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, unreadFirst, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -158,4 +158,20 @@ test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {
 test('unreadFirst: unread threads lead, both groups keep their order', () => {
   const list = [1, 2, 3, 4].map((id) => ({ id }) as Thread);
   assert.deepEqual(unreadFirst(list, (t) => t.id % 2 === 0).map((t) => t.id), [2, 4, 1, 3]);
+});
+
+test('movePin: one pin to a new place, the rest keep their order; out of range clamps or is a no-op', () => {
+  const ids = [7, 8, 9];
+  assert.deepEqual(movePin(ids, 2, 0), [9, 7, 8]);
+  assert.deepEqual(movePin(ids, 0, 1), [8, 7, 9]);
+  assert.deepEqual(movePin(ids, 1, 2), [7, 9, 8]);
+  assert.deepEqual(movePin(ids, 0, 9), [8, 9, 7]);
+  assert.deepEqual(movePin(ids, 2, -1), [9, 7, 8]);
+  assert.deepEqual(movePin(ids, 5, 0), ids);
+  assert.deepEqual(ids, [7, 8, 9]);
+});
+
+test('pinCount: singular and plural', () => {
+  assert.equal(pinCount(1), '1 pin');
+  assert.equal(pinCount(3), '3 pins');
 });

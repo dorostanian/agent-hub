@@ -14,7 +14,11 @@ from sqlalchemy.orm import Session
 
 from . import auth
 from .core import (
+    add_pin,
+    clear_pins,
     clip,
+    delete_pin,
+    edit_pin,
     enqueue,
     get_db,
     get_effort,
@@ -26,16 +30,19 @@ from .core import (
     move_message,
     msg_json,
     now,
+    order_pins,
     own_thread,
-    pin_thread,
+    pin_json,
     publish_host,
     publish_msg,
     publish_threads,
     queue_effort,
+    set_first_pin,
     sse,
     thread_by_heading,
     thread_by_title,
     thread_json,
+    thread_pins,
     threads_json,
 )
 from .hostinfo import clean_part, with_knowledge, with_local
@@ -54,7 +61,10 @@ from .schemas import (
     NoteIn,
     NotifyIn,
     PeerIn,
+    PinAddIn,
+    PinEditIn,
     PinIn,
+    PinOrderIn,
     ReactIn,
     RegisterIn,
     StateIn,
@@ -412,18 +422,69 @@ async def node_note(name: str, tid: int, body: NoteIn, s: Session = Depends(get_
 async def node_pin(
     name: str, tid: int, body: PinIn, request: Request, s: Session = Depends(get_db)
 ):
-    """hub-thread pin: the assistant pins a message of the thread or sets the pinned text
-    ("" unpins); the user sees it at the top of the thread."""
+    """hub-thread pin of older nodes (one pin per thread): sets pin 1, "" removes every pin."""
     h = node_host(s, name)
-    return pin_thread(request, s, h, own_thread(s, h, tid), body.text, body.message_id, "assistant")
+    t = own_thread(s, h, tid)
+    return set_first_pin(request, s, h, t, body.text, body.message_id, "assistant")
+
+
+@router.get("/threads/{tid}/pins")
+async def node_pins(name: str, tid: int, s: Session = Depends(get_db)):
+    """hub-thread pin t<id>: the thread's pins, in order."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    s.commit()
+    return [pin_json(p) for p in thread_pins(s, t)]
+
+
+@router.post("/threads/{tid}/pins")
+async def node_pin_add(
+    name: str, tid: int, body: PinAddIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread pin: the assistant adds a pin (a text, or a message of the thread); the user
+    sees it at the top of the thread."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    return add_pin(request, s, h, t, body.text, body.title, body.message_id, "assistant")
+
+
+@router.put("/threads/{tid}/pins")
+async def node_pin_order(
+    name: str, tid: int, body: PinOrderIn, request: Request, s: Session = Depends(get_db)
+):
+    h = node_host(s, name)
+    return order_pins(request, s, h, own_thread(s, h, tid), body.ids)
+
+
+@router.delete("/threads/{tid}/pins")
+async def node_pin_clear(name: str, tid: int, request: Request, s: Session = Depends(get_db)):
+    h = node_host(s, name)
+    return clear_pins(request, s, h, own_thread(s, h, tid))
+
+
+@router.put("/threads/{tid}/pins/{pid}")
+async def node_pin_edit(
+    name: str, tid: int, pid: int, body: PinEditIn, request: Request, s: Session = Depends(get_db)
+):
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    return edit_pin(request, s, h, t, pid, body.text, body.title, "assistant")
+
+
+@router.delete("/threads/{tid}/pins/{pid}")
+async def node_pin_delete(
+    name: str, tid: int, pid: int, request: Request, s: Session = Depends(get_db)
+):
+    h = node_host(s, name)
+    return delete_pin(request, s, h, own_thread(s, h, tid), pid)
 
 
 @router.get("/threads/{tid}/context")
 async def node_context(
     name: str, tid: int, before: int = 0, limit: int = 6, s: Session = Depends(get_db)
 ):
-    """The thread's pinned message, note and its latest `limit` messages before message `before`
-    (0: up to the newest), oldest first, as short plain text. The node puts them in front of a
+    """The thread's pins, note and its latest `limit` messages before message `before` (0: up
+    to the newest), oldest first, as short plain text. The node puts them in front of a
     message when the assistant comes back to the thread (2026-10-30)."""
     h = node_host(s, name)
     t = own_thread(s, h, tid)
@@ -432,12 +493,18 @@ async def node_context(
     if before:
         q = q.where(Message.id < before)
     rows = list(s.scalars(q.order_by(Message.id.desc()).limit(max(0, min(limit, 50)))))
+    pins = [
+        {"title": p.title, "text": plain(render(p.text)).strip(), "by": p.by}
+        for p in thread_pins(s, t)
+    ]
     return {
         "id": t.id,
         "title": t.title,
         "note": t.note,
-        "pin": t.pin,
-        "pin_by": t.pin_by,
+        "pins": pins,
+        # older nodes read one pin
+        "pin": "\n".join(p["text"] for p in pins),
+        "pin_by": pins[0]["by"] if pins else "",
         "messages": [
             {
                 "id": m.id,

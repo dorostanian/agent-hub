@@ -116,6 +116,33 @@ def plain(html_text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
+SOURCE_PRE = re.compile(r"<pre\b[^>]*>(?:\s*<code\b[^>]*>)?(.*?)(?:</code>\s*)?</pre>", re.S | re.I)
+SOURCE_CODE = re.compile(r"<code\b[^>]*>(.*?)</code>", re.S | re.I)
+SOURCE_BOLD = re.compile(r"<(b|strong)\b[^>]*>(.*?)</\1>", re.S | re.I)
+SOURCE_LINK = re.compile(r'<a\b[^>]*\bhref="(https?://[^"]+)"[^>]*>(.*?)</a>', re.S | re.I)
+
+
+def source(html_text: str) -> str:
+    """Message HTML as light markdown that render() turns back into the same look: <pre> as a
+    ``` block, <code> as `x`, bold as **x**, a link as [text](url) (a bare url when the text is
+    the url), line breaks kept; other tags go. A pinned message stays easy to edit."""
+
+    def link(m: re.Match) -> str:
+        url, text = html.unescape(m.group(1)), plain(m.group(2)).strip()
+        return url if text in ("", url) else f"[{text}]({url})"
+
+    def bold(m: re.Match) -> str:
+        # ** only works within a line
+        inner = plain(m.group(2))
+        return f"**{m.group(2)}**" if inner.strip() and "\n" not in inner else m.group(2)
+
+    out = SOURCE_PRE.sub(lambda m: "```\n" + m.group(1).strip("\n") + "\n```", html_text)
+    out = SOURCE_CODE.sub(r"`\1`", out)
+    out = SOURCE_LINK.sub(link, out)
+    out = SOURCE_BOLD.sub(bold, out)
+    return plain(out)
+
+
 def push_text(html_text: str) -> str:
     """Plain text for a push body, without quoted parts (the user's own words)."""
     text = re.sub(r"<blockquote\b.*?</blockquote>", " ", html_text, flags=re.S | re.I)

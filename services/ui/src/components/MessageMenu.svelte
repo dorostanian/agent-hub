@@ -5,7 +5,7 @@
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
   import { LABELS, forwardText, mergeAnswers, messageText, msgRef, nextAnswer, placeMenu, type Answer, type MenuAction } from '../lib/msgmenu';
   import { answersTo } from '../lib/receipts';
-  import { goToMessage, moveMessage, newThread, pinThread, select, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
+  import { addPin, goToMessage, moveMessage, newThread, select, store, toast, viewOf } from '../lib/store.svelte';
   import { clock, copy } from '../lib/util';
   import { toggleRead } from '../lib/player.svelte';
 
@@ -110,9 +110,11 @@
       toast((await copy(id)) ? `Copied ${id}` : 'Copy needs https');
     } else if (a === 'speak') toggleRead(m);
     else if (a === 'pin' && m.thread_id) {
-      // the open thread shows it at once; elsewhere a toast says where it went
-      const ok = await pinThread(m.host, m.thread_id, { message_id: m.id });
-      if (ok && viewOf(m.host) !== m.thread_id) toast(`Pinned to ${threadTitle(m.host, m.thread_id) ?? 'thread'}`);
+      // a new last pin: the open thread shows the first one, so a toast says where it went
+      const t = await addPin(m.host, m.thread_id, { message_id: m.id });
+      const n = t?.pins?.length ?? 0;
+      if (t && viewOf(m.host) !== m.thread_id) toast(`Pinned to ${t.title}`);
+      else if (n > 1) toast(`Added as pin ${n}`);
     }
     else if (a === 'select') {
       menu.selecting = m.id;

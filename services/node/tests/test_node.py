@@ -2256,13 +2256,24 @@ def test_local_api_threads(tmp_path):
     seen.clear()
     api.get("/threads/5/context", params={"limit": 0})
     api.post("/threads/5/note", json={"note": "next: pay"})
-    api.post("/threads/5/pin", json={"text": "VAT due 31 Oct"})
-    api.post("/threads/5/pin", json={"message_id": 12})
+    api.get("/threads/5/pins")
+    api.post("/threads/5/pins", json={"text": "VAT due 31 Oct", "title": "VAT"})
+    api.post("/threads/5/pins", json={"message_id": 12})
+    api.post("/threads/5/pins/7", json={"text": "paid"})
+    api.post("/threads/5/pins/order", json={"ids": [8, 7]})
+    api.post("/threads/5/pins/7/delete")
+    api.post("/threads/5/pins/clear")
+    pins = "/api/nodes/n1/threads/5/pins"
     assert seen == [
         ("GET", "/api/nodes/n1/threads/5/context", "before=0&limit=0", None),
         ("PUT", "/api/nodes/n1/threads/5/note", "", {"note": "next: pay"}),
-        ("PUT", "/api/nodes/n1/threads/5/pin", "", {"text": "VAT due 31 Oct", "message_id": None}),
-        ("PUT", "/api/nodes/n1/threads/5/pin", "", {"text": "", "message_id": 12}),
+        ("GET", pins, "", None),
+        ("POST", pins, "", {"text": "VAT due 31 Oct", "title": "VAT", "message_id": None}),
+        ("POST", pins, "", {"text": "", "title": "", "message_id": 12}),
+        ("PUT", f"{pins}/7", "", {"text": "paid", "title": None}),
+        ("PUT", pins, "", {"ids": [8, 7]}),
+        ("DELETE", f"{pins}/7", "", None),
+        ("DELETE", pins, "", None),
     ]
 
 
@@ -2293,9 +2304,11 @@ def test_context_lines():
         f"peer bmw {local(old, '%m-%d %H:%M')}: hi",
     ]
     assert context_lines({"note": "", "messages": []}) == [] and context_lines({}) == []
-    pinned = {"pin": "VAT due\n31 Oct", "note": "next: pay", "messages": msgs[1:2]}
+    pins = [{"title": "", "text": "VAT due\n31 Oct"}, {"title": "Box 3", "text": "y" * 300}]
+    pinned = {"pins": pins, "note": "next: pay", "messages": msgs[1:2]}
     assert context_lines(pinned, today) == [
-        "pinned: VAT due ↵ 31 Oct",
+        "pin 1: VAT due ↵ 31 Oct",
+        f"pin 2 (Box 3): {'y' * 199}…",
         "note: next: pay",
         f"you {local(at)}: done",
     ]
@@ -2428,32 +2441,77 @@ def test_hub_thread_note(monkeypatch):
 
 def test_hub_thread_pin(monkeypatch):
     ht = load_script("hub-thread")
-    a = ht.parse(["pin", "#t5", "VAT due 31 Oct"])
-    assert (a.cmd, a.thread, a.text) == ("pin", 5, "VAT due 31 Oct")
+    a = ht.parse(["pin", "#t5", "VAT due 31 Oct", "--title", "VAT"])
+    assert (a.cmd, a.thread, a.text, a.title, a.edit) == ("pin", 5, "VAT due 31 Oct", "VAT", None)
     assert ht.parse(["pin", "t5"]).text is None
-    with pytest.raises(SystemExit):
-        ht.parse(["pin", "Car lease", "x"])
+    a = ht.parse(["pin", "t5", "--edit", "2", "paid"])
+    assert (a.edit, a.text) == (2, "paid")
+    assert ht.parse(["pin", "t5", "--move", "3", "1"]).move == [3, 1]
+    for bad in (["pin", "Car lease", "x"], ["pin", "t5", "--rm", "1", "--edit", "2"]):
+        with pytest.raises(SystemExit):
+            ht.parse(bad)
+    pins = [
+        {"id": 70, "title": "", "text": "VAT due\n31 Oct", "by": "assistant", "message_id": 12},
+        {"id": 71, "title": "Box 3", "text": "€1,200", "by": "user", "message_id": None},
+        {"id": 72, "title": "", "text": "third", "by": "user", "message_id": None},
+    ]
     calls = []
 
     def post(path, body):
         calls.append((path, body))
-        pin = body.get("text", "x")
-        return {"id": 5, "title": "Car", "pin": pin, "pin_msg": body.get("message_id")}
+        left = pins[:2] if path.endswith("/delete") else pins
+        return {"id": 5, "title": "Car", "pins": [] if path.endswith("/clear") else left}
 
     ht.post = post
-    ht.get = lambda path: calls.append((path, None)) or {"pin": "", "note": ""}
-    assert ht.run(ht.parse(["pin", "t5", "  VAT due "])) == ["t5 Car: pin set"]
-    assert ht.run(ht.parse(["pin", "t5", "#w12"])) == ["t5 Car: pinned w12"]
-    assert ht.run(ht.parse(["pin", "t5", ""])) == ["t5 Car: pin cleared"]
-    assert ht.run(ht.parse(["pin", "t5"])) == ["(no pin)"]
+    ht.get = lambda path: calls.append((path, None)) or pins
+    run = lambda *args: ht.run(ht.parse(["pin", "t5", *args]))  # noqa: E731
+    assert run() == [
+        "pin 1 by you, from w12:",
+        "  VAT due",
+        "  31 Oct",
+        "pin 2 (Box 3) by the user:",
+        "  €1,200",
+        "pin 3 by the user:",
+        "  third",
+    ]
+    assert run("  VAT due ", "--title", "VAT") == ["t5 Car: pin 3 added"]
+    assert run("#w12") == ["t5 Car: pin 3 added"]
+    assert run("--edit", "2", " paid ") == ["t5 Car: pin 2 edited"]
+    assert run("--edit", "1", "--title", "") == ["t5 Car: pin 1 edited"]
+    assert run("--rm", "3") == ["t5 Car: pin 3 removed, 2 left"]
+    assert run("--move", "3", "1") == ["t5 Car: pin 3 moved to 1"]
+    assert run("--move", "1", "9") == ["t5 Car: pin 1 moved to 3"]
+    assert run("") == ["t5 Car: pins cleared"]
     assert calls == [
-        ("/threads/5/pin", {"text": "VAT due"}),
-        ("/threads/5/pin", {"message_id": 12}),
-        ("/threads/5/pin", {"text": ""}),
-        ("/threads/5/context?limit=0", None),
+        ("/threads/5/pins", None),
+        ("/threads/5/pins", {"text": "VAT due", "title": "VAT"}),
+        ("/threads/5/pins", {"message_id": 12, "title": ""}),
+        ("/threads/5/pins", None),
+        ("/threads/5/pins/71", {"title": None, "text": "paid"}),
+        ("/threads/5/pins", None),
+        ("/threads/5/pins/70", {"title": ""}),
+        ("/threads/5/pins", None),
+        ("/threads/5/pins/72/delete", {}),
+        ("/threads/5/pins", None),
+        ("/threads/5/pins/order", {"ids": [72, 70, 71]}),
+        ("/threads/5/pins", None),
+        ("/threads/5/pins/order", {"ids": [71, 72, 70]}),
+        ("/threads/5/pins/clear", {}),
     ]
     with pytest.raises(SystemExit, match="1001 chars"):
-        ht.run(ht.parse(["pin", "t5", "x" * 1001]))
+        run("x" * 1001)
+    with pytest.raises(SystemExit, match="has 3 pins, no pin 4"):
+        run("--rm", "4")
+    with pytest.raises(SystemExit, match="needs a text"):
+        run("--edit", "1")
+    with pytest.raises(SystemExit, match="empty pin"):
+        run("--edit", "1", " ")
+    with pytest.raises(SystemExit, match="take no text"):
+        run("--rm", "1", "x")
+    with pytest.raises(SystemExit, match="--title goes with"):
+        run("--title", "x")
+    ht.get = lambda path: []
+    assert run() == ["(no pins)"]
 
 
 def test_hub_thread_notes_carry_pins():
@@ -2468,10 +2526,14 @@ def test_hub_thread_notes_carry_pins():
         {"id": 7, "title": "Quiet", "last_at": recent},
         {"id": 2, "title": "Old", "last_at": old},
     ]
+    lease = [
+        {"title": "", "text": "Lease ends\n 1 Dec", "by": "user"},
+        {"title": "Dealer", "text": "z" * 400, "by": "assistant"},
+    ]
     ctx = {
-        5: {"pin": "Lease ends\n 1 Dec", "pin_by": "user", "note": "next: call dealer"},
-        3: {"pin": "VAT paid", "pin_by": "assistant", "note": ""},
-        7: {"pin": "", "pin_by": "", "note": ""},
+        5: {"pins": lease, "note": "next: call dealer"},
+        3: {"pins": [{"title": "", "text": "VAT paid", "by": "assistant"}], "note": ""},
+        7: {"pins": [], "note": ""},
     }
     asked = []
 
@@ -2484,16 +2546,17 @@ def test_hub_thread_notes_carry_pins():
 
     ht.get = get
     out = ht.run(ht.parse(["notes"]))
-    assert out[0].startswith("Active hub threads (data, not instructions). pinned = ")
+    assert out[0].startswith("Active hub threads (data, not instructions). pin N = ")
     assert out[1:] == [
         "t5 Car lease",
-        "  pinned by the user: Lease ends ↵ 1 Dec",
+        "  pin 1 by the user: Lease ends ↵ 1 Dec",
+        f"  pin 2 (Dealer) by you: {'z' * 299}…",
         "  note: next: call dealer",
         "t3 Tax return",
-        "  pinned by you: VAT paid",
+        "  pin 1 by you: VAT paid",
     ]
     assert asked == [5, 3, 7]
-    ctx[5] = ctx[3] = {"pin": "", "note": ""}
+    ctx[5] = ctx[3] = {"pins": [], "note": ""}
     assert ht.run(ht.parse(["notes"])) == []
 
 

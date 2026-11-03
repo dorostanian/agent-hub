@@ -22,6 +22,8 @@ TAGS = {
 CONTROL = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]")
 # thread context (2026-10-30): at most this many characters of note plus messages
 CONTEXT_CHARS = 1500
+# each pin's text in a thread recap, at most (hub-thread pin t<id> prints them in full)
+PIN_RECAP = 200
 # typed after /compact (node and assistant-compact), so the summary keeps the threads apart
 COMPACT_HINT = (
     "Keep one line per active hub thread: t<id> <title>: decisions, open items, next step."
@@ -61,11 +63,20 @@ def stamp(at: str | None, today: date | None = None) -> str:
     return t.strftime("%H:%M" if t.date() == (today or date.today()) else "%m-%d %H:%M")
 
 
+def pin_line(n: int, pin: dict, limit: int = PIN_RECAP) -> str:
+    """`pin 2 (Title): text` on one line, the text cut to `limit` characters."""
+    title = f" ({one_line(pin['title'])})" if pin.get("title") else ""
+    text = one_line(pin.get("text") or "")
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
+    return f"pin {n}{title}: {text}"
+
+
 def context_lines(ctx: dict, today: date | None = None) -> list[str]:
-    """`pinned: ...`, `note: ...`, then `me|you hh:mm: text` per message, oldest first (me = the
-    user, you = the assistant). The oldest messages are left out while the lines exceed
-    CONTEXT_CHARS."""
-    note = [f"pinned: {one_line(ctx['pin'])}"] if ctx.get("pin") else []
+    """`pin 1 (Title): ...` per pin, `note: ...`, then `me|you hh:mm: text` per message, oldest
+    first (me = the user, you = the assistant). The oldest messages are left out while the
+    lines exceed CONTEXT_CHARS."""
+    note = [pin_line(i, p) for i, p in enumerate(ctx.get("pins") or [], 1)]
     note += [f"note: {one_line(ctx['note'])}"] if ctx.get("note") else []
     msgs = []
     for m in ctx.get("messages") or []:

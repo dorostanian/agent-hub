@@ -439,74 +439,228 @@ def test_node_thread_note_and_context(client):
     assert client.put(f"{N}/threads/{theirs['id']}/note", json={"note": "x"}).status_code == 404
 
 
-def test_user_pins_edits_and_unpins(client, app):
+def test_user_pins_many_edits_reorders_and_deletes(client, app):
     setup(client)
     tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
-    assert (tax["pin"], tax["pin_by"], tax["pin_msg"], tax["pin_at"]) == ("", "", None, None)
+    assert tax["pins"] == []
     m = notify(
-        client, "<b>Decided</b>: file in May<br>\n\n\n<i>accountant</i> W-J", thread=tax["id"]
+        client,
+        '<b>Decided</b>: file in May<br>\n\n\n<i>see</i> <a href="https://x.io">docs</a>',
+        thread=tax["id"],
     )
     q = app.state.broker.subscribe()
-    r = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": m["id"]})
-    t = r.json()
-    assert t["pin"] == "Decided: file in May\n\naccountant W-J"
-    assert (t["pin_by"], t["pin_msg"]) == ("user", m["id"]) and t["pin_at"]
+    t = client.post(f"/api/threads/{tax['id']}/pins", json={"message_id": m["id"]}).json()
+    [p1] = t["pins"]
+    # the message's formatting is kept as light markdown and rendered like a message
+    assert p1["text"] == "**Decided**: file in May\n\nsee [docs](https://x.io)"
+    assert (
+        p1["html"].startswith("<b>Decided</b>: file in May") and 'href="https://x.io"' in p1["html"]
+    )
+    assert (p1["title"], p1["by"], p1["message_id"]) == ("", "user", m["id"])
+    assert p1["created_at"] == p1["updated_at"]
     # every device gets it with the thread list
     [(event, data)] = drain(q)
     assert event == "threads" and next(x for x in data["threads"] if x["id"] == tax["id"]) == t
-    assert client.get(f"{H}/threads").json()[0]["pin"] == t["pin"]
+    assert client.get(f"{H}/threads").json()[0]["pins"] == t["pins"]
 
-    # edited text: no longer the message's
-    t = client.put(f"/api/threads/{tax['id']}/pin", json={"text": "  File in May.  "}).json()
-    assert (t["pin"], t["pin_by"], t["pin_msg"]) == ("File in May.", "user", None)
-    # a long message is cut, a longer text refused
-    long = send(client, "x" * 1500, thread_id=tax["id"])
-    t = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": long["id"]}).json()
-    assert len(t["pin"]) == 1000 and t["pin"].endswith("…")
-    r = client.put(f"/api/threads/{tax['id']}/pin", json={"text": "x" * 1001})
+    # a second pin goes last; the title is one line, cut to 80
+    body = {"text": "  Box 3: **€1,200**  ", "title": " Live\n numbers " + "x" * 90}
+    t = client.post(f"/api/threads/{tax['id']}/pins", json=body).json()
+    p2 = t["pins"][1]
+    assert p2["text"] == "Box 3: **€1,200**" and p2["html"] == "Box 3: <b>€1,200</b>"
+    assert p2["title"].startswith("Live numbers xx") and len(p2["title"]) == 80
+    assert [p["id"] for p in client.get(f"/api/threads/{tax['id']}/pins").json()] == [
+        p1["id"],
+        p2["id"],
+    ]
+
+    # edit: text and title each on their own; it keeps the message it came from
+    r = client.put(f"/api/threads/{tax['id']}/pins/{p1['id']}", json={"title": "Decision"})
+    e = r.json()["pins"][0]
+    assert (e["title"], e["text"], e["message_id"]) == ("Decision", p1["text"], m["id"])
+    r = client.put(f"/api/threads/{tax['id']}/pins/{p1['id']}", json={"text": " File in May. "})
+    assert r.json()["pins"][0]["text"] == "File in May." and r.json()["pins"][0]["title"]
+    assert (
+        client.put(f"/api/threads/{tax['id']}/pins/{p1['id']}", json={"text": " "}).status_code
+        == 400
+    )
+
+    # reorder: every pin once
+    r = client.put(f"/api/threads/{tax['id']}/pins", json={"ids": [p2["id"], p1["id"]]})
+    assert [p["id"] for p in r.json()["pins"]] == [p2["id"], p1["id"]]
+    for ids in ([p2["id"]], [p1["id"], p1["id"]], [p1["id"], p2["id"], 999]):
+        assert client.put(f"/api/threads/{tax['id']}/pins", json={"ids": ids}).status_code == 400
+
+    # limits: text length, a long message cut (as plain text), the number of pins
+    long = send(client, "**long** text " * 120, thread_id=tax["id"])
+    t = client.post(f"/api/threads/{tax['id']}/pins", json={"message_id": long["id"]}).json()
+    cut = t["pins"][-1]["text"]
+    assert len(cut) == 1000 and cut.endswith("…") and "*" not in cut
+    r = client.post(f"/api/threads/{tax['id']}/pins", json={"text": "x" * 1001})
     assert r.status_code == 422
+    assert client.post(f"/api/threads/{tax['id']}/pins", json={"text": " "}).status_code == 400
+    for i in range(9):
+        client.post(f"/api/threads/{tax['id']}/pins", json={"text": f"pin {i}"})
+    r = client.post(f"/api/threads/{tax['id']}/pins", json={"text": "one more"})
+    assert r.status_code == 400 and "at most 12" in r.text
     # only a message of this thread, with text
     other = send(client, "lease", thread_id=car["id"])
-    r = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": other["id"]})
+    r = client.post(f"/api/threads/{car['id']}/pins", json={"message_id": m["id"]})
     assert r.status_code == 400
-    photo = notify(client, "", thread=tax["id"])
-    r = client.put(f"/api/threads/{tax['id']}/pin", json={"message_id": photo["id"]})
+    photo = notify(client, "", thread=car["id"])
+    r = client.post(f"/api/threads/{car['id']}/pins", json={"message_id": photo["id"]})
     assert r.status_code == 400
-    assert client.put("/api/threads/9999/pin", json={"text": "x"}).status_code == 404
+    assert client.post("/api/threads/9999/pins", json={"text": "x"}).status_code == 404
+    # a pin of another thread is not found through this one
+    c = client.post(f"/api/threads/{car['id']}/pins", json={"message_id": other["id"]}).json()
+    cid = c["pins"][0]["id"]
+    assert client.put(f"/api/threads/{tax['id']}/pins/{cid}", json={"text": "x"}).status_code == 404
+    assert client.delete(f"/api/threads/{tax['id']}/pins/{cid}").status_code == 404
 
-    t = client.put(f"/api/threads/{tax['id']}/pin", json={"text": ""}).json()
-    assert (t["pin"], t["pin_by"], t["pin_msg"], t["pin_at"]) == ("", "", None, None)
+    t = client.delete(f"/api/threads/{tax['id']}/pins/{p2['id']}").json()
+    assert len(t["pins"]) == 11 and p2["id"] not in [p["id"] for p in t["pins"]]
+    assert client.delete(f"/api/threads/{tax['id']}/pins").json()["pins"] == []
+    assert len(client.get(f"/api/threads/{car['id']}/pins").json()) == 1
 
 
-def test_node_pins_and_context_carries_it(client):
+def test_node_pins_and_context_carries_them(client):
     setup(client)
     tax = new_thread(client, "Tax return")
     m = send(client, "VAT Q3: €22,543, due 31 Oct", thread_id=tax["id"])
-    r = client.put(f"{N}/threads/{tax['id']}/pin", json={"message_id": m["id"]}).json()
-    assert (r["pin"], r["pin_by"], r["pin_msg"]) == (
+    r = client.post(f"{N}/threads/{tax['id']}/pins", json={"message_id": m["id"]}).json()
+    [p1] = r["pins"]
+    assert (p1["text"], p1["by"], p1["message_id"]) == (
         "VAT Q3: €22,543, due 31 Oct",
         "assistant",
         m["id"],
     )
+    body = {"text": "**Paid** on\n2 Nov", "title": "Status"}
+    p2 = client.post(f"{N}/threads/{tax['id']}/pins", json=body).json()["pins"][1]
+    # the recap has each pin as plain text, plus the joined text older nodes read
     ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 0}).json()
-    assert (ctx["pin"], ctx["pin_by"]) == ("VAT Q3: €22,543, due 31 Oct", "assistant")
-    client.put(f"{N}/threads/{tax['id']}/pin", json={"text": "Paid."})
-    assert client.get(f"{N}/threads/{tax['id']}/context").json()["pin"] == "Paid."
-    client.put(f"{N}/threads/{tax['id']}/pin", json={})
-    assert client.get(f"{N}/threads/{tax['id']}/context").json()["pin"] == ""
+    assert ctx["pins"] == [
+        {"title": "", "text": "VAT Q3: €22,543, due 31 Oct", "by": "assistant"},
+        {"title": "Status", "text": "Paid on\n2 Nov", "by": "assistant"},
+    ]
+    assert (
+        ctx["pin"] == "VAT Q3: €22,543, due 31 Oct\nPaid on\n2 Nov" and ctx["pin_by"] == "assistant"
+    )
+    assert [p["id"] for p in client.get(f"{N}/threads/{tax['id']}/pins").json()] == [
+        p1["id"],
+        p2["id"],
+    ]
+    # the user's edit marks it as theirs; the assistant's edit back
+    client.put(f"/api/threads/{tax['id']}/pins/{p2['id']}", json={"text": "Paid."})
+    r = client.get(f"{N}/threads/{tax['id']}/pins").json()
+    assert (r[1]["text"], r[1]["by"]) == ("Paid.", "user")
+    r = client.put(f"{N}/threads/{tax['id']}/pins/{p2['id']}", json={"title": "Done"}).json()
+    assert (r["pins"][1]["title"], r["pins"][1]["by"]) == ("Done", "assistant")
+    r = client.put(f"{N}/threads/{tax['id']}/pins", json={"ids": [p2["id"], p1["id"]]}).json()
+    assert [p["id"] for p in r["pins"]] == [p2["id"], p1["id"]]
+    r = client.delete(f"{N}/threads/{tax['id']}/pins/{p2['id']}").json()
+    assert [p["id"] for p in r["pins"]] == [p1["id"]]
+    assert client.delete(f"{N}/threads/{tax['id']}/pins").json()["pins"] == []
+    ctx = client.get(f"{N}/threads/{tax['id']}/context").json()
+    assert (ctx["pins"], ctx["pin"], ctx["pin_by"]) == ([], "", "")
 
     client.post("/api/nodes/other/register", json={})
     theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
-    assert client.put(f"{N}/threads/{theirs['id']}/pin", json={"text": "x"}).status_code == 404
+    assert client.post(f"{N}/threads/{theirs['id']}/pins", json={"text": "x"}).status_code == 404
+    assert client.get(f"{N}/threads/{theirs['id']}/pins").status_code == 404
 
 
-def test_merge_keeps_a_pin(client):
+def test_older_nodes_single_pin_sets_pin_one(client):
     setup(client)
-    tax, car, van = (new_thread(client, t) for t in ("Tax return", "Car lease", "Van"))
-    client.put(f"/api/threads/{tax['id']}/pin", json={"text": "tax pin"})
-    client.put(f"/api/threads/{van['id']}/pin", json={"text": "van pin"})
-    # a target without a pin takes the merged one's, a target with one keeps its own
+    tax = new_thread(client, "Tax return")
+    m = send(client, "VAT Q3 due 31 Oct", thread_id=tax["id"])
+    r = client.put(f"{N}/threads/{tax['id']}/pin", json={"text": "first"}).json()
+    assert (r["pin"], r["pin_msg"], [p["text"] for p in r["pins"]]) == ("first", None, ["first"])
+    client.post(f"/api/threads/{tax['id']}/pins", json={"text": "second"})
+    # it replaces pin 1 and leaves the others
+    r = client.put(f"{N}/threads/{tax['id']}/pin", json={"message_id": m["id"]}).json()
+    assert (r["pin"], r["pin_msg"]) == ("VAT Q3 due 31 Oct", m["id"])
+    assert [(p["text"], p["by"]) for p in r["pins"]] == [
+        ("VAT Q3 due 31 Oct", "assistant"),
+        ("second", "user"),
+    ]
+    r = client.put(f"{N}/threads/{tax['id']}/pin", json={"text": ""}).json()
+    assert (r["pin"], r["pin_msg"], r["pins"]) == ("", None, [])
+
+
+def test_merge_appends_the_pins(client):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    client.post(f"/api/threads/{tax['id']}/pins", json={"text": "tax 1"})
+    client.post(f"/api/threads/{tax['id']}/pins", json={"text": "tax 2"})
+    client.post(f"/api/threads/{car['id']}/pins", json={"text": "car 1"})
     r = client.post(f"/api/threads/{tax['id']}/merge", json={"into": car["id"]}).json()
-    assert (r["pin"], r["pin_by"]) == ("tax pin", "user")
-    r = client.post(f"/api/threads/{car['id']}/merge", json={"into": van["id"]}).json()
-    assert r["pin"] == "van pin"
+    assert [p["text"] for p in r["pins"]] == ["car 1", "tax 1", "tax 2"]
+
+
+def test_delete_thread_takes_its_pins(client):
+    setup(client)
+    for messages in (False, True):
+        t = new_thread(client, f"Tax {messages}")
+        send(client, "hi", thread_id=t["id"])
+        client.post(f"/api/threads/{t['id']}/pins", json={"text": "x"})
+        r = client.delete(f"/api/threads/{t['id']}", params={"messages": messages})
+        assert r.status_code == 200
+        assert client.get(f"/api/threads/{t['id']}/pins").status_code == 404
+
+
+def test_migration_moves_each_pin_to_pin_one(tmp_path):
+    import sqlite3
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).parents[1] / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0022")
+    with sqlite3.connect(db) as c:
+        for tid, pin, by, msg, at in (
+            (1, "Live config\n• port 8790", "assistant", None, "2026-10-31 13:29:24"),
+            (2, "", "", None, None),
+            (3, "from a message", "user", 42, "2026-11-03 16:38:05"),
+        ):
+            c.execute(
+                "INSERT INTO threads (id, host_id, title, created_at, note, pin, pin_by, pin_msg,"
+                " pin_at) VALUES (?, 1, ?, '2026-10-30 09:00:00', '', ?, ?, ?, ?)",
+                (tid, f"t{tid}", pin, by, msg, at),
+            )
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        rows = c.execute(
+            "SELECT thread_id, pos, title, text, by, message_id, created_at, updated_at"
+            " FROM thread_pins ORDER BY thread_id"
+        ).fetchall()
+        assert rows == [
+            (
+                1,
+                0,
+                "",
+                "Live config\n• port 8790",
+                "assistant",
+                None,
+                "2026-10-31 13:29:24",
+                "2026-10-31 13:29:24",
+            ),
+            (3, 0, "", "from a message", "user", 42, "2026-11-03 16:38:05", "2026-11-03 16:38:05"),
+        ]
+        cols = {r[1] for r in c.execute("PRAGMA table_info(threads)")}
+        assert not cols & {"pin", "pin_by", "pin_msg", "pin_at"}
+        c.execute(
+            "INSERT INTO thread_pins (thread_id, pos, title, text, by, created_at, updated_at)"
+            " VALUES (1, 1, 'B', 'second', 'user', '2026-11-03 10:00:00', '2026-11-03 10:00:00')"
+        )
+    # back down: pin 1 of each thread is its single pin again
+    command.downgrade(cfg, "0022")
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT id, pin, pin_by, pin_msg FROM threads ORDER BY id").fetchall() == [
+            (1, "Live config\n• port 8790", "assistant", None),
+            (2, "", "", None),
+            (3, "from a message", "user", 42),
+        ]

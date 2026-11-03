@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .core import thread_pins
 from .models import Host, Message, Thread
 from .render import plain
 
@@ -161,7 +162,7 @@ def groups(docs: list[Doc], threshold: float = THRESHOLD) -> list[dict]:
 
 
 def thread_docs(s: Session, h: Host) -> list[Doc]:
-    """Each of the host's threads: title, and pinned text, note and latest messages as body."""
+    """Each of the host's threads: title, and pins, note and latest messages as body."""
     docs = []
     for t in s.scalars(select(Thread).where(Thread.host_id == h.id).order_by(Thread.id)):
         rows = s.scalars(
@@ -171,7 +172,8 @@ def thread_docs(s: Session, h: Host) -> list[Doc]:
             .limit(MESSAGES)
         )
         texts = [(plain(m.html) if m.html else m.text)[:MESSAGE_CHARS] for m in rows]
-        docs.append(Doc(t.id, t.title, "\n".join([t.pin, t.note, *texts])))
+        pins = [f"{p.title}\n{p.text}" for p in thread_pins(s, t)]
+        docs.append(Doc(t.id, t.title, "\n".join([*pins, t.note, *texts])))
     return docs
 
 

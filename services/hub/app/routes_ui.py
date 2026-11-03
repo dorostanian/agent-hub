@@ -15,8 +15,13 @@ from sqlalchemy.orm import Session
 
 from .auth import check_session
 from .core import (
+    add_pin,
     clean_title,
+    clear_pins,
     close_action,
+    delete_pin,
+    drop_pins,
+    edit_pin,
     enqueue,
     get_db,
     get_effort,
@@ -27,8 +32,9 @@ from .core import (
     move_message,
     msg_json,
     now,
+    order_pins,
     own_thread,
-    pin_thread,
+    pin_json,
     publish_host,
     publish_msg,
     publish_threads,
@@ -36,6 +42,7 @@ from .core import (
     sse,
     thread_by_title,
     thread_json,
+    thread_pins,
     threads_json,
     title_taken,
     user_message,
@@ -52,7 +59,9 @@ from .schemas import (
     MergeIn,
     MessageMenuIn,
     MoveIn,
-    PinIn,
+    PinAddIn,
+    PinEditIn,
+    PinOrderIn,
     PrefsIn,
     ReadIn,
     RunIn,
@@ -412,6 +421,7 @@ def delete_with_messages(
             s.delete(d)
     for m in rows:
         s.delete(m)
+    drop_pins(s, t)
     s.delete(t)
     s.commit()
     for p in files:
@@ -439,6 +449,7 @@ async def delete_thread(
         return delete_with_messages(request, s, h, t, moved)
     for m in moved:
         m.thread_id = None
+    drop_pins(s, t)
     s.delete(t)
     s.commit()
     for m in moved:
@@ -494,13 +505,52 @@ async def merge_group(
     }
 
 
-@router.put("/threads/{tid}/pin")
-async def pin(tid: int, body: PinIn, request: Request, s: Session = Depends(get_db)):
-    """The user pins a message of the thread, edits the pinned text or unpins it ("")."""
+def pin_thread_host(s: Session, tid: int) -> tuple[Host, Thread]:
     t = s.get(Thread, tid)
     if not t:
         raise HTTPException(404, "thread not found")
-    return pin_thread(request, s, s.get(Host, t.host_id), t, body.text, body.message_id, "user")
+    return s.get(Host, t.host_id), t
+
+
+@router.get("/threads/{tid}/pins")
+async def pins(tid: int, s: Session = Depends(get_db)):
+    """The thread's pins, in order."""
+    _, t = pin_thread_host(s, tid)
+    return [pin_json(p) for p in thread_pins(s, t)]
+
+
+@router.post("/threads/{tid}/pins")
+async def pin_add(tid: int, body: PinAddIn, request: Request, s: Session = Depends(get_db)):
+    """The user pins a message of the thread or a text of their own, after the other pins."""
+    h, t = pin_thread_host(s, tid)
+    return add_pin(request, s, h, t, body.text, body.title, body.message_id, "user")
+
+
+@router.put("/threads/{tid}/pins")
+async def pin_order(tid: int, body: PinOrderIn, request: Request, s: Session = Depends(get_db)):
+    """The user reorders the thread's pins."""
+    h, t = pin_thread_host(s, tid)
+    return order_pins(request, s, h, t, body.ids)
+
+
+@router.delete("/threads/{tid}/pins")
+async def pin_clear(tid: int, request: Request, s: Session = Depends(get_db)):
+    h, t = pin_thread_host(s, tid)
+    return clear_pins(request, s, h, t)
+
+
+@router.put("/threads/{tid}/pins/{pid}")
+async def pin_edit(
+    tid: int, pid: int, body: PinEditIn, request: Request, s: Session = Depends(get_db)
+):
+    h, t = pin_thread_host(s, tid)
+    return edit_pin(request, s, h, t, pid, body.text, body.title, "user")
+
+
+@router.delete("/threads/{tid}/pins/{pid}")
+async def pin_delete(tid: int, pid: int, request: Request, s: Session = Depends(get_db)):
+    h, t = pin_thread_host(s, tid)
+    return delete_pin(request, s, h, t, pid)
 
 
 @router.put("/messages/{mid}/thread")

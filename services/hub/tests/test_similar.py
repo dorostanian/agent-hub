@@ -68,8 +68,9 @@ def test_similar_endpoint_reads_titles_pins_notes_and_messages(client):
     a, b, c = (new_thread(client, t) for t in ("Tax return 2025", "Car lease", "Accountant"))
     send(client, "income tax return box 3 savings", a["id"])
     send(client, "lease contract monthly fee", b["id"])
-    # c only matches through its pinned text and note
-    client.put(f"/api/threads/{c['id']}/pin", json={"text": "tax return box 3 savings"})
+    # c only matches through its pin (title and text) and note
+    pin = {"title": "tax return", "text": "box 3 savings"}
+    client.post(f"/api/threads/{c['id']}/pins", json=pin)
     client.put(f"{N}/threads/{c['id']}/note", json={"note": "income tax savings deadline"})
     [g] = client.get(f"{H}/threads/similar").json()
     assert g["ids"] == [a["id"], c["id"]] and g["title"]
@@ -82,7 +83,7 @@ def test_merge_group_into_a_new_thread_moves_everything(client, app):
     a, b, c = (new_thread(client, t) for t in ("Tax return 2025", "Tax return docs", "Car"))
     m1 = send(client, "q1", a["id"])
     m2, m3 = send(client, "q2", b["id"]), send(client, "q3", b["id"])
-    client.put(f"/api/threads/{b['id']}/pin", json={"text": "b pin"})
+    client.post(f"/api/threads/{b['id']}/pins", json={"text": "b pin"})
     client.put(f"{N}/threads/{b['id']}/note", json={"note": "b note"})
     r = client.post(
         f"{H}/threads/merge", json={"title": " Tax  return ", "ids": [a["id"], b["id"]]}
@@ -90,8 +91,9 @@ def test_merge_group_into_a_new_thread_moves_everything(client, app):
     out = r.json()
     assert r.status_code == 200
     assert (out["title"], out["count"], out["moved"], out["created"]) == ("Tax return", 3, 3, True)
-    # the biggest goes first, so the new thread takes its pin and note
-    assert sorted(out["merged"]) == sorted([a["id"], b["id"]]) and out["pin"] == "b pin"
+    # the biggest goes first, so the new thread takes its pins and note
+    assert sorted(out["merged"]) == sorted([a["id"], b["id"]])
+    assert [p["text"] for p in out["pins"]] == ["b pin"]
     assert client.get(f"{N}/threads/{out['id']}/context").json()["note"] == "b note"
     listed = client.get(f"{H}/messages", params={"thread": out["id"]}).json()
     assert [m["id"] for m in listed] == [m1["id"], m2["id"], m3["id"]]

@@ -92,13 +92,26 @@ class Thread(Base):
     # hub-thread note (2026-10-30): the assistant's running summary (decisions, open items, next
     # step), shown to it with the thread's latest messages when it comes back to the thread
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
-    # pinned message (2026-10-31): the thread's key facts, shown to the user at the top of the
-    # thread and to the assistant in every recap and after a compaction. pin_by: "user" or
-    # "assistant" ("" = none); pin_msg: the message it was pinned from (None once edited)
-    pin: Mapped[str] = mapped_column(Text, default="", server_default="")
-    pin_by: Mapped[str] = mapped_column(String(10), default="", server_default="")
-    pin_msg: Mapped[int | None] = mapped_column(Integer)
-    pin_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class ThreadPin(Base):
+    """One of a thread's pins (2026-11-03, one pin per thread before): the thread's key facts,
+    shown to the user at the top of the thread and to the assistant in every recap and after a
+    compaction. Ordered by `pos`. `text` is the source the hub renders (light markdown or
+    Telegram HTML); by: "user" or "assistant", who last wrote it; message_id: the message it was
+    pinned from."""
+
+    __tablename__ = "thread_pins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("threads.id"), index=True)
+    pos: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    text: Mapped[str] = mapped_column(Text)
+    by: Mapped[str] = mapped_column(String(10))
+    message_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class Delivery(Base):

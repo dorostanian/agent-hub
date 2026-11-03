@@ -4,12 +4,12 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from .hostinfo import connector_alerts
-from .models import Delivery, Host, Message, Thread
-from .render import plain, render
+from .models import Delivery, Host, Message, Thread, ThreadPin
+from .render import plain, render, source
 
 ONLINE_WINDOW = timedelta(seconds=45)
 # reasoning effort per host: the main session stays fast, subagents do the real work
@@ -20,8 +20,11 @@ SORT_THREADS = 10
 SORT_TITLE = 30
 # messages one move takes along (the message plus its reply chain)
 MOVE_MAX = 500
-# a thread's pinned message: at most this many characters (a pinned message is cut to it)
+# a thread's pins: at most PIN_COUNT, each at most PIN_MAX characters (a pinned message is cut
+# to it) with an optional title of at most PIN_TITLE_MAX
 PIN_MAX = 1000
+PIN_TITLE_MAX = 80
+PIN_COUNT = 12
 # the bold title an assistant message starts with (after an emoji): `📋 <b>Update</b> ...`
 HEADING = re.compile(r"^[^\w<]*<b>(.*?)</b>", re.S | re.I)
 
@@ -274,6 +277,9 @@ def threads_json(s: Session, h: Host) -> list[dict]:
         .group_by(Thread.id)
     )
     rows = sorted(s.execute(q), key=lambda r: (r[4] or r[0].created_at, r[0].id), reverse=True)
+    pins: dict[int, list[dict]] = {}
+    for p in s.scalars(pins_query([t.id for t, *_ in rows])):
+        pins.setdefault(p.thread_id, []).append(pin_json(p))
     return [
         {
             "id": t.id,
@@ -283,10 +289,7 @@ def threads_json(s: Session, h: Host) -> list[dict]:
             "last_id": last_id,
             "last_out_id": last_out_id,
             "count": count,
-            "pin": t.pin,
-            "pin_by": t.pin_by,
-            "pin_msg": t.pin_msg,
-            "pin_at": iso(t.pin_at),
+            "pins": pins.get(t.id, []),
         }
         for t, last_id, last_out_id, count, last_at in rows
     ]
@@ -309,16 +312,14 @@ def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) ->
     moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
     for m in moved:
         m.thread_id = target.id
-    # the target keeps its own pin and note; one without takes the merged thread's
-    if not target.pin and t.pin:
-        target.pin, target.pin_by, target.pin_msg, target.pin_at = (
-            t.pin,
-            t.pin_by,
-            t.pin_msg,
-            t.pin_at,
-        )
+    # the merged thread's pins go after the target's; the target keeps its note, one without
+    # takes the merged thread's
+    after = max((p.pos for p in thread_pins(s, target)), default=-1) + 1
+    for i, p in enumerate(thread_pins(s, t)):
+        p.thread_id, p.pos = target.id, after + i
     if not target.note and t.note:
         target.note = t.note
+    s.flush()
     s.delete(t)
     s.commit()
     for m in moved:
@@ -333,27 +334,162 @@ def pin_text(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", lines)
 
 
-def pin_thread(
-    request: Request, s: Session, h: Host, t: Thread, text: str, message_id: int | None, by: str
-) -> dict:
-    """Set the thread's pinned message: the text of message `message_id` (one of the thread's,
-    cut to PIN_MAX), else `text` ("" unpins). `by`: "user" or "assistant". Every device gets
-    the new thread list."""
-    if message_id is not None:
-        m = s.get(Message, message_id)
-        if not m or m.thread_id != t.id:
-            raise HTTPException(400, "the message is not in this thread")
+def pins_query(thread_ids: list[int]):
+    return (
+        select(ThreadPin)
+        .where(ThreadPin.thread_id.in_(thread_ids))
+        .order_by(ThreadPin.pos, ThreadPin.id)
+    )
+
+
+def thread_pins(s: Session, t: Thread) -> list[ThreadPin]:
+    return list(s.scalars(pins_query([t.id])))
+
+
+def pin_json(p: ThreadPin) -> dict:
+    """A pin with its text rendered like a message (`html`); `text` is the source to edit."""
+    return {
+        "id": p.id,
+        "title": p.title,
+        "text": p.text,
+        "html": render(p.text),
+        "by": p.by,
+        "message_id": p.message_id,
+        "created_at": iso(p.created_at),
+        "updated_at": iso(p.updated_at),
+    }
+
+
+def drop_pins(s: Session, t: Thread) -> None:
+    """A thread's pins go before the thread itself (they point at it)."""
+    s.execute(delete(ThreadPin).where(ThreadPin.thread_id == t.id))
+
+
+def pin_title(title: str) -> str:
+    return clip(" ".join(title.split()), PIN_TITLE_MAX)
+
+
+def message_pin(s: Session, t: Thread, message_id: int) -> str:
+    """Pin text from message `message_id` (one of the thread's), formatting kept, cut to
+    PIN_MAX (a cut one as plain text, so no markup is left half open)."""
+    m = s.get(Message, message_id)
+    if not m or m.thread_id != t.id:
+        raise HTTPException(400, "the message is not in this thread")
+    text = pin_text(source(m.html) if m.html else m.text)
+    if len(text) > PIN_MAX:
         text = clip(pin_text(plain(m.html) or m.text), PIN_MAX)
-        if not text:
-            raise HTTPException(400, "the message has no text to pin")
-    text = pin_text(text)
-    t.pin = text
-    t.pin_by = by if text else ""
-    t.pin_msg = message_id if text else None
-    t.pin_at = now() if text else None
+    if not text:
+        raise HTTPException(400, "the message has no text to pin")
+    return text
+
+
+def pins_changed(request: Request, s: Session, h: Host, t: Thread) -> dict:
+    """Commit, give every device the new thread list, return the thread."""
     s.commit()
     publish_threads(request, s, h)
     return thread_json(s, h, t)
+
+
+def add_pin(
+    request: Request,
+    s: Session,
+    h: Host,
+    t: Thread,
+    text: str,
+    title: str,
+    message_id: int | None,
+    by: str,
+) -> dict:
+    """A new last pin: the text of message `message_id`, else `text`. `by`: "user" or
+    "assistant"."""
+    pins = thread_pins(s, t)
+    if len(pins) >= PIN_COUNT:
+        raise HTTPException(400, f"a thread holds at most {PIN_COUNT} pins; edit or remove one")
+    text = message_pin(s, t, message_id) if message_id is not None else pin_text(text)
+    if not text:
+        raise HTTPException(400, "empty pin")
+    at = now()
+    pos = max((p.pos for p in pins), default=-1) + 1
+    s.add(
+        ThreadPin(
+            thread_id=t.id,
+            pos=pos,
+            title=pin_title(title),
+            text=text,
+            by=by,
+            message_id=message_id,
+            created_at=at,
+            updated_at=at,
+        )
+    )
+    return pins_changed(request, s, h, t)
+
+
+def own_pin(s: Session, t: Thread, pid: int) -> ThreadPin:
+    p = s.get(ThreadPin, pid)
+    if not p or p.thread_id != t.id:
+        raise HTTPException(404, "pin not found")
+    return p
+
+
+def edit_pin(
+    request: Request,
+    s: Session,
+    h: Host,
+    t: Thread,
+    pid: int,
+    text: str | None,
+    title: str | None,
+    by: str,
+) -> dict:
+    """New text and/or title for one pin (None leaves it); it keeps the message it came from."""
+    p = own_pin(s, t, pid)
+    if text is not None:
+        if not pin_text(text):
+            raise HTTPException(400, "empty pin; delete it instead")
+        p.text = pin_text(text)
+    if title is not None:
+        p.title = pin_title(title)
+    p.by, p.updated_at = by, now()
+    return pins_changed(request, s, h, t)
+
+
+def delete_pin(request: Request, s: Session, h: Host, t: Thread, pid: int) -> dict:
+    s.delete(own_pin(s, t, pid))
+    return pins_changed(request, s, h, t)
+
+
+def clear_pins(request: Request, s: Session, h: Host, t: Thread) -> dict:
+    drop_pins(s, t)
+    return pins_changed(request, s, h, t)
+
+
+def order_pins(request: Request, s: Session, h: Host, t: Thread, ids: list[int]) -> dict:
+    """The thread's pins in this order: `ids` must name each of them once."""
+    pins = {p.id: p for p in thread_pins(s, t)}
+    if sorted(ids) != sorted(pins):
+        raise HTTPException(400, "the order must list each pin of the thread once")
+    for i, pid in enumerate(ids):
+        pins[pid].pos = i
+    return pins_changed(request, s, h, t)
+
+
+def set_first_pin(
+    request: Request, s: Session, h: Host, t: Thread, text: str, message_id: int | None, by: str
+) -> dict:
+    """The single-pin call of older nodes (PUT .../pin): replaces pin 1 (adds it when there is
+    none), "" removes every pin. Returns the thread with the old `pin` and `pin_msg` fields."""
+    pins = thread_pins(s, t)
+    text = message_pin(s, t, message_id) if message_id is not None else pin_text(text)
+    if text and pins:
+        first = pins[0]
+        first.text, first.by, first.message_id, first.updated_at = text, by, message_id, now()
+        out = pins_changed(request, s, h, t)
+    elif text:
+        out = add_pin(request, s, h, t, text, "", message_id, by)
+    else:
+        out = clear_pins(request, s, h, t)
+    return {**out, "pin": text, "pin_msg": message_id if text else None}
 
 
 def move_message(s: Session, m: Message, thread_id: int | None) -> list[Message]:

@@ -77,13 +77,18 @@ export const api = {
   // every message of thread `id` moves to `into`, then `id` is deleted; returns the target
   mergeThread: (id: number, into: number) =>
     req<Thread & { moved: number }>('POST', `/api/threads/${id}/merge`, { into }),
-  // the text of message_id (one of the thread's), else text; '' unpins
   // groups of threads on one topic with a suggested name, and merging picked ones into a named thread
   similarThreads: (host: string) => req<ThreadGroup[]>('GET', `${h(host)}/threads/similar`),
   mergeGroup: (host: string, title: string, ids: number[]) =>
     req<Thread & { moved: number; merged: number[]; created: boolean }>('POST', `${h(host)}/threads/merge`, { title, ids }),
-  pinThread: (id: number, body: { text?: string; message_id?: number }) =>
-    req<Thread>('PUT', `/api/threads/${id}/pin`, body),
+  // a thread's pins: each call returns the thread with its pins; a new one (the text of
+  // message_id, one of the thread's, else text) goes last
+  addPin: (id: number, body: { text?: string; title?: string; message_id?: number }) =>
+    req<Thread>('POST', `/api/threads/${id}/pins`, body),
+  editPin: (id: number, pin: number, body: { text?: string; title?: string }) =>
+    req<Thread>('PUT', `/api/threads/${id}/pins/${pin}`, body),
+  deletePin: (id: number, pin: number) => req<Thread>('DELETE', `/api/threads/${id}/pins/${pin}`),
+  orderPins: (id: number, ids: number[]) => req<Thread>('PUT', `/api/threads/${id}/pins`, { ids }),
   // null = back to Unsorted; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),

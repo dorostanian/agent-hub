@@ -347,16 +347,26 @@ export async function mergeGroup(host: string, title: string, from: Thread[]): P
   }
 }
 
-/** Pin a message of the thread, or set its pinned text ('' unpins). Every device gets it over SSE. */
-export async function pinThread(host: string, id: number, body: { text?: string; message_id?: number }): Promise<boolean> {
+/** A change to a thread's pins; the thread comes back with them (every device gets it over SSE).
+ * null (and a toast) when it failed. */
+async function pinChange(host: string, call: () => Promise<Thread>): Promise<Thread | null> {
   try {
-    putThread(host, await api.pinThread(id, body));
-    return true;
+    const t = await call();
+    putThread(host, t);
+    return t;
   } catch (e) {
     toast(String(e));
-    return false;
+    return null;
   }
 }
+
+/** A new last pin: a message of the thread, or a text with an optional title. */
+export const addPin = (host: string, id: number, body: { text?: string; title?: string; message_id?: number }) =>
+  pinChange(host, () => api.addPin(id, body));
+export const editPin = (host: string, id: number, pin: number, body: { text?: string; title?: string }) =>
+  pinChange(host, () => api.editPin(id, pin, body));
+export const deletePin = (host: string, id: number, pin: number) => pinChange(host, () => api.deletePin(id, pin));
+export const orderPins = (host: string, id: number, ids: number[]) => pinChange(host, () => api.orderPins(id, ids));
 
 /** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */
 export async function moveMessage(m: Msg, thread: number | null) {

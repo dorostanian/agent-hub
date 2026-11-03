@@ -173,7 +173,13 @@ class NoteIn(BaseModel):
 
 class PinIn(BaseModel):
     text: str = ""
+    title: str = ""
     message_id: int | None = None
+
+
+class PinEditIn(BaseModel):
+    text: str | None = None
+    title: str | None = None
 
 
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:
@@ -1444,8 +1450,8 @@ class Node:
         async def notify(body: NotifyIn):
             return await self.notify(body)
 
-        async def forward(method: str, path: str, body: BaseModel) -> dict:
-            r = await self.client.request(method, path, json=body.model_dump())
+        async def forward(method: str, path: str, body: BaseModel | None = None) -> dict:
+            r = await self.client.request(method, path, json=body and body.model_dump())
             if r.is_error:
                 raise HTTPException(r.status_code, r.text)
             return r.json()
@@ -1496,9 +1502,30 @@ class Node:
         async def thread_note(tid: int, body: NoteIn):
             return await forward("PUT", f"/threads/{tid}/note", body)
 
-        @api.post("/threads/{tid}/pin")
-        async def thread_pin(tid: int, body: PinIn):
-            return await forward("PUT", f"/threads/{tid}/pin", body)
+        # hub-thread pin: the local API takes POST only, the hub gets the real method
+        @api.get("/threads/{tid}/pins")
+        async def thread_pins(tid: int):
+            return await fetch(f"/threads/{tid}/pins")
+
+        @api.post("/threads/{tid}/pins")
+        async def thread_pin_add(tid: int, body: PinIn):
+            return await forward("POST", f"/threads/{tid}/pins", body)
+
+        @api.post("/threads/{tid}/pins/order")
+        async def thread_pin_order(tid: int, body: IdsIn):
+            return await forward("PUT", f"/threads/{tid}/pins", body)
+
+        @api.post("/threads/{tid}/pins/clear")
+        async def thread_pin_clear(tid: int):
+            return await forward("DELETE", f"/threads/{tid}/pins")
+
+        @api.post("/threads/{tid}/pins/{pid}")
+        async def thread_pin_edit(tid: int, pid: int, body: PinEditIn):
+            return await forward("PUT", f"/threads/{tid}/pins/{pid}", body)
+
+        @api.post("/threads/{tid}/pins/{pid}/delete")
+        async def thread_pin_delete(tid: int, pid: int):
+            return await forward("DELETE", f"/threads/{tid}/pins/{pid}")
 
         def jobs() -> work.Jobs:
             if not self.work:
