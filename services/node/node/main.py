@@ -221,6 +221,16 @@ def expired(p: dict, now: datetime | None = None) -> bool:
     return (now or datetime.now(UTC)) - sent > timedelta(seconds=ttl)
 
 
+async def sse_lines(r: httpx.Response):
+    """Stream lines split on \\n only: aiter_lines also splits on U+2028 and the like, which
+    the hub's JSON can carry raw inside a message text."""
+    buf = ""
+    async for chunk in r.aiter_text():
+        *lines, buf = (buf + chunk).split("\n")
+        for line in lines:
+            yield line.rstrip("\r")
+
+
 def hub_token(path: Path) -> str:
     """This node's random hub token: read, or created on first start (owner-only file). The hub
     keeps only its hash, once approved in the app."""
@@ -1078,7 +1088,7 @@ class Node:
                     r.raise_for_status()
                     log.info("connected to %s as %s", self.cfg.hub_url, self.cfg.name)
                     backoff = 1.0
-                    async for line in r.aiter_lines():
+                    async for line in sse_lines(r):
                         if not line.startswith("data:"):
                             continue
                         p = json.loads(line[5:])
