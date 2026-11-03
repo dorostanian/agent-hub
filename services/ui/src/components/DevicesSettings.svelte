@@ -1,16 +1,18 @@
 <script lang="ts">
-  import { Bell, BellOff, Laptop, LoaderCircle, MonitorSmartphone, Send, Server, Smartphone, Trash2 } from '@lucide/svelte';
+  import { Bell, BellOff, Laptop, LoaderCircle, MonitorSmartphone, Plus, Send, Server, Smartphone, Trash2 } from '@lucide/svelte';
   import { api, type NodeAccess, type TrustedDevice } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { deviceId, disablePush, enablePush, pushSupported } from '../lib/push';
   import { store, toast } from '../lib/store.svelte';
   import { clock } from '../lib/util';
   import { uaShort } from '../lib/ua';
+  import JoinNode from './JoinNode.svelte';
 
   // Trusted devices (approved once, then the PIN alone) and assistant nodes with their token.
   let devices = $state<TrustedDevice[]>([]);
   let nodes = $state<NodeAccess[]>([]);
   let required = $state(false);
+  let joining = $state(false);
 
   // Web Push on this browser: one switch for every assistant (each assistant's own checkbox is in its Chat settings).
   let pushDevices = $state<Awaited<ReturnType<typeof api.pushDevices>>>([]);
@@ -156,11 +158,21 @@
     </div>
   {/if}
 
-  <div class="mt-4 mb-2">
-    <div class="text-[12.5px] font-medium">Assistant nodes</div>
-    <div class="text-[11px] text-mute">
-      {required ? 'Nodes need an approved token.' : 'Grace mode: nodes without a token still connect.'}
+  <div class="mt-4 mb-2 flex items-start gap-2">
+    <div class="min-w-0 flex-1">
+      <div class="text-[12.5px] font-medium">Assistant nodes</div>
+      <div class="text-[11px] text-mute">
+        {required ? 'Nodes need an approved token.' : 'Grace mode: nodes without a token still connect.'}
+      </div>
     </div>
+    <button
+      class="shrink-0 rounded-md border border-line p-1 text-mute hover:bg-line/40 hover:text-accent"
+      title="Add a node: setup steps for the coding agent"
+      aria-label="Add a node"
+      onclick={() => (joining = true)}
+    >
+      <Plus size={13} />
+    </button>
   </div>
   <div class="divide-y divide-line rounded-lg border border-line bg-raised">
     {#each nodes as n (n.name)}
@@ -183,3 +195,5 @@
     {/each}
   </div>
 </div>
+
+{#if joining}<JoinNode onclose={() => (joining = false)} />{/if}
