@@ -6,7 +6,7 @@
   import { menu } from '../lib/menu.svelte';
   import { currentHost, openLink, store, toast, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { clock, plain } from '../lib/util';
+  import { plain, relTime } from '../lib/util';
   import MsgButtons from './MsgButtons.svelte';
   import MsgItems from './MsgItems.svelte';
   import WaitingAnswer from './WaitingAnswer.svelte';
@@ -94,7 +94,7 @@
   {@const d = e.kind === 'action' ? dueOf({ text: '', buttons: [], answer: null, due: e.msg.due }, store.now) : dueOf(e.item, store.now)}
   <div class="mb-0.5 flex min-w-0 items-center gap-1.5 text-[10.5px] text-mute">
     {#if e.kind === 'action'}<Bell size={10} class="shrink-0 text-busy" aria-label="Action" />{:else}<Hourglass size={10} class="shrink-0 text-busy" aria-label="Waiting on you" />{/if}
-    {#if at}<time class="shrink-0 tabular-nums opacity-80" datetime={at} title={new Date(at).toLocaleString()}>{clock(at)}</time>{/if}
+    {#if at}<time class="shrink-0 tabular-nums opacity-80" datetime={at} title={new Date(at).toLocaleString()}>{relTime(at, store.minute)}</time>{/if}
     {#if x.answeredAt !== null}
       <span class="ml-auto flex shrink-0 items-center gap-0.5 text-accent" data-answered><Check size={11} strokeWidth={2.25} />Answered</span>
     {:else}

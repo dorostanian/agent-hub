@@ -59,6 +59,7 @@ export const store = $state({
   // "Needs you" popup: open when set, placed under its top-bar button
   needs: null as null | { top: number; right: number },
   now: Date.now(),
+  minute: Date.now(), // store.now, but changes once a minute (relative times)
   toast: '',
   muted: [] as string[], // hosts silenced on every device: no push, toast or sound
   hidden: [] as string[], // hosts left out of the sidebar on every device
@@ -67,7 +68,10 @@ export const store = $state({
   dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 });
 
-setInterval(() => (store.now = Date.now()), 1000);
+setInterval(() => {
+  store.now = Date.now();
+  if (Math.floor(store.now / 60_000) !== Math.floor(store.minute / 60_000)) store.minute = store.now;
+}, 1000);
 
 export const currentHost = () => store.hosts.find((h) => h.name === store.current) ?? null;
 /** Hosts in the sidebar, in order (also what Cmd+1..9 picks). */

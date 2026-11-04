@@ -30,6 +30,20 @@ export function clock(iso: string): string {
     : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+/** Relative time for action messages: "just now", "5 min ago", "2 hours ago", "3 days ago",
+ * then a short date ("3 Nov", "3 Nov 2025" in another year) from 7 days on. */
+export function relTime(iso: string, now: number): string {
+  const d = new Date(iso);
+  const s = Math.max(0, Math.floor((now - d.getTime()) / 1000));
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'} ago`;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return n(Math.floor(s / 3600), 'hour');
+  if (s < 7 * 86400) return n(Math.floor(s / 86400), 'day');
+  const year = d.getFullYear() !== new Date(now).getFullYear();
+  return d.toLocaleDateString(['en-GB'], { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
+}
+
 /** Text of message HTML for previews and copy; block edges become line breaks, unlike textContent. */
 export function plain(html: string): string {
   return htmlText(html);

@@ -7,7 +7,7 @@
   import { answeredItem, cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { clock, copy, enhance, fileSize, longpress, plain, swipe } from '../lib/util';
+  import { clock, copy, enhance, fileSize, longpress, plain, relTime, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
   import { layout } from '../lib/rich';
   import FormView from './FormView.svelte';
@@ -152,7 +152,7 @@
         <Bot size={12} class="shrink-0 text-accent/70" />
         <span class="shrink-0 font-medium text-accent/80">{peerWho}</span>
         <span class="min-w-0 truncate">{peerPreview(m)}</span>
-        <span class="shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
+        <span class="shrink-0 text-[10px] opacity-80">{m.action ? relTime(m.created_at, store.minute) : clock(m.created_at)}</span>
       </button>
     {:else}
     <div
@@ -280,7 +280,7 @@
       {#if shownReactions(m).length}<span class="text-[13px]">{shownReactions(m).join(' ')}</span>{/if}
       {#if m.pending && !m.failed}<LoaderCircle size={10} class="animate-spin" />{/if}
       {#if m.failed}<TriangleAlert size={11} class="text-danger" /> failed{/if}
-      <span>{clock(m.created_at)}</span>
+      {#if m.action}<time datetime={m.created_at} title={new Date(m.created_at).toLocaleString()}>{relTime(m.created_at, store.minute)}</time>{:else}<span>{clock(m.created_at)}</span>{/if}
       {#if m.thread_id && viewOf(m.host) === 'all'}
         <button class="flex max-w-[10rem] items-center gap-0.5 rounded px-1 opacity-80 hover:text-ink hover:opacity-100" title="Open thread" onclick={() => setView(m.host, m.thread_id!)} data-thread-chip>
           <Hash size={10} class="shrink-0" /><span class="truncate">{threadTitle(m.host, m.thread_id) ?? 'thread'}</span>

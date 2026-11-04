@@ -16,7 +16,7 @@
   } from '../lib/status';
   import { openLink, store, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { clock, plain } from '../lib/util';
+  import { plain, relTime } from '../lib/util';
   import MsgButtons from './MsgButtons.svelte';
   import MsgItems from './MsgItems.svelte';
   import WaitingAnswer from './WaitingAnswer.svelte';
@@ -106,7 +106,7 @@
 
 {#snippet time(e: BellEntry<Msg>)}
   {@const at = bellTime(e)}
-  {#if at}<time class="shrink-0 tabular-nums opacity-80" datetime={at} title={new Date(at).toLocaleString()}>{clock(at)}</time>{/if}
+  {#if at}<time class="shrink-0 tabular-nums opacity-80" datetime={at} title={new Date(at).toLocaleString()}>{relTime(at, store.minute)}</time>{/if}
 {/snippet}
 
 {#if store.needs}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { awayFromBottom, fileSize, JUMP_PX, swipeOffset } from './util.ts';
+import { awayFromBottom, fileSize, JUMP_PX, relTime, swipeOffset } from './util.ts';
 
 test('swipeOffset follows the finger, ignores left swipes, resists past the max', () => {
   assert.equal(swipeOffset(-30), 0);
@@ -21,4 +21,19 @@ test('awayFromBottom: only once scrolled up more than JUMP_PX from the end', () 
   assert.equal(awayFromBottom(2000, 1400 - JUMP_PX, 600), false); // just at the threshold
   assert.equal(awayFromBottom(2000, 1400 - JUMP_PX - 1, 600), true);
   assert.equal(awayFromBottom(500, 0, 600), false); // shorter than the view
+});
+
+test('relTime: just now, min, hours, days, then a short date (year only if another year)', () => {
+  const now = new Date(2026, 10, 4, 16, 30).getTime();
+  const at = (y: number, mo: number, d: number, h: number, mi: number, sec = 0) => new Date(y, mo, d, h, mi, sec).toISOString();
+  assert.equal(relTime(at(2026, 10, 4, 16, 29, 30), now), 'just now');
+  assert.equal(relTime(at(2026, 10, 4, 16, 31), now), 'just now'); // clock skew: never negative
+  assert.equal(relTime(at(2026, 10, 4, 16, 29), now), '1 min ago');
+  assert.equal(relTime(at(2026, 10, 4, 16, 5), now), '25 min ago');
+  assert.equal(relTime(at(2026, 10, 4, 15, 30), now), '1 hour ago');
+  assert.equal(relTime(at(2026, 10, 4, 9, 0), now), '7 hours ago');
+  assert.equal(relTime(at(2026, 10, 3, 16, 0), now), '1 day ago');
+  assert.equal(relTime(at(2026, 9, 30, 12, 0), now), '5 days ago');
+  assert.equal(relTime(at(2026, 9, 20, 21, 4), now), '20 Oct');
+  assert.equal(relTime(at(2025, 11, 3, 21, 4), now), '3 Dec 2025');
 });
