@@ -113,7 +113,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "master_state": h.master_state,
         "status_html": h.status_html,
         "status_at": iso(h.status_at),
-        "status_waiting": h.status_waiting or [],
+        "status_waiting": waiting_json(s, h),
         "activity": h.activity or {},
         "agents": h.agents or {},
         "description": h.description or "",
@@ -128,6 +128,37 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "last_read_id": h.last_read_id,
         "actions": [msg_json(m, h.name) for m in open_actions(s, h)],
     }
+
+
+REF_ID = re.compile(r"#?w?(\d+)")
+# recent --action messages whose item texts a waiting item is matched against
+ACTION_TEXTS = 100
+
+
+def waiting_json(s: Session, h: Host) -> list[dict]:
+    """The "Waiting on you" items for the app. An item that repeats an --action ask (its ref
+    is that message, or its text is one of that message's items) is hidden like a dismissed
+    one, also once the action is done: the action message is the ask's card in the bell, so
+    one ask never shows twice. Items keep their place, as the tap and reply endpoints expect."""
+    items = h.status_waiting or []
+    if not items:
+        return []
+    ref = {i: int(m[1]) for i, w in enumerate(items) if (m := REF_ID.fullmatch(w.get("ref") or ""))}
+    actions = select(Message.id, Message.items).where(
+        Message.host_id == h.id, Message.direction == "out", Message.action.is_(True)
+    )
+    ids = set(s.scalars(actions.with_only_columns(Message.id).where(Message.id.in_(ref.values()))))
+    recent = s.execute(actions.order_by(Message.id.desc()).limit(ACTION_TEXTS))
+    texts = {norm(i["text"]) for _, its in recent for i in its or []}
+
+    def mirror(i: int, w: dict) -> bool:
+        return ref.get(i) in ids or norm(w["text"]) in texts
+
+    return [{**w, "dismissed": True} if mirror(i, w) else w for i, w in enumerate(items)]
+
+
+def norm(text: str) -> str:
+    return " ".join(text.split()).casefold()
 
 
 def item_key(item: dict) -> str:

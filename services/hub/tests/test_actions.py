@@ -97,3 +97,25 @@ def test_node_closes_own_action(client):
     # another node cannot close it
     client.post("/api/nodes/other-node/register", json={})
     assert client.post(f"/api/nodes/other-node/messages/{other['id']}/done").status_code == 404
+
+
+def test_waiting_copy_of_an_action_ask_is_hidden(client):
+    """w9019: an ask sent as an --action and repeated in hub-status --waiting showed twice in
+    Needs you (the action card with its amber edge, the waiting card without). The action is the
+    ask's one card: a waiting item that names it (ref) or repeats one of its items is hidden."""
+    ask = {"text": "Queue  #10178 now?", "buttons": ["Queue", "Wait"], "input": True}
+    m = notify(client, action=True, items=[ask])
+    other = notify(client, action=True, buttons=[["Yes", "No"]])
+    waiting = [
+        {"text": "Queue #10178 now?", "buttons": ["Queue", "Wait"]},
+        {"text": "Restart prod: yes or no", "buttons": ["Yes", "No"], "ref": f"#w{other['id']}"},
+        {"text": "VAT Q3 by 31 Oct", "buttons": ["Paid"], "ref": "1458"},
+    ]
+    client.put(f"{N}/status", json={"html": "", "waiting": waiting})
+    items = client.get("/api/hosts").json()[0]["status_waiting"]
+    assert [w["dismissed"] for w in items] == [True, True, False]
+    # closed on the action: its copy stays hidden, not left behind as an open card
+    client.post(f"{N}/messages/{other['id']}/done")
+    assert bell(client) == [m["id"]]
+    items = client.get("/api/hosts").json()[0]["status_waiting"]
+    assert [w["dismissed"] for w in items] == [True, True, False]
