@@ -94,6 +94,14 @@ export const levelTone = (level: string | null | undefined) =>
 
 export const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);
 
+/** Short model name for a chip: `claude-opus-5-5` -> `opus`; others lose `claude-`, a date and `[1m]`. */
+export function shortModel(model: string | null | undefined): string {
+  if (!model) return '';
+  const family = /opus|sonnet|haiku|fable/.exec(model.toLowerCase());
+  if (family) return family[0];
+  return model.replace(/^claude-/, '').replace(/\[1m\]$/, '').replace(/-\d{8}$/, '');
+}
+
 type HostLike = {
   online: boolean;
   master_state: string;

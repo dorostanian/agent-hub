@@ -18,6 +18,8 @@ export type Agent = {
   kind?: 'scheduled' | 'work';
   /** reasoning effort of its newest request, read from the transcript */
   effort?: string | null;
+  /** model of its newest reply (`claude-opus-5-5`), or the alias it was spawned with */
+  model?: string | null;
   tail: Activity[];
 };
 

@@ -3,7 +3,7 @@
   import { currentHost, store, toggleSidebar, toggleTheme } from '../lib/store.svelte';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
-  import { hostState, levelTone, needsYouCount, processCounts } from '../lib/effort';
+  import { hostState, levelTone, needsYouCount, processCounts, shortModel } from '../lib/effort';
   import { hostLine, workAgents } from '../lib/status';
   import { accountTitle } from '../lib/usage';
   import ConnectorsPill from './ConnectorsPill.svelte';
@@ -100,6 +100,7 @@
             </span>
             <span class="mt-0.5 truncate text-[10.5px] text-mute">
               {#if a.effort}<span class="mr-0.5 inline-flex items-center gap-0.5 align-[-1px] {levelTone(a.effort)}" title="Effort of its latest request"><EffortIcon level={a.effort} size={9} />{a.effort}</span>{/if}
+              {#if a.model}<span class="mr-0.5 opacity-80" title={a.model}>{shortModel(a.model)}</span>{/if}
               <span class="text-accent/80">{a.type}</span>{a.last_activity ? ` · ${a.last_activity}` : ''}
             </span>
           </button>

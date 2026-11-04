@@ -355,6 +355,15 @@ def activity(entries: list[dict]) -> list[dict]:
     return out
 
 
+def last_model(entries: list[dict]) -> str | None:
+    """Model of the newest assistant reply (`claude-opus-5-5`), skipping the CLI's `<synthetic>`."""
+    for e in reversed(entries):
+        model = (e.get("message") or {}).get("model") if e.get("type") == "assistant" else None
+        if isinstance(model, str) and model and not model.startswith("<"):
+            return model
+    return None
+
+
 def agent_info(meta_path: Path) -> dict | None:
     jsonl = meta_path.with_name(meta_path.name.replace(".meta.json", ".jsonl"))
     try:
@@ -370,7 +379,8 @@ def agent_info(meta_path: Path) -> dict | None:
         meta = json.loads(meta_path.read_text())
     except (OSError, ValueError):
         return None
-    acts = activity(read_tail(jsonl)) if jsonl.exists() else []
+    entries = read_tail(jsonl) if jsonl.exists() else []
+    acts = activity(entries)
     tail = read_tail(jsonl, 4096) if jsonl.exists() else []
     last = next((a for a in reversed(acts) if a["kind"] != "result"), None)
     info = {
@@ -388,6 +398,7 @@ def agent_info(meta_path: Path) -> dict | None:
         "last_activity": last["text"][:200] if last else "",
         # reasoning effort of its newest API request, as recorded by the agent CLI
         "effort": last_used(jsonl) if jsonl.exists() else None,
+        "model": last_model(entries) or meta.get("model"),
         "tail": acts[-30:],
     }
     _cache[meta_path] = (stamp, info)

@@ -225,6 +225,31 @@ def test_scan_reports_main_and_agent_effort(tmp_path):
     assert [a["effort"] for a in scan["active"]] == ["xhigh"]
 
 
+def test_scan_reports_agent_model(tmp_path):
+    """Newest reply's model wins, `<synthetic>` skipped; the spawn's alias is the fallback."""
+    sid = "s1"
+    (tmp_path / f"{sid}.jsonl").write_text("")
+    sub = tmp_path / sid / "subagents"
+    sub.mkdir(parents=True)
+    reply = (
+        '{"type":"assistant","timestamp":"2026-11-04T10:0%d:00Z",'
+        '"message":{"model":"%s","content":[]}}\n'
+    )
+    (sub / "agent-a1.meta.json").write_text(json.dumps({"description": "w1", "model": "opus"}))
+    (sub / "agent-a1.jsonl").write_text(
+        reply % (1, "claude-opus-5-5")
+        + reply % (2, "claude-sonnet-5-5")
+        + reply % (3, "<synthetic>")
+    )
+    (sub / "agent-a2.meta.json").write_text(json.dumps({"description": "w2", "model": "haiku"}))
+    user = '{"type":"user","timestamp":"2026-11-04T10:05:00Z","message":{"content":"go"}}\n'
+    (sub / "agent-a2.jsonl").write_text(user)
+    (sub / "agent-a3.meta.json").write_text(json.dumps({"description": "w3"}))
+    scan = agents.scan(tmp_path, index=agents.SessionIndex())
+    got = {a["id"]: a["model"] for a in scan["active"]}
+    assert got == {"a1": "claude-sonnet-5-5", "a2": "haiku", "a3": None}
+
+
 PANE = """\
 ⏺ hi
 ────────────────

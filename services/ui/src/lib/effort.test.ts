@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLAUDE_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, needsYouCount, processCounts, workCount } from './effort.ts';
+import { CLAUDE_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, shortModel, needsYouCount, processCounts, workCount } from './effort.ts';
 
 test('defaults: main low, agents xhigh, not saved', () => {
   assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', saved: false });
@@ -98,4 +98,13 @@ test('idle host whose Working on says "Nothing active" gets no waiting line (no 
   assert.equal(st, 'idle');
   assert.deepEqual(hostLine(h, st), { kind: 'done', text: 'shipped X', more: 0 });
   assert.equal(hostLine({ ...h, status_html: '<b>🛠 Working on</b>\n• Nothing active' }, st).kind, 'state');
+});
+
+test('shortModel: family name, else id without claude- or date noise', () => {
+  assert.equal(shortModel('claude-opus-5-5'), 'opus');
+  assert.equal(shortModel('claude-sonnet-5-5[1m]'), 'sonnet');
+  assert.equal(shortModel('claude-3-5-haiku-20241022'), 'haiku');
+  assert.equal(shortModel('fable'), 'fable');
+  assert.equal(shortModel('gpt-6.1-sol'), 'gpt-6.1-sol');
+  assert.equal(shortModel(null), '');
 });
