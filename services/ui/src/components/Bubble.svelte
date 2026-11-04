@@ -3,7 +3,7 @@
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
-  import { RECEIPTS, answerText, receipt, shownReactions } from '../lib/receipts';
+  import { RECEIPTS, receipt, shownReactions } from '../lib/receipts';
   import { answeredItem, cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
@@ -11,6 +11,7 @@
   import { fileKind } from '../lib/media';
   import { layout } from '../lib/rich';
   import FormView from './FormView.svelte';
+  import MsgButtons from './MsgButtons.svelte';
   import MsgItems from './MsgItems.svelte';
   import Viewer from './Viewer.svelte';
 
@@ -247,28 +248,7 @@
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>
       {/if}
 
-      {#if m.answer && m.answer.type !== 'form' && (m.buttons?.length || m.select)}
-        <div class="mt-1.5 flex items-start gap-1 text-[12px] text-accent" data-answer>
-          <Check size={13} strokeWidth={2.25} class="mt-px shrink-0" />
-          <span class="min-w-0 break-words">{answerText(m.answer)}</span>
-        </div>
-      {:else if m.buttons?.length}
-        <div class="mt-2 space-y-1">
-          {#each m.buttons as row, r (r)}
-            <div class="flex gap-1">
-              {#each row as b (b)}
-                <button
-                  class="flex-1 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition-colors
-                    {chosen === b ? 'border-accent bg-accent text-panel' : 'border-line bg-panel/60 hover:border-accent/60'}
-                    disabled:cursor-default {m.answer && chosen !== b ? 'opacity-45' : ''}"
-                  disabled={!!m.answer}
-                  onclick={() => answer(m, 'button', b)}
-                >{b}</button>
-              {/each}
-            </div>
-          {/each}
-        </div>
-      {/if}
+      <MsgButtons {m} />
 
       {#if m.select && !m.answer}
         {@const sel = (chosen as string[] | undefined) ?? picks}

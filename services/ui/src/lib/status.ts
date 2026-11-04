@@ -53,6 +53,8 @@ export type NeedsEntry = {
   item: WaitingItem;
   /** changes when the host replaces its status, so per-item UI state starts fresh */
   key: string;
+  /** when the host last wrote its status (the item's time in the bell) */
+  at: string | null;
 };
 
 /** Every waiting item across hosts, in host order, then item order. Dismissed items are left
@@ -66,6 +68,7 @@ export const needsYou = (hosts: StatusHost[]): NeedsEntry[] =>
         index,
         item,
         key: `${h.name}:${h.status_at}:${index}`,
+        at: h.status_at,
       }))
       .filter((e) => !e.item.dismissed),
   );
@@ -81,6 +84,7 @@ export const arrived = (prev: Set<string> | null, next: string[]) =>
 /** The fields of a message that decide its card style and its place in the bell. */
 export type ActionMsg = {
   id: number;
+  created_at?: string;
   direction?: string;
   kind?: string;
   reply_to?: number | null;
@@ -151,6 +155,10 @@ export function bellTarget(e: BellEntry<ActionMsg>): number | null {
   const m = /^#?w?(\d+)$/.exec(e.item.ref?.trim() ?? '');
   return m ? Number(m[1]) : null;
 }
+
+/** The time a bell card shows: an action's message time, a waiting item's status time. */
+export const bellTime = (e: BellEntry<ActionMsg>): string | null =>
+  (e.kind === 'action' ? e.msg.created_at : e.at) || null;
 
 /** Identity of each open bell entry, for the pulse when a new one arrives. */
 export const bellKeys = (entries: BellEntry<ActionMsg>[]) =>

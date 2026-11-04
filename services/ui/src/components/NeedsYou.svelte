@@ -6,6 +6,7 @@
     bellOpen,
     bellTabs,
     bellTarget,
+    bellTime,
     buttonState,
     canReply,
     dueOf,
@@ -17,7 +18,9 @@
   } from '../lib/status';
   import { openLink, store, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
-  import { plain } from '../lib/util';
+  import { clock, plain } from '../lib/util';
+  import MsgButtons from './MsgButtons.svelte';
+  import MsgItems from './MsgItems.svelte';
 
   // dismiss: the action leaves the bell on every device (still answerable in the chat)
   let dismissing = $state<Record<number, boolean>>({});
@@ -101,17 +104,6 @@
     }
   }
 
-  async function choose(key: string, m: Msg, label: string) {
-    if (pending[key]) return;
-    pending[key] = label;
-    try {
-      await api.answer(m.id, 'button', label); // the hub drops the card once answered
-    } catch (err) {
-      delete pending[key];
-      toast(String(err));
-    }
-  }
-
   // per item key: label of a tap in flight (shows at once), reply draft, reply in flight
   let pending = $state<Record<string, string>>({});
   let drafts = $state<Record<string, string>>({});
@@ -141,6 +133,11 @@
     }
   }
 </script>
+
+{#snippet time(e: BellEntry<Msg>)}
+  {@const at = bellTime(e)}
+  {#if at}<time class="shrink-0 tabular-nums opacity-80" datetime={at} title={new Date(at).toLocaleString()}>{clock(at)}</time>{/if}
+{/snippet}
 
 {#if store.needs}
   <div class="fixed inset-0 z-30" role="presentation" onclick={close}></div>
@@ -199,6 +196,7 @@
             <span class="truncate font-medium">{e.host}</span>
             {#if !e.online}<span class="shrink-0 opacity-70">· offline</span>{/if}
             <Bell size={10} class="shrink-0 text-busy" aria-label="Action" />
+            {@render time(e)}
             {#if d.due}
               <span class="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-busy/12 px-1.5 py-px text-busy" title="Due {d.due}">
                 <CalendarClock size={10} class="shrink-0" /><span class="truncate">{d.due}</span>
@@ -219,19 +217,9 @@
             <span class="line-clamp-3 min-w-0 flex-1">{plain(m.html) || m.text}</span>
             <ChevronRight size={13} class="mt-px shrink-0 text-mute" />
           </button>
-          {#if flat(m).length}
-            <div class="mt-1.5 flex flex-wrap gap-1">
-              {#each flat(m) as b (b)}
-                {@const sel = pending[e.key]}
-                <button
-                  class="rounded-full border px-2.5 py-0.5 text-[11.5px] transition-colors
-                    {sel === b ? 'border-accent bg-accent text-panel' : sel ? 'border-line text-mute opacity-45' : 'border-line hover:border-accent/60 hover:text-accent'}"
-                  disabled={!!sel}
-                  onclick={() => choose(e.key, m, b)}
-                >{b}{sel === b ? ' …' : ''}</button>
-              {/each}
-            </div>
-          {/if}
+          <!-- the message's own buttons and items, answered right here like in the chat -->
+          <MsgButtons {m} />
+          {#if m.items?.length}<MsgItems {m} />{/if}
         </article>
         {:else}
         {@const d = dueOf(e.item, store.now)}
@@ -246,6 +234,7 @@
             >{e.host.slice(0, 2)}</span>
             <span class="truncate font-medium">{e.host}</span>
             {#if !e.online}<span class="shrink-0 opacity-70">· offline</span>{/if}
+            {@render time(e)}
             {#if d.due}
               <span
                 class="ml-auto flex max-w-[55%] min-w-0 shrink-0 items-center gap-1 rounded-full px-1.5 py-px

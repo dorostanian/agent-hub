@@ -10,6 +10,7 @@ import {
   inBellTab,
   pickBellTab,
   bellTarget,
+  bellTime,
   buttonState,
   canReply,
   cardKind,
@@ -525,4 +526,13 @@ test('bell tab pick: saved tab while it has cards, else all', () => {
   assert.equal(pickBellTab('personal', tabs), 'all');
   assert.equal(pickBellTab(null, tabs), 'all');
   assert.equal(pickBellTab('all', tabs), 'all');
+});
+
+test('bell time: an action shows its message time, a waiting item its status time', () => {
+  const hs = [
+    { name: 'bmw', online: true, status_at: '2026-11-04T09:15:00Z', status_waiting: [item('Sign')], actions: [act(5, { created_at: '2026-11-04T08:00:00Z' })] },
+    { name: 'idle', online: true, status_at: null, status_waiting: [item('No time')], actions: [act(6)] },
+  ];
+  const at = Object.fromEntries(bell(hs, NOW).map((e) => [e.key, bellTime(e)]));
+  assert.deepEqual(at, { 'bmw:2026-11-04T09:15:00Z:0': '2026-11-04T09:15:00Z', a5: '2026-11-04T08:00:00Z', 'idle:null:0': null, a6: null });
 });

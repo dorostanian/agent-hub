@@ -164,6 +164,10 @@ function upsertMsg(m: Msg) {
     const next = bumpThread(threads[ti], m);
     if (next !== threads[ti]) store.threads[m.host] = sortThreads(threads.map((t, j) => (j === ti ? next : t)));
   }
+  // the bell's copy of an action follows it, so an item answered there shows as answered
+  const acts = store.hosts.find((h) => h.name === m.host)?.actions;
+  const ai = acts?.findIndex((x) => x.id === m.id) ?? -1;
+  if (acts && ai >= 0) acts[ai] = m;
   const list = store.messages[m.host];
   if (!list) return;
   const i = list.findIndex((x) => x.id === m.id);
