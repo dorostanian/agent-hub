@@ -197,3 +197,8 @@ export function swipe(node: HTMLElement, opts: { move: (dx: number) => void; end
     },
   };
 }
+
+/** Show the "to the last message" button once the list is scrolled this far up from the bottom. */
+export const JUMP_PX = 240;
+export const awayFromBottom = (scrollHeight: number, scrollTop: number, clientHeight: number, px = JUMP_PX) =>
+  scrollHeight - scrollTop - clientHeight > px;

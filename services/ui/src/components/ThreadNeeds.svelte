@@ -2,7 +2,8 @@
   import { Bell, CalendarClock, Check, ChevronDown, ChevronRight, ChevronUp, Hand, Hourglass, X } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { bell, bellTarget, bellTime, dueOf, type BellEntry } from '../lib/status';
-  import { needLabel, stickyCards, stickyExpanded, threadNeeds, type Sticky } from '../lib/sticky';
+  import { escCollapses, needLabel, stickyCards, stickyExpanded, threadNeeds, type EscFrom, type Sticky } from '../lib/sticky';
+  import { menu } from '../lib/menu.svelte';
   import { currentHost, openLink, store, toast, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { clock, plain } from '../lib/util';
@@ -54,6 +55,24 @@
     if (e.kind === 'action' && alertOnly(e.msg)) api.actionDone(e.msg.id).catch((err) => toast(String(err)));
   }
 
+  // Escape collapses the open strip to its bar. Capture phase, so the state is read before
+  // other handlers act (the composer clears its text, App closes panels); the collapse waits
+  // until the key is handled, so one another handler swallowed (recorder, menu) is left alone
+  function escFrom(t: HTMLElement): EscFrom {
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable) return 'none';
+    if (t.id === 'composer-input' && !(t as HTMLTextAreaElement).value && !store.replyTo) return 'composer';
+    return 'field';
+  }
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !expanded || !host || !cards.length) return;
+    const overlay =
+      !!(store.palette || store.search || store.help || store.settings || store.agent || store.sidebar || store.needs || menu.open) ||
+      !!document.querySelector('[aria-modal="true"]');
+    const from = escFrom(e.target as HTMLElement);
+    if (!escCollapses(true, overlay, from)) return;
+    setTimeout(() => escCollapses(expanded, false, from, e.defaultPrevented) && (toggled = false));
+  }
+
   async function dismiss(e: BellEntry<Msg>) {
     if (hidden[e.key]) return;
     hidden[e.key] = true;
@@ -66,6 +85,8 @@
     }
   }
 </script>
+
+<svelte:window onkeydowncapture={onKey} />
 
 {#snippet meta(x: Sticky<BellEntry<Msg>>)}
   {@const e = x.e}

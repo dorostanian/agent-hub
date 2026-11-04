@@ -45,7 +45,7 @@
   });
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (open = false)} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && open && (e.preventDefault(), (open = false))} />
 
 {#if host}
   <div class="relative shrink-0 px-3 md:px-6">

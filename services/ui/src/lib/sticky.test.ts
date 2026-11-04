@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bell } from './status.ts';
-import { ANSWERED_MS, needLabel, stickyCards, stickyExpanded, stickyKey, threadNeeds, type Sticky } from './sticky.ts';
+import { ANSWERED_MS, escCollapses, needLabel, stickyCards, stickyExpanded, stickyKey, threadNeeds, type Sticky } from './sticky.ts';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 const item = (text: string, extra = {}) => ({ text, buttons: ['Yes', 'No'], answer: null, ...extra });
@@ -65,4 +65,13 @@ test('sticky open: few cards open by themselves, many start collapsed, a toggle 
   assert.equal(stickyExpanded(1, false), false);
   assert.equal(needLabel(1), '1 needs you');
   assert.equal(needLabel(4), '4 need you');
+});
+
+test('escCollapses: only an open strip, nothing above it, not from a field that keeps its Escape', () => {
+  assert.equal(escCollapses(true, false, 'none'), true);
+  assert.equal(escCollapses(true, false, 'composer'), true); // empty composer, no quote
+  assert.equal(escCollapses(false, false, 'none'), false); // already collapsed
+  assert.equal(escCollapses(true, true, 'none'), false); // a panel, dialog or menu closes first
+  assert.equal(escCollapses(true, false, 'field'), false); // composer text or quote, rename box, search
+  assert.equal(escCollapses(true, false, 'none', true), false); // swallowed, e.g. recorder cancel
 });

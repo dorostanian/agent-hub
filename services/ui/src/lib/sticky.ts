@@ -55,3 +55,13 @@ export const stickyExpanded = (open: number, toggled: boolean | null) => toggled
 
 /** "1 needs you", "3 need you" */
 export const needLabel = (n: number) => `${n} ${n === 1 ? 'needs' : 'need'} you`;
+
+/** Where an Escape keypress came from, for the strip: no text field, the composer while empty
+ * and without a quoted reply, or any other field (or a composer with text or a quote). */
+export type EscFrom = 'none' | 'composer' | 'field';
+
+/** Escape collapses the open strip unless something else takes it: a panel, dialog or menu
+ * above the chat (`overlay`), a text field that keeps its own Escape, or a handler that
+ * swallowed it (`prevented`, e.g. the voice recorder cancelling). */
+export const escCollapses = (expanded: boolean, overlay: boolean, from: EscFrom, prevented = false) =>
+  expanded && !overlay && from !== 'field' && !prevented;
