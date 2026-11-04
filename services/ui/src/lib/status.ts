@@ -99,6 +99,8 @@ export type ActionMsg = {
   select?: unknown;
   answer?: unknown;
   items?: WaitingItem[] | null;
+  /** the thread it belongs to; null = none */
+  thread_id?: number | null;
 };
 
 /** An action still waiting on the user: not done and not past its deadline. */

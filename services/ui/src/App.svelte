@@ -17,6 +17,7 @@
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import StatusLine from './components/StatusLine.svelte';
+  import ThreadNeeds from './components/ThreadNeeds.svelte';
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
   import { PanelLeftOpen } from '@lucide/svelte';
@@ -108,6 +109,7 @@
         <ThreadTabs />
         <PinnedBar />
         <Messages />
+        <ThreadNeeds />
         <StatusLine />
         <Composer />
       {:else}
