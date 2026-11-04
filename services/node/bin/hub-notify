@@ -4,6 +4,7 @@
   hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]]
              [--items '<json>'] [--voice] [--action [--due "<ISO datetime>"]]
              [--thread t<id>|"<title>"] [--file PATH ...]
+  hub-notify --done w<id> [w<id> ...]
 
 html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
 HTML: b, i, u, s, code, pre, blockquote, a, table/tr/th/td (td class "best", "l") and colored
@@ -21,6 +22,8 @@ It needs --items with 2+ buttons and "input": true on every item (or a --form)
 until answered, replied to or opened there. --due sets its deadline (no offset = this machine's
 local time); it leaves the bell once the deadline has passed. Without --action, buttons are an
 inline question that never shows in the bell.
+--done w<id>: close your own --action message(s) so they leave the bell, e.g. when the user
+answered in a typed message instead of on the ask, or the ask is obsolete.
 --thread: the thread for this message: t5 (also #t5 or 5) or a title (found or created, ignoring
 case). Naming a thread also sorts the message it replies to when that one is still Unsorted.
 Without it the message lands in the thread of the message it replies to.
@@ -193,6 +196,12 @@ def parse(argv: list[str]) -> dict:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--done"]:
+        if len(sys.argv) < 3:
+            sys.exit("usage: hub-notify --done w<id> [w<id> ...]")
+        for value in sys.argv[2:]:
+            post("/done", {"id": msg_id(value)})
+        sys.exit(0)
     body = parse(sys.argv[1:])
     # uploads can take a while on a slow link
     print(post("/notify", body, timeout=300 if body.get("files") else 30)["id"])

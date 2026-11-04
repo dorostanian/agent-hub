@@ -123,6 +123,10 @@ class ReactIn(BaseModel):
     emoji: str
 
 
+class DoneIn(BaseModel):
+    id: int
+
+
 class StatusIn(BaseModel):
     html: str = ""
     waiting: list[dict] | None = None
@@ -1523,6 +1527,10 @@ class Node:
         @api.post("/react")
         async def react(body: ReactIn):
             return await forward("POST", "/react", body)
+
+        @api.post("/done")
+        async def done(body: DoneIn):
+            return await forward("POST", f"/messages/{body.id}/done")
 
         @api.post("/status")
         async def status(body: StatusIn):

@@ -85,3 +85,15 @@ def test_dismiss_action_with_buttons(client, app):
     # still answerable in the chat after leaving the bell
     r = client.post(f"/api/messages/{m['id']}/answer", json={"type": "button", "value": "Ignore"})
     assert r.status_code == 200 and bell(client) == [other["id"]]
+
+
+def test_node_closes_own_action(client):
+    m = notify(client, action=True)
+    other = notify(client, action=True)
+    r = client.post(f"{N}/messages/{m['id']}/done")
+    assert r.status_code == 200 and r.json()["done_at"] and bell(client) == [other["id"]]
+    assert client.post(f"{N}/messages/{m['id']}/done").status_code == 200
+    assert client.post(f"{N}/messages/{notify(client)['id']}/done").status_code == 404
+    # another node cannot close it
+    client.post("/api/nodes/other-node/register", json={})
+    assert client.post(f"/api/nodes/other-node/messages/{other['id']}/done").status_code == 404

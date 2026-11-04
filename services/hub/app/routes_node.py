@@ -17,6 +17,7 @@ from .core import (
     add_pin,
     clear_pins,
     clip,
+    close_action,
     delete_pin,
     edit_pin,
     enqueue,
@@ -236,6 +237,18 @@ async def seen(name: str, mid: int, request: Request, s: Session = Depends(get_d
         m.delivered_at = m.delivered_at or m.seen_at
     s.commit()
     publish_msg(request, m, h)
+    return msg_json(m, h.name)
+
+
+@router.post("/messages/{mid}/done")
+async def action_done(name: str, mid: int, request: Request, s: Session = Depends(get_db)):
+    """hub-notify --done: the assistant closes its own action message (answered in a typed
+    message, or obsolete); it leaves the "Needs you" bell like a dismiss there."""
+    h = node_host(s, name)
+    m = own_message(s, h, mid)
+    if m.direction != "out" or not m.action:
+        raise HTTPException(404, "action not found")
+    close_action(request, s, m, h)
     return msg_json(m, h.name)
 
 

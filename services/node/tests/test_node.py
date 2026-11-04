@@ -2225,6 +2225,20 @@ def test_hub_thread_args_and_output(tmp_path):
         ht.plan_arg('[{"title": "x", "ids": ["wx"]}]')
 
 
+def test_local_api_done(tmp_path):
+    from fastapi.testclient import TestClient
+
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append((req.method, req.url.path))
+        return httpx.Response(200, json={"id": 7})
+
+    api = TestClient(node_with(tmp_path, handler).local_api(), base_url="http://127.0.0.1:8791")
+    assert api.post("/done", json={"id": 7}).json() == {"id": 7}
+    assert seen == [("POST", "/api/nodes/n1/messages/7/done")]
+
+
 def test_local_api_threads(tmp_path):
     from fastapi.testclient import TestClient
 
