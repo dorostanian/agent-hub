@@ -99,6 +99,16 @@ test('pre, table and blockquote stay whole, newlines inside are kept', () => {
   assert.equal(layout(`x${t}y`), `<div class="ln">x</div>${t}<div class="ln">y</div>`);
 });
 
+test('a table from a markdown pipe table (hub render) stays one block with its classes', () => {
+  const t =
+    '<table><thead><tr><th>Setup</th><th>PnL</th><th class="l">Note</th></tr></thead>' +
+    '<tbody><tr><td>E alone</td><td>71.0k</td><td class="l good">best</td></tr></tbody></table>';
+  assert.equal(layout(`📊 <b>Runs</b>${t}next`), `<div class="ln">📊 <b>Runs</b></div>${t.replace('<table>', '<table class="s2">')}<div class="ln">next</div>`);
+  assert.equal(layout(`a\n\n${t}`), `<div class="ln">a</div>${t.replace('<table>', '<table class="s3">')}`);
+  const out = layout(`1. Results:\n${t}\n2. Next`);
+  assert.ok(out.includes(`<span class="mk">1. </span>Results:${t}</div>`));
+});
+
 test('nested blockquotes stay one block', () => {
   const q = '<blockquote>a<blockquote>b\nc</blockquote>d</blockquote>';
   assert.equal(layout(q), q);

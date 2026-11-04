@@ -49,6 +49,10 @@ BLOCK_TAG = re.compile(r"\s*<(/?)(ul|ol|li|p)\b[^>]*>\s*", re.I)
 # plain-text views: a block end is a line break and a cell end a space, so words stay apart
 BREAK = re.compile(r"<br\s*/?>|</?(?:p|li|tr|table|blockquote|pre|div)\b[^>]*>", re.I)
 CELL = re.compile(r"</t[dh]>", re.I)
+# markdown pipe tables: a header row, a |---|:--:| separator row, then body rows
+PRE_PART = re.compile(r"(<pre\b.*?</pre>)", re.S | re.I)
+PIPE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+NUMBER = re.compile(r"^[~≈<>±+\-−$€£]*\s*[\d.,]+\s*[%kKmMbBx×hds]?$|^[-–—]$|^$")
 
 
 def markdownish(text: str) -> str:
@@ -63,6 +67,65 @@ def markdownish(text: str) -> str:
     out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out)
     out = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r'<a href="\2">\1</a>', out)
     return out
+
+
+def pipe_cells(line: str) -> list[str]:
+    line = line.strip()
+    line = line[1:] if line.startswith("|") else line
+    line = line[:-1] if line.endswith("|") and not line.endswith("\\|") else line
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line)]
+
+
+def pipe_table(head: str, sep: str, body: list[str]) -> str:
+    """One markdown pipe table as <table>: the label column and text columns align left
+    (class "l"), number columns right; `:--` / `--:` in the separator row decide when given."""
+    names = pipe_cells(head)
+    n = len(names)
+    rows = [(pipe_cells(r) + [""] * n)[:n] for r in body]
+    left = []
+    for i, spec in enumerate((pipe_cells(sep) + ["---"] * n)[:n]):
+        if spec.endswith(":") and not spec.startswith(":"):
+            left.append(False)
+        elif spec.startswith(":") and not spec.endswith(":"):
+            left.append(True)
+        else:
+            left.append(any(not NUMBER.match(re.sub(r"<[^>]+>", "", r[i])) for r in rows))
+
+    def tr(cells: list[str], tag: str) -> str:
+        return (
+            "<tr>"
+            + "".join(
+                f'<{tag} class="l">{c}</{tag}>' if i and left[i] else f"<{tag}>{c}</{tag}>"
+                for i, c in enumerate(cells)
+            )
+            + "</tr>"
+        )
+
+    body_html = "".join(tr(r, "td") for r in rows)
+    return f"<table><thead>{tr(names, 'th')}</thead><tbody>{body_html}</tbody></table>"
+
+
+def pipe_tables(text: str) -> str:
+    """Markdown pipe tables outside <pre> as <table>."""
+    if "|" not in text:
+        return text
+    parts = PRE_PART.split(text)
+    for k in range(0, len(parts), 2):
+        lines = parts[k].split("\n")
+        out: list[str] = []
+        i = 0
+        while i < len(lines):
+            if "|" in lines[i] and i + 1 < len(lines) and PIPE_SEP.match(lines[i + 1]):
+                j = i + 2
+                while j < len(lines) and "|" in lines[j] and lines[j].strip():
+                    j += 1
+                out.append(pipe_table(lines[i], lines[i + 1], lines[i + 2 : j]))
+                i = j
+            else:
+                out.append(lines[i])
+                i += 1
+        parts[k] = "\n".join(out)
+    return "".join(parts)
 
 
 def blocks_to_lines(text: str) -> str:
@@ -95,11 +158,8 @@ def blocks_to_lines(text: str) -> str:
 
 
 def render(text: str) -> str:
-    raw = (
-        TABLE_EDGE.sub("", TABLE_GAP.sub(r"\1", blocks_to_lines(text)))
-        if HTML_HINT.search(text)
-        else markdownish(text)
-    )
+    raw = blocks_to_lines(text) if HTML_HINT.search(text) else markdownish(text)
+    raw = TABLE_EDGE.sub("", TABLE_GAP.sub(r"\1", pipe_tables(raw)))
     return nh3.clean(
         raw,
         tags=TAGS,

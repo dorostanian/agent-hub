@@ -9,7 +9,8 @@ html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints
 HTML: b, i, u, s, code, pre, blockquote, a, table/tr/th/td (td class "best", "l") and colored
 highlights: <span class="good|bad|warn|info"> colors text, <mark class="..."> tints the
 background (plain <mark> is amber), the same classes color a cell. Other tags, classes and
-styles are dropped (assistant/rules.md, Format).
+styles are dropped (assistant/rules.md, Format). A markdown pipe table (header, |---| row,
+rows) becomes a table too.
 Form spec: {"title": "...", "submit": "Send", "fields": [{"name": "qty", "label": "Qty",
 "type": "text|textarea|number|select|multiselect|date|toggle", "options": [...], "required": true,
 "default": ..., "placeholder": "..."}]}

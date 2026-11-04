@@ -377,6 +377,34 @@ def test_render_keeps_tables_without_gaps():
     assert out == "<b>t</b><table><tbody><tr><td>1</td></tr></tbody></table>next"
 
 
+def test_render_turns_markdown_pipe_tables_into_tables():
+    from app.render import render
+
+    # t4: results came through as raw pipes or <pre> text; a pipe table is a real table now
+    md = (
+        "**Runs**\n| Setup | Legs | PnL | Note |\n|---|---|--:|:--|\n"
+        "| E alone | 24 | 71.0k | 12 |\n| Fast | - | $5,563 | flat |\n\nnext"
+    )
+    head = '<tr><th>Setup</th><th>Legs</th><th>PnL</th><th class="l">Note</th></tr>'
+    rows = (
+        '<tr><td>E alone</td><td>24</td><td>71.0k</td><td class="l">12</td></tr>'
+        '<tr><td>Fast</td><td>-</td><td>$5,563</td><td class="l">flat</td></tr>'
+    )
+    table = f"<table><thead>{head}</thead><tbody>{rows}</tbody></table>"
+    assert render(md) == f"<b>Runs</b>{table}\nnext"
+    # in an HTML message too, text columns align left, short rows are padded, \\| is a pipe
+    out = render("<b>t</b>\na | b\n:-- | ---\nx \\| y | ok\nz\n")
+    assert out == (
+        '<b>t</b><table><thead><tr><th>a</th><th class="l">b</th></tr></thead><tbody>'
+        '<tr><td>x | y</td><td class="l">ok</td></tr></tbody></table>z\n'
+    )
+    # no separator row: not a table; inside <pre> it stays text
+    assert render("a | b\nc | d") == "a | b\nc | d"
+    pre = "<pre>| a | b |\n|---|---|\n| 1 | 2 |</pre>"
+    assert render(f"<b>t</b>{pre}") == f"<b>t</b>{pre}"
+    assert render("```\n| a | b |\n|---|---|\n```") == "<pre>| a | b |\n|---|---|</pre>"
+
+
 def test_render_keeps_colored_highlights_from_a_fixed_class_set():
     from app.render import plain, render
 
