@@ -65,6 +65,17 @@ class MediaFiles(StaticFiles):
         return r
 
 
+class UIFiles(StaticFiles):
+    """The app. Its HTML (and sw.js) is checked with the hub on every load, so a reload always
+    gets the latest build; the hashed bundles under /assets can be cached as usual."""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        r = super().file_response(full_path, stat_result, scope, status_code)
+        if str(full_path).endswith((".html", "sw.js")):
+            r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
 def migrate(db_url: str) -> None:
     cfg = Config()
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
@@ -155,7 +166,7 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
         return PlainTextResponse(text, headers={"Cache-Control": "no-store"})
 
     if static.is_dir():
-        app.mount("/", StaticFiles(directory=static, html=True), name="ui")
+        app.mount("/", UIFiles(directory=static, html=True), name="ui")
     return app
 
 

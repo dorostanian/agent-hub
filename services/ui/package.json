@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --experimental-strip-types --test src/lib/*.test.ts"
+    "test": "node --experimental-strip-types --test --test-force-exit src/lib/*.test.ts"
   },
   "devDependencies": {
     "@lucide/svelte": "^1.63.0",

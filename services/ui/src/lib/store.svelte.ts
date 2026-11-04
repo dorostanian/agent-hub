@@ -11,6 +11,7 @@ import { hitView } from './search';
 import { loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
+import { bundleOf, isNewBuild } from './build';
 import type { Ref, RefOpts } from './links';
 import type { AppLink, Command, Host, Msg, Thread, View } from './types';
 
@@ -536,6 +537,7 @@ function connect() {
     if (store.current) await loadMessages(store.current);
     reportPresence();
     resyncPush().catch(() => {});
+    checkBuild();
   };
   src.onerror = () => {
     store.connected = false;
@@ -571,6 +573,21 @@ function onDeleted(d: { host: string; ids: number[] }) {
   if (store.replyTo?.host === d.host && d.ids.includes(store.replyTo.id)) store.replyTo = null;
 }
 
+// an open tab or installed app keeps the build it loaded, so after a hub update it reloads into
+// the new one: at once when it is opened again or nobody is looking, else the next time it is left
+let newBuild = false;
+async function checkBuild(now = false) {
+  if (newBuild) return;
+  const running = bundleOf(document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src);
+  try {
+    const r = await fetch('/', { cache: 'no-store' });
+    if (r.ok && isNewBuild(running, await r.text())) newBuild = true;
+  } catch {
+    return;
+  }
+  if (newBuild && (now || document.visibilityState === 'hidden')) location.reload();
+}
+
 /** Once at startup; the data comes with start() after the PIN lock says this device is open. */
 export function init() {
   unlockAudio();
@@ -580,9 +597,12 @@ export function init() {
     deepLink = location.href;
   }
   document.addEventListener('visibilitychange', () => {
+    if (newBuild) return location.reload();
     markReadSoon();
     reportPresence();
+    if (document.visibilityState === 'visible') checkBuild(true);
   });
+  window.addEventListener('blur', () => newBuild && location.reload());
   window.addEventListener('focus', reportPresence);
   window.addEventListener('blur', reportPresence);
   window.addEventListener('pagehide', reportPresence);

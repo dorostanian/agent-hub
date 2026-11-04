@@ -77,6 +77,10 @@ def test_open_paths_and_static_shell(tmp_path, monkeypatch):
     with TestClient(app, base_url="http://127.0.0.1:8790") as c:
         for path in ("/", "/sw.js", "/manifest.webmanifest", "/icon-192.png", "/healthz"):
             assert c.get(path, headers=BROWSER).status_code == 200, path
+        # the app shell is revalidated on every load, so a reload picks up a new build
+        assert c.get("/", headers=BROWSER).headers["cache-control"] == "no-cache"
+        assert c.get("/sw.js", headers=BROWSER).headers["cache-control"] == "no-cache"
+        assert "cache-control" not in c.get("/icon-192.png", headers=BROWSER).headers
         assert c.get("/api/auth/status").json() == {
             "pin_set": False,
             "unlocked": False,
