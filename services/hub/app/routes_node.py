@@ -39,6 +39,7 @@ from .core import (
     queue_effort,
     set_first_pin,
     sse,
+    summary_json,
     thread_by_heading,
     thread_by_title,
     thread_json,
@@ -69,6 +70,7 @@ from .schemas import (
     RegisterIn,
     StateIn,
     StatusIn,
+    SummaryIn,
     SystemIn,
     TranscriptIn,
 )
@@ -419,6 +421,21 @@ async def node_note(name: str, tid: int, body: NoteIn, s: Session = Depends(get_
     return {"id": t.id, "title": t.title, "note": t.note}
 
 
+@router.put("/threads/{tid}/summary")
+async def node_summary(
+    name: str, tid: int, body: SummaryIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread summary: replace the thread's summary ("" clears it); every device gets it
+    with the thread list."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    t.summary = " ".join(body.summary.split())
+    t.summary_at = now() if t.summary else None
+    s.commit()
+    publish_threads(request, s, h)
+    return summary_json(t)
+
+
 @router.put("/threads/{tid}/pin")
 async def node_pin(
     name: str, tid: int, body: PinIn, request: Request, s: Session = Depends(get_db)
@@ -502,6 +519,8 @@ async def node_context(
         "id": t.id,
         "title": t.title,
         "note": t.note,
+        "summary": t.summary,
+        "summary_at": iso(t.summary_at),
         "pins": pins,
         # older nodes read one pin
         "pin": "\n".join(p["text"] for p in pins),

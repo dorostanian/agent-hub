@@ -290,6 +290,8 @@ def threads_json(s: Session, h: Host) -> list[dict]:
             "last_out_id": last_out_id,
             "count": count,
             "pins": pins.get(t.id, []),
+            "summary": t.summary,
+            "summary_at": iso(t.summary_at),
         }
         for t, last_id, last_out_id, count, last_at in rows
     ]
@@ -319,6 +321,8 @@ def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) ->
         p.thread_id, p.pos = target.id, after + i
     if not target.note and t.note:
         target.note = t.note
+    if not target.summary and t.summary:
+        target.summary, target.summary_at = t.summary, t.summary_at
     s.flush()
     s.delete(t)
     s.commit()
@@ -357,6 +361,15 @@ def pin_json(p: ThreadPin) -> dict:
         "message_id": p.message_id,
         "created_at": iso(p.created_at),
         "updated_at": iso(p.updated_at),
+    }
+
+
+def summary_json(t: Thread) -> dict:
+    return {
+        "id": t.id,
+        "title": t.title,
+        "summary": t.summary,
+        "summary_at": iso(t.summary_at),
     }
 
 

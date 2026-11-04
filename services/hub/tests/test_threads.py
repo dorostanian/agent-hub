@@ -1,4 +1,12 @@
+import sqlite3
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+
 from tests.conftest import drain
+
+ROOT = Path(__file__).resolve().parent.parent
 
 N = "/api/nodes/test-node"
 H = "/api/hosts/test-node"
@@ -404,6 +412,49 @@ def test_message_filters(client):
     assert client.get(f"{H}/messages", params={"thread": "x"}).status_code == 422
 
 
+def test_node_thread_summary(client, app):
+    setup(client)
+    tax = new_thread(client, "Tax return")
+    assert (tax["summary"], tax["summary_at"]) == ("", None)
+    q = app.state.broker.subscribe()
+    url = f"{N}/threads/{tax['id']}/summary"
+    r = client.put(
+        url, json={"summary": "  Filing in May.\n  Waiting on the\nbank statement. "}
+    ).json()
+    assert (r["id"], r["title"], r["summary"]) == (
+        tax["id"],
+        "Tax return",
+        "Filing in May. Waiting on the bank statement.",
+    )
+    assert r["summary_at"].endswith("Z")
+    # every device gets it with the thread list
+    [(event, data)] = drain(q)
+    assert event == "threads" and data["threads"][0]["summary"] == r["summary"]
+    assert data["threads"][0]["summary_at"] == r["summary_at"]
+    ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 0}).json()
+    assert (ctx["summary"], ctx["summary_at"]) == (r["summary"], r["summary_at"])
+    assert client.put(url, json={"summary": "x" * 801}).status_code == 422
+    assert client.put(url, json={"summary": " "}).json()["summary_at"] is None
+    assert client.get(f"{H}/threads").json()[0]["summary"] == ""
+
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    assert (
+        client.put(f"{N}/threads/{theirs['id']}/summary", json={"summary": "x"}).status_code == 404
+    )
+
+
+def test_merge_keeps_the_target_summary_else_takes_the_merged_one(client):
+    setup(client)
+    tax, car, bike = (new_thread(client, t) for t in ("Tax", "Car", "Bike"))
+    client.put(f"{N}/threads/{tax['id']}/summary", json={"summary": "Tax filed."})
+    client.put(f"{N}/threads/{bike['id']}/summary", json={"summary": "Bike sold."})
+    r = client.post(f"/api/threads/{tax['id']}/merge", json={"into": car["id"]}).json()
+    assert r["summary"] == "Tax filed."
+    r = client.post(f"/api/threads/{car['id']}/merge", json={"into": bike["id"]}).json()
+    assert r["summary"] == "Bike sold."
+
+
 def test_node_thread_note_and_context(client):
     setup(client)
     tax = new_thread(client, "Tax return")
@@ -664,3 +715,26 @@ def test_migration_moves_each_pin_to_pin_one(tmp_path):
             (2, "", "", None),
             (3, "from a message", "user", 42),
         ]
+
+
+def test_migration_gives_threads_an_empty_summary(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0024")
+    with sqlite3.connect(db) as c:
+        c.execute(
+            "INSERT INTO hosts (name, created_at, master_state, status_html, agents, commands,"
+            " prefs, last_read_id) VALUES ('a', '2026-11-01', 'idle', '', '{}', '[]', '{}', 0)"
+        )
+        c.execute(
+            "INSERT INTO threads (host_id, title, created_at) VALUES (1, 'Tax', '2026-11-01')"
+        )
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT summary, summary_at FROM threads").fetchall() == [("", None)]
+    command.downgrade(cfg, "0024")
+    with sqlite3.connect(db) as c:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(threads)")]
+        assert "summary" not in cols and "summary_at" not in cols

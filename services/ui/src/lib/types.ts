@@ -158,6 +158,9 @@ export type Thread = {
   count: number;
   /** the thread's key facts, shown above its messages, in order */
   pins?: Pin[];
+  /** the assistant's short paragraph on the latest ~50 messages (hub-thread summary), and when */
+  summary?: string;
+  summary_at?: string | null;
 };
 
 /** One of a thread's pins. */

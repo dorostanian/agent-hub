@@ -174,6 +174,10 @@ class NoteIn(BaseModel):
     note: str
 
 
+class SummaryIn(BaseModel):
+    summary: str
+
+
 class PinIn(BaseModel):
     text: str = ""
     title: str = ""
@@ -1561,6 +1565,10 @@ class Node:
         @api.post("/threads/{tid}/note")
         async def thread_note(tid: int, body: NoteIn):
             return await forward("PUT", f"/threads/{tid}/note", body)
+
+        @api.post("/threads/{tid}/summary")
+        async def thread_summary(tid: int, body: SummaryIn):
+            return await forward("PUT", f"/threads/{tid}/summary", body)
 
         # hub-thread pin: the local API takes POST only, the hub gets the real method
         @api.get("/threads/{tid}/pins")

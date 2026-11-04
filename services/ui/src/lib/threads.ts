@@ -15,6 +15,13 @@ export function movePin(ids: readonly number[], from: number, to: number): numbe
   return out;
 }
 
+/** The summary a thread tab shows under the status line: its text and when the assistant wrote
+ * it; none for All, an empty summary or a thread not loaded. */
+export function summaryOf(t: Pick<Thread, 'summary' | 'summary_at'> | undefined): { text: string; at: string | null } | null {
+  const text = t?.summary?.trim();
+  return text ? { text, at: t?.summary_at || null } : null;
+}
+
 /** "1 pin", "3 pins" */
 export const pinCount = (n: number) => `${n} ${n === 1 ? 'pin' : 'pins'}`;
 

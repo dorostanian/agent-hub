@@ -18,6 +18,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import StatusLine from './components/StatusLine.svelte';
   import ThreadNeeds from './components/ThreadNeeds.svelte';
+  import ThreadSummary from './components/ThreadSummary.svelte';
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
   import { PanelLeftOpen } from '@lucide/svelte';
@@ -111,6 +112,7 @@
         <Messages />
         <ThreadNeeds />
         <StatusLine />
+        <ThreadSummary />
         <Composer />
       {:else}
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">

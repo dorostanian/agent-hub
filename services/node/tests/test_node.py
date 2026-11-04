@@ -2256,6 +2256,7 @@ def test_local_api_threads(tmp_path):
     seen.clear()
     api.get("/threads/5/context", params={"limit": 0})
     api.post("/threads/5/note", json={"note": "next: pay"})
+    api.post("/threads/5/summary", json={"summary": "Paid."})
     api.get("/threads/5/pins")
     api.post("/threads/5/pins", json={"text": "VAT due 31 Oct", "title": "VAT"})
     api.post("/threads/5/pins", json={"message_id": 12})
@@ -2267,6 +2268,7 @@ def test_local_api_threads(tmp_path):
     assert seen == [
         ("GET", "/api/nodes/n1/threads/5/context", "before=0&limit=0", None),
         ("PUT", "/api/nodes/n1/threads/5/note", "", {"note": "next: pay"}),
+        ("PUT", "/api/nodes/n1/threads/5/summary", "", {"summary": "Paid."}),
         ("GET", pins, "", None),
         ("POST", pins, "", {"text": "VAT due 31 Oct", "title": "VAT", "message_id": None}),
         ("POST", pins, "", {"text": "", "title": "", "message_id": 12}),
@@ -2415,6 +2417,33 @@ def test_compact_from_the_app_asks_to_keep_threads(tmp_path, monkeypatch):
     monkeypatch.setattr(tmux, "is_opencode", lambda pane: True)
     asyncio.run(node.handle({"cmd": "raw", "text": "/compact"}))
     assert typed == [f"/compact {COMPACT_HINT}", "/compact focus on x", "/compact"]
+
+
+def test_hub_thread_summary():
+    ht = load_script("hub-thread")
+    a = ht.parse(["summary", "#t5", "Paid."])
+    assert (a.cmd, a.thread, a.text) == ("summary", 5, "Paid.")
+    calls = []
+    ht.post = lambda path, body: calls.append((path, body)) or {"id": 5, "title": "Car", **body}
+    ctx = {"summary": "", "summary_at": None}
+    ht.get = lambda path: calls.append((path, None)) or ctx
+    assert ht.run(ht.parse(["summary", "t5", " Lease signed.\n  Next: insurance. "])) == [
+        "t5 Car: summary set"
+    ]
+    assert ht.run(ht.parse(["summary", "t5", ""])) == ["t5 Car: summary cleared"]
+    assert ht.run(ht.parse(["summary", "t5"])) == ["(no summary)"]
+    ctx.update(summary="Lease signed.", summary_at="2026-11-04T10:30:00Z")
+    assert ht.run(ht.parse(["summary", "t5"])) == [
+        "Lease signed.",
+        "(updated 2026-11-04 10:30 UTC)",
+    ]
+    assert calls[:2] == [
+        ("/threads/5/summary", {"summary": "Lease signed. Next: insurance."}),
+        ("/threads/5/summary", {"summary": ""}),
+    ]
+    assert calls[2] == ("/threads/5/context?limit=0", None)
+    with pytest.raises(SystemExit, match="801 chars"):
+        ht.run(ht.parse(["summary", "t5", "x" * 801]))
 
 
 def test_hub_thread_note(monkeypatch):

@@ -95,6 +95,10 @@ class Thread(Base):
     # hub-thread note (2026-10-30): the assistant's running summary (decisions, open items, next
     # step), shown to it with the thread's latest messages when it comes back to the thread
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # hub-thread summary (2026-11-04): a short paragraph on the thread's latest ~50 messages,
+    # written by the assistant, shown to the user under the status line; summary_at: when
+    summary: Mapped[str] = mapped_column(Text, default="", server_default="")
+    summary_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class ThreadPin(Base):

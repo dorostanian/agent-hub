@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, unreadFirst, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, unreadFirst, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -174,4 +174,15 @@ test('movePin: one pin to a new place, the rest keep their order; out of range c
 test('pinCount: singular and plural', () => {
   assert.equal(pinCount(1), '1 pin');
   assert.equal(pinCount(3), '3 pins');
+});
+
+test('summary: text and time, none when empty or no thread', () => {
+  assert.deepEqual(summaryOf({ summary: ' Lease signed. ', summary_at: '2026-11-04T10:30:00Z' }), {
+    text: 'Lease signed.',
+    at: '2026-11-04T10:30:00Z',
+  });
+  assert.deepEqual(summaryOf({ summary: 'x' }), { text: 'x', at: null });
+  assert.equal(summaryOf({ summary: '  ', summary_at: null }), null);
+  assert.equal(summaryOf({}), null);
+  assert.equal(summaryOf(undefined), null);
 });

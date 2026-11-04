@@ -3,6 +3,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+# a thread summary (2 to 4 sentences), at most
+SUMMARY_MAX = 800
+
 
 class Command(BaseModel):
     name: str = Field(pattern=r"^[a-z0-9_-]{1,32}$")
@@ -70,6 +73,12 @@ class NoteIn(BaseModel):
     """hub-thread note: replaces the thread's note; "" clears it."""
 
     note: str = Field(max_length=600)
+
+
+class SummaryIn(BaseModel):
+    """hub-thread summary: replaces the thread's summary for the user; "" clears it."""
+
+    summary: str = Field(max_length=SUMMARY_MAX)
 
 
 class PinIn(BaseModel):
