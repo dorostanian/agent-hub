@@ -6,6 +6,9 @@ import {
   arrived,
   bell,
   bellKeys,
+  bellTabs,
+  inBellTab,
+  pickBellTab,
   bellTarget,
   buttonState,
   canReply,
@@ -493,4 +496,33 @@ test('status card while subagents run: goal and tasks, never an older Idle pin (
   // nothing running (or only scheduled jobs): the pin as is
   assert.equal(inFlight({ status_html: 'Idle', agents: { active: [active[0]] } }), null);
   assert.equal(inFlight({ status_html: 'Idle' }), null);
+});
+
+test('bell tabs: one per assistant with cards, sorted, open count; answered items count 0', () => {
+  const hs = [
+    { name: 'personal', online: true, status_at: 't2', actions: [act(7), act(9)] },
+    { name: 'bmw', online: true, status_at: 't1', status_waiting: [item('Old', { answer: 'Done' })], actions: [act(5)] },
+    { name: 'mondrio', online: true, status_at: 't3', status_waiting: [item('Done', { answer: 'Yes' })] },
+    { name: 'idle', online: true, status_at: null },
+  ];
+  const all = bell(hs, NOW);
+  assert.deepEqual(bellTabs(all), [
+    { host: 'bmw', open: 1 },
+    { host: 'mondrio', open: 0 },
+    { host: 'personal', open: 2 },
+  ]);
+  assert.deepEqual(bellTabs([]), []);
+  assert.deepEqual(
+    inBellTab(all, 'personal').map((e) => (e.kind === 'action' ? e.msg.id : e.item.text)),
+    [7, 9],
+  );
+  assert.equal(inBellTab(all, 'all').length, all.length);
+});
+
+test('bell tab pick: saved tab while it has cards, else all', () => {
+  const tabs = [{ host: 'bmw', open: 1 }];
+  assert.equal(pickBellTab('bmw', tabs), 'bmw');
+  assert.equal(pickBellTab('personal', tabs), 'all');
+  assert.equal(pickBellTab(null, tabs), 'all');
+  assert.equal(pickBellTab('all', tabs), 'all');
 });

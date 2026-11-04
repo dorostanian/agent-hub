@@ -125,6 +125,24 @@ export function bell<M extends ActionMsg>(hosts: (StatusHost & { actions?: M[] }
   });
 }
 
+export type BellTab = { host: string; open: number };
+
+/** Tabs of the "Needs you" popup: one per assistant with cards, by name, with its open count.
+ * Hosts with no cards get no tab. */
+export function bellTabs(entries: BellEntry<ActionMsg>[]): BellTab[] {
+  const by = new Map<string, number>();
+  for (const e of entries) by.set(e.host, (by.get(e.host) ?? 0) + (bellOpen(e) ? 1 : 0));
+  return [...by].map(([host, open]) => ({ host, open })).sort((a, b) => a.host.localeCompare(b.host));
+}
+
+/** The chosen tab if it still has cards, else 'all'. */
+export const pickBellTab = (saved: string | null, tabs: BellTab[]) =>
+  saved && tabs.some((t) => t.host === saved) ? saved : 'all';
+
+/** Cards of a tab: every card for 'all', else that host's. */
+export const inBellTab = <E extends { host: string }>(entries: E[], tab: string) =>
+  tab === 'all' ? entries : entries.filter((e) => e.host === tab);
+
 /** The chat message a bell card's title jumps to: for an action, the action message itself
  * (the card is a copy of it, not the message it replies to); for a waiting item, its `ref` when
  * that is a message id ("1458", "#w1458"), else none. */

@@ -1,7 +1,20 @@
 <script lang="ts">
-  import { ArrowUp, Bell, CalendarClock, CheckCheck, ChevronRight, CircleCheck, Hand, X } from '@lucide/svelte';
+  import { ArrowUp, Bell, CalendarClock, CheckCheck, ChevronRight, CircleCheck, Hand, Layers, X } from '@lucide/svelte';
   import { api } from '../lib/api';
-  import { bell, bellOpen, bellTarget, buttonState, canReply, dueOf, isOpen, type BellEntry, type NeedsEntry } from '../lib/status';
+  import {
+    bell,
+    bellOpen,
+    bellTabs,
+    bellTarget,
+    buttonState,
+    canReply,
+    dueOf,
+    inBellTab,
+    isOpen,
+    pickBellTab,
+    type BellEntry,
+    type NeedsEntry,
+  } from '../lib/status';
   import { openLink, store, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { plain } from '../lib/util';
@@ -19,7 +32,37 @@
     bell(store.hosts, store.now).filter((e) => (e.kind === 'action' ? !dismissing[e.msg.id] : !dropping[e.key])),
   );
   const open = $derived(entries.filter(bellOpen).length);
-  const actionIds = $derived(entries.flatMap((e) => (e.kind === 'action' ? [e.msg.id] : [])));
+
+  // one tab per assistant with cards, plus All; the last tab is kept per device
+  const TAB_KEY = 'needs-tab';
+  const saved = () => {
+    try {
+      return localStorage.getItem(TAB_KEY);
+    } catch {
+      return null;
+    }
+  };
+  let chosen = $state<string | null>(saved());
+  const tabs = $derived(bellTabs(entries));
+  const tab = $derived(pickBellTab(chosen, tabs));
+  const shown = $derived(inBellTab(entries, tab));
+  function pick(t: string) {
+    chosen = t;
+    try {
+      localStorage.setItem(TAB_KEY, t);
+    } catch {
+      /* private mode */
+    }
+  }
+  const tabCls = (on: boolean) =>
+    'flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] select-none transition-colors ' +
+    (on ? 'border-accent/40 bg-accent-soft text-ink' : 'border-line/70 text-mute hover:bg-line/40 hover:text-ink');
+  const countCls = (n: number) =>
+    'min-w-[15px] rounded-full px-1 text-center text-[9.5px] leading-[14px] font-semibold tabular-nums ' +
+    (n ? 'bg-danger/15 text-danger' : 'bg-line/60 text-mute');
+
+  // Dismiss all acts on the open tab only
+  const actionIds = $derived(shown.flatMap((e) => (e.kind === 'action' ? [e.msg.id] : [])));
   const close = () => (store.needs = null);
 
   const flat = (m: Msg) => (m.buttons ?? []).flat();
@@ -113,15 +156,38 @@
       {#if actionIds.length > 1}
         <button
           class="ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-mute hover:bg-line/50 hover:text-ink"
-          title="Dismiss every action message"
+          title={tab === 'all' ? 'Dismiss every action message' : `Dismiss every action message from ${tab}`}
           onclick={() => dismiss(actionIds)}
         ><CheckCheck size={12} /> Dismiss all</button>
       {/if}
       <button class="-mr-1 {actionIds.length > 1 ? '' : 'ml-auto'} rounded-md p-1 text-mute hover:bg-line/50" onclick={close} aria-label="Close"><X size={14} /></button>
     </div>
 
+    {#if tabs.length}
+      <nav class="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line/70 px-2.5 py-1.5" aria-label="Assistants">
+        <button class={tabCls(tab === 'all')} aria-current={tab === 'all' ? 'page' : undefined} onclick={() => pick('all')} title="Every assistant">
+          <Layers size={11} class="shrink-0" /> All <span class={countCls(open)}>{open}</span>
+        </button>
+        {#each tabs as t (t.host)}
+          <button
+            class={tabCls(tab === t.host)}
+            aria-current={tab === t.host ? 'page' : undefined}
+            onclick={() => pick(t.host)}
+            title="{t.host}: {t.open} open"
+            data-needs-tab={t.host}
+          >
+            <span
+              class="flex size-3.5 shrink-0 items-center justify-center rounded bg-raised text-[7.5px] font-semibold text-accent uppercase ring-1 ring-line"
+            >{t.host.slice(0, 2)}</span>
+            <span class="max-w-[110px] truncate">{t.host}</span>
+            <span class={countCls(t.open)}>{t.open}</span>
+          </button>
+        {/each}
+      </nav>
+    {/if}
+
     <div class="scroll-thin min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-2.5">
-      {#each entries as e (e.key)}
+      {#each shown as e (e.key)}
         {#if e.kind === 'action'}
         {@const m = e.msg}
         {@const d = dueOf({ text: '', buttons: [], answer: null, due: m.due }, store.now)}
