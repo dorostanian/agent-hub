@@ -9,6 +9,7 @@
   import { menu } from '../lib/menu.svelte';
   import { loadDraft, saveDraft } from '../lib/drafts';
   import { attachments } from '../lib/attachments';
+  import { recallKey, sentTexts } from '../lib/recall';
   import Icon from './Icon.svelte';
 
   const host = $derived(currentHost());
@@ -49,6 +50,9 @@
     if (draftHost && !photos.length && !docs.length) restore(draftHost);
   });
   let hi = $state(0);
+  // ArrowUp brings back the messages sent in this tab to edit and send again (lib/recall.ts)
+  const sent = $derived(host ? sentTexts(store.messages[host.name] ?? []) : []);
+  let recall = -1;
 
   const query = $derived(text.startsWith('/') && !/\s/.test(text) ? text.slice(1).toLowerCase() : null);
   const slash = $derived(
@@ -206,6 +210,15 @@
         choose(slash[hi]);
         return;
       }
+    }
+    const next = ta && recallKey(e, { at: recall, texts: sent, text, start: ta.selectionStart, end: ta.selectionEnd });
+    if (typeof next === 'number') {
+      e.preventDefault();
+      recall = next;
+      const t = next < 0 ? '' : sent[next];
+      text = t;
+      tick().then(() => ta?.setSelectionRange(t.length, t.length));
+      return;
     }
     if (e.key === 'Escape') {
       if (text) text = '';

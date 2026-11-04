@@ -10,6 +10,7 @@
     ['⌘/Ctrl + Shift + I', 'Interrupt the master'],
     ['/', 'Command menu in the composer'],
     ['Enter / Shift+Enter', 'Send / new line'],
+    ['↑ / ↓', 'In an empty composer: your earlier messages in this tab, to edit and send again'],
     ['⌘/Ctrl + J', 'Record a voice note: Enter sends, Esc cancels'],
     ['Esc', 'Close panels, clear input, cancel reply'],
     ['?', 'This help'],
