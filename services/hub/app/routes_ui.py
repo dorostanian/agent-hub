@@ -397,9 +397,7 @@ async def rename_thread(tid: int, body: ThreadIn, request: Request, s: Session =
     if not title:
         raise HTTPException(422, "empty title")
     if is_inbox(t) and title.casefold() != t.title.casefold():
-        raise HTTPException(
-            409, "the Inbox keeps its title: messages with no topic land there"
-        )
+        raise HTTPException(409, "the Inbox keeps its title: messages with no topic land there")
     other = title_taken(s, h, title)
     if other and other.id != t.id:
         raise HTTPException(409, f"a thread named {other.title} already exists")
