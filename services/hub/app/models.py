@@ -121,6 +121,24 @@ class ThreadPin(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class ChecklistItem(Base):
+    """One to-do of a thread's checklist (2026-11-05): remaining work (tickets, fixes, next
+    steps), kept by the assistant and the user, shown in the thread's side panel. by: "user"
+    or "assistant", who added it; message_id: the message it came from; done_at: when it was
+    ticked (None while open)."""
+
+    __tablename__ = "thread_checklist"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[int] = mapped_column(ForeignKey("threads.id"), index=True)
+    text: Mapped[str] = mapped_column(String(200))
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    by: Mapped[str] = mapped_column(String(10))
+    message_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
 class Delivery(Base):
     """A command queued for a node; kept until the node acks it."""
 

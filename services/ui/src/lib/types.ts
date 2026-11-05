@@ -160,6 +160,8 @@ export type Thread = {
   count: number;
   /** the thread's key facts, shown above its messages, in order */
   pins?: Pin[];
+  /** remaining work (tickets, fixes, next steps), in the thread's side panel */
+  checklist?: ChecklistItem[];
   /** the assistant's short paragraph on the latest ~50 messages (hub-thread summary), and when */
   summary?: string;
   summary_at?: string | null;
@@ -179,6 +181,20 @@ export type Pin = {
   message_id: number | null;
   created_at: string;
   updated_at: string;
+};
+
+/** One to-do of a thread's checklist. */
+export type ChecklistItem = {
+  id: number;
+  text: string;
+  done: boolean;
+  /** who added it */
+  by: 'user' | 'assistant';
+  /** the message it came from */
+  message_id: number | null;
+  created_at: string;
+  /** when it was ticked, null while open */
+  done_at: string | null;
 };
 
 /** The open tab of a host's chat: everything or one thread. */

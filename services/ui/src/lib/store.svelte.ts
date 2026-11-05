@@ -9,6 +9,7 @@ import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, dropMessages, inView, parseView, sortThreads } from './threads';
 import { hitView } from './search';
 import { loadSidebarHidden, saveSidebarHidden } from './sidebar';
+import { loadChecklistShown, saveChecklistShown } from './checklist';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import { bundleOf, isNewBuild } from './build';
@@ -51,6 +52,8 @@ export const store = $state({
   me: null as { login: string | null; name: string | null } | null,
   sidebar: false,
   sidebarHidden: loadSidebarHidden(), // desktop sidebar collapsed (phones use the drawer)
+  checklistShown: loadChecklistShown(), // desktop: a thread's checklist panel on the right
+  checklistSheet: false, // phones: the checklist sheet is open
   palette: null as null | 'all' | 'commands',
   search: false, // message search overlay (current assistant)
   help: false,
@@ -86,6 +89,14 @@ export function toast(text: string) {
 export function toggleSidebar() {
   store.sidebarHidden = !store.sidebarHidden;
   saveSidebarHidden(store.sidebarHidden);
+}
+
+/** The checklist button: the side panel on desktop (remembered), a sheet on phones. */
+export function toggleChecklist() {
+  if (matchMedia('(min-width: 768px)').matches) {
+    store.checklistShown = !store.checklistShown;
+    saveChecklistShown(store.checklistShown);
+  } else store.checklistSheet = !store.checklistSheet;
 }
 
 export function toggleTheme() {
@@ -383,6 +394,12 @@ export const editPin = (host: string, id: number, pin: number, body: { text?: st
   pinChange(host, () => api.editPin(id, pin, body));
 export const deletePin = (host: string, id: number, pin: number) => pinChange(host, () => api.deletePin(id, pin));
 export const orderPins = (host: string, id: number, ids: number[]) => pinChange(host, () => api.orderPins(id, ids));
+
+/** A thread's checklist changes the same way: the thread comes back with it. */
+export const addChecks = (host: string, id: number, texts: string[]) => pinChange(host, () => api.addChecks(id, texts));
+export const editCheck = (host: string, id: number, item: number, body: { text?: string; done?: boolean }) =>
+  pinChange(host, () => api.editCheck(id, item, body));
+export const deleteCheck = (host: string, id: number, item: number) => pinChange(host, () => api.deleteCheck(id, item));
 
 /** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */
 export async function moveMessage(m: Msg, thread: number | null) {

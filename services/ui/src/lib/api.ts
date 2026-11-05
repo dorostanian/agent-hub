@@ -89,6 +89,11 @@ export const api = {
     req<Thread>('PUT', `/api/threads/${id}/pins/${pin}`, body),
   deletePin: (id: number, pin: number) => req<Thread>('DELETE', `/api/threads/${id}/pins/${pin}`),
   orderPins: (id: number, ids: number[]) => req<Thread>('PUT', `/api/threads/${id}/pins`, { ids }),
+  // a thread's checklist: each call returns the thread with it
+  addChecks: (id: number, texts: string[]) => req<Thread>('POST', `/api/threads/${id}/checklist`, { texts }),
+  editCheck: (id: number, item: number, body: { text?: string; done?: boolean }) =>
+    req<Thread>('PUT', `/api/threads/${id}/checklist/${item}`, body),
+  deleteCheck: (id: number, item: number) => req<Thread>('DELETE', `/api/threads/${id}/checklist/${item}`),
   // null = back to Unsorted; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),

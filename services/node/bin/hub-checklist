@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Keep a thread's checklist: the remaining work (tickets to do, fixes, next steps) the user
+sees in the thread's side panel. Not for decisions the user must make (those go in Needs you).
+
+  hub-checklist list [t<id>] [--all]               open items of the thread (with --all also
+                                                   the done ones); no thread: every thread
+                                                   with open items
+  hub-checklist add t<id> "<text>" ["<text>" ...] [--from w<id>]
+                                                   add open items (one short line each, max
+                                                   200 chars, aim for ~80); an open item with
+                                                   the same text is kept once
+  hub-checklist done t<id> c<id> [c<id> ...]       tick items off (work finished)
+  hub-checklist undo t<id> c<id> [c<id> ...]       open them again
+  hub-checklist edit t<id> c<id> "<text>"          reword an item
+  hub-checklist rm t<id> c<id> [c<id> ...]         remove items (added by mistake, obsolete)
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import get, msg_id, post, thread_id  # noqa: E402
+
+CHECK_MAX = 200
+
+
+def thread_arg(value: str) -> int:
+    tid = thread_id(value)
+    if tid is None:
+        raise argparse.ArgumentTypeError(f"not a thread id: {value} (use t<id>)")
+    return tid
+
+
+def item_arg(value: str) -> int:
+    v = value.strip().lstrip("#").lstrip("c")
+    if not v.isdigit():
+        raise argparse.ArgumentTypeError(f"not an item id: {value} (use c<id>)")
+    return int(v)
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="hub-checklist")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    ls = sub.add_parser("list")
+    ls.add_argument("thread", type=thread_arg, nargs="?")
+    ls.add_argument("--all", action="store_true", help="also the done items")
+    add = sub.add_parser("add")
+    add.add_argument("thread", type=thread_arg)
+    add.add_argument("texts", nargs="+")
+    add.add_argument("--from", dest="source", type=msg_id, help="the message it came from")
+    for cmd in ("done", "undo", "rm"):
+        c = sub.add_parser(cmd)
+        c.add_argument("thread", type=thread_arg)
+        c.add_argument("ids", type=item_arg, nargs="+")
+    edit = sub.add_parser("edit")
+    edit.add_argument("thread", type=thread_arg)
+    edit.add_argument("id", type=item_arg)
+    edit.add_argument("text")
+    return p.parse_args(argv)
+
+
+def item_line(c: dict) -> str:
+    return f"c{c['id']} [{'x' if c['done'] else ' '}] {c['text']}"
+
+
+def items(t: dict, everything: bool) -> list[str]:
+    rows = t.get("checklist") or []
+    lines = [item_line(c) for c in rows if everything or not c["done"]]
+    done = sum(c["done"] for c in rows)
+    if done and not everything:
+        lines.append(f"({done} done: hub-checklist list t{t['id']} --all)")
+    return lines
+
+
+def list_items(a: argparse.Namespace) -> list[str]:
+    threads = get("/threads")
+    if a.thread is not None:
+        t = next((t for t in threads if t["id"] == a.thread), None)
+        if t is None:
+            raise SystemExit(f"hub-checklist: no thread t{a.thread}")
+        return items(t, a.all) or ["(no items)"]
+    out = []
+    for t in threads:
+        rows = [c for c in t.get("checklist") or [] if a.all or not c["done"]]
+        if rows:
+            out.append(f"t{t['id']} {t['title']}")
+            out += ["  " + item_line(c) for c in rows]
+    return out or ["(no open items)"]
+
+
+def run(a: argparse.Namespace) -> list[str]:
+    if a.cmd == "list":
+        return list_items(a)
+    base = f"/threads/{a.thread}/checklist"
+    if a.cmd == "add":
+        texts = [" ".join(x.split()) for x in a.texts]
+        for x in texts:
+            if not x:
+                raise SystemExit("hub-checklist: empty item")
+            if len(x) > CHECK_MAX:
+                raise SystemExit(f"hub-checklist: an item has {len(x)} chars, max {CHECK_MAX}")
+        t = post(base, {"texts": texts, "message_id": a.source})
+        wanted = {x.casefold() for x in texts}
+        added = [c for c in t["checklist"] if not c["done"] and c["text"].casefold() in wanted]
+        return [f"t{t['id']} {t['title']}:"] + ["  " + item_line(c) for c in added]
+    if a.cmd == "edit":
+        t = post(f"{base}/{a.id}", {"text": a.text})
+        return [f"t{t['id']} {t['title']}: c{a.id} edited"]
+    t = None
+    for cid in a.ids:
+        if a.cmd == "rm":
+            t = post(f"{base}/{cid}/delete", {})
+        else:
+            t = post(f"{base}/{cid}", {"done": a.cmd == "done"})
+    verb = {"done": "done", "undo": "open again", "rm": "removed"}[a.cmd]
+    ids = " ".join(f"c{i}" for i in a.ids)
+    left = sum(not c["done"] for c in t["checklist"])
+    return [f"t{t['id']} {t['title']}: {ids} {verb} ({left} open)"]
+
+
+def main() -> None:
+    print("\n".join(run(parse(sys.argv[1:]))))
+
+
+if __name__ == "__main__":
+    main()

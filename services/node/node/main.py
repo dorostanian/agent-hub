@@ -197,6 +197,16 @@ class PinEditIn(BaseModel):
     title: str | None = None
 
 
+class CheckAddIn(BaseModel):
+    texts: list[str]
+    message_id: int | None = None
+
+
+class CheckEditIn(BaseModel):
+    text: str | None = None
+    done: bool | None = None
+
+
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:
     proc = await asyncio.create_subprocess_exec(
         *shlex.split(cmd),
@@ -1620,6 +1630,19 @@ class Node:
         @api.post("/threads/{tid}/pins/{pid}/delete")
         async def thread_pin_delete(tid: int, pid: int):
             return await forward("DELETE", f"/threads/{tid}/pins/{pid}")
+
+        # hub-checklist: the local API takes POST only, the hub gets the real method
+        @api.post("/threads/{tid}/checklist")
+        async def thread_check_add(tid: int, body: CheckAddIn):
+            return await forward("POST", f"/threads/{tid}/checklist", body)
+
+        @api.post("/threads/{tid}/checklist/{cid}")
+        async def thread_check_edit(tid: int, cid: int, body: CheckEditIn):
+            return await forward("PUT", f"/threads/{tid}/checklist/{cid}", body)
+
+        @api.post("/threads/{tid}/checklist/{cid}/delete")
+        async def thread_check_delete(tid: int, cid: int):
+            return await forward("DELETE", f"/threads/{tid}/checklist/{cid}")
 
         def jobs() -> work.Jobs:
             if not self.work:

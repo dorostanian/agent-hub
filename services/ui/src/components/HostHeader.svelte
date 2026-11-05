@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
-  import { currentHost, store, toggleSidebar, toggleTheme } from '../lib/store.svelte';
+  import { Bot, Check, ChevronDown, Clock, ListChecks, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
+  import { currentHost, store, toggleChecklist, toggleSidebar, toggleTheme, viewOf } from '../lib/store.svelte';
+  import { checklistOf } from '../lib/checklist';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, needsYouCount, processCounts, shortModel } from '../lib/effort';
@@ -26,6 +27,10 @@
   const procs = $derived(host ? processCounts(host).total : 0);
   const plan = $derived(host?.system?.usage);
   const acct = $derived(host?.system?.account);
+  // the open thread tab's checklist (none on All)
+  const view = $derived(host ? viewOf(host.name) : 'all');
+  const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
+  const todo = $derived(checklistOf(thread).open.length);
   let showDone = $state(false);
   let showSched = $state(false);
   let showProcs = $state(false);
@@ -69,6 +74,21 @@
         {/if}
       </div>
       <div class="ml-auto flex items-center gap-1">
+        {#if thread}
+          <button
+            class="relative rounded-lg p-1.5 hover:bg-line/50 {todo ? 'text-accent' : 'text-mute/60'}
+              {store.checklistSheet ? 'bg-line/50' : store.checklistShown ? 'md:bg-line/50' : ''}"
+            onclick={toggleChecklist}
+            title={todo ? `Checklist: ${todo} open` : 'Checklist'}
+            aria-label={todo ? `Checklist: ${todo} open` : 'Checklist'}
+            data-checklist-toggle
+          >
+            <ListChecks size={15} strokeWidth={1.75} />
+            {#if todo}
+              <span class="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[15px] rounded-full bg-accent px-1 text-center text-[9.5px] leading-[15px] font-semibold text-panel tabular-nums ring-2 ring-panel">{todo > 9 ? '9+' : todo}</span>
+            {/if}
+          </button>
+        {/if}
         <NeedsYouButton />
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.search = true)} title="Search messages" aria-label="Search messages">
           <Search size={15} />

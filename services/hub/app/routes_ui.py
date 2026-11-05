@@ -15,12 +15,16 @@ from sqlalchemy.orm import Session
 
 from .auth import check_session
 from .core import (
+    add_checks,
     add_pin,
     clean_title,
     clear_pins,
     close_action,
+    delete_checks,
     delete_pin,
+    drop_checklist,
     drop_pins,
+    edit_checks,
     edit_pin,
     enqueue,
     get_db,
@@ -51,6 +55,8 @@ from .models import Delivery, Host, Link, Message, Setting, Thread
 from .routes_settings import hidden_hosts
 from .schemas import (
     AnswerIn,
+    CheckAddIn,
+    CheckEditIn,
     Commands,
     ControlIn,
     EffortIn,
@@ -422,6 +428,7 @@ def delete_with_messages(
     for m in rows:
         s.delete(m)
     drop_pins(s, t)
+    drop_checklist(s, t)
     s.delete(t)
     s.commit()
     for p in files:
@@ -450,6 +457,7 @@ async def delete_thread(
     for m in moved:
         m.thread_id = None
     drop_pins(s, t)
+    drop_checklist(s, t)
     s.delete(t)
     s.commit()
     for m in moved:
@@ -551,6 +559,28 @@ async def pin_edit(
 async def pin_delete(tid: int, pid: int, request: Request, s: Session = Depends(get_db)):
     h, t = pin_thread_host(s, tid)
     return delete_pin(request, s, h, t, pid)
+
+
+@router.post("/threads/{tid}/checklist")
+async def check_add(tid: int, body: CheckAddIn, request: Request, s: Session = Depends(get_db)):
+    """The user adds items to the thread's checklist; the thread comes back with it."""
+    h, t = pin_thread_host(s, tid)
+    return add_checks(request, s, h, t, body.texts, body.message_id, "user")
+
+
+@router.put("/threads/{tid}/checklist/{cid}")
+async def check_edit(
+    tid: int, cid: int, body: CheckEditIn, request: Request, s: Session = Depends(get_db)
+):
+    """The user ticks, unticks or rewords a checklist item."""
+    h, t = pin_thread_host(s, tid)
+    return edit_checks(request, s, h, t, [cid], body.text, body.done)
+
+
+@router.delete("/threads/{tid}/checklist/{cid}")
+async def check_delete(tid: int, cid: int, request: Request, s: Session = Depends(get_db)):
+    h, t = pin_thread_host(s, tid)
+    return delete_checks(request, s, h, t, [cid])
 
 
 @router.put("/messages/{mid}/thread")

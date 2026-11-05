@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import AgentPanel from './components/AgentPanel.svelte';
+  import ChecklistPanel from './components/ChecklistPanel.svelte';
   import Approvals from './components/Approvals.svelte';
   import Composer from './components/Composer.svelte';
   import Help from './components/Help.svelte';
@@ -77,7 +78,7 @@
         select(h.name);
       }
     } else if (e.key === 'Escape') {
-      if (store.palette || store.search || store.help || store.settings || store.agent || store.sidebar || store.needs) {
+      if (store.palette || store.search || store.help || store.settings || store.agent || store.sidebar || store.needs || store.checklistSheet) {
         store.palette = null;
         store.search = false;
         store.help = false;
@@ -85,6 +86,7 @@
         store.agent = null;
         store.sidebar = false;
         store.needs = null;
+        store.checklistSheet = false;
       }
     } else if (e.key === '?' && !typing) {
       e.preventDefault();
@@ -129,6 +131,7 @@
         </div>
       {/if}
     </main>
+    {#if store.current}<ChecklistPanel />{/if}
   </div>
 
   <AgentPanel />

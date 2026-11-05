@@ -769,3 +769,105 @@ def test_migration_gives_threads_an_empty_summary(tmp_path):
     with sqlite3.connect(db) as c:
         cols = [r[1] for r in c.execute("PRAGMA table_info(threads)")]
         assert "summary" not in cols and "summary_at" not in cols
+
+
+def test_node_checklist_add_tick_edit_delete(client, app):
+    setup(client)
+    tax = new_thread(client, "Tax return")
+    assert tax["checklist"] == []
+    q = app.state.broker.subscribe()
+    url = f"{N}/threads/{tax['id']}/checklist"
+    r = client.post(url, json={"texts": ["  File the\n VAT return ", "Ask the bank"]}).json()
+    items = r["checklist"]
+    assert [(c["text"], c["done"], c["by"]) for c in items] == [
+        ("File the VAT return", False, "assistant"),
+        ("Ask the bank", False, "assistant"),
+    ]
+    # every device gets it with the thread list
+    [(event, data)] = drain(q)
+    assert event == "threads" and data["threads"][0]["checklist"] == items
+    # an open item with the same text (any case) is kept once
+    r = client.post(url, json={"texts": ["file the vat return", "Pay"], "message_id": 7}).json()
+    assert [c["text"] for c in r["checklist"]] == ["File the VAT return", "Ask the bank", "Pay"]
+    assert r["checklist"][2]["message_id"] == 7
+    first = items[0]["id"]
+    r = client.put(f"{url}/{first}", json={"done": True}).json()
+    assert r["checklist"][0]["done"] and r["checklist"][0]["done_at"].endswith("Z")
+    # a done item does not block adding it again
+    r = client.post(url, json={"texts": ["File the VAT return"]}).json()
+    assert len(r["checklist"]) == 4
+    # the recap carries the open items
+    ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 0}).json()
+    assert ctx["checklist"] == ["Ask the bank", "Pay", "File the VAT return"]
+    r = client.put(f"{url}/{first}", json={"done": False, "text": "File VAT Q3"}).json()
+    assert (r["checklist"][0]["text"], r["checklist"][0]["done"]) == ("File VAT Q3", False)
+    assert r["checklist"][0]["done_at"] is None
+    assert client.put(f"{url}/{first}", json={"text": " "}).status_code == 400
+    assert client.post(url, json={"texts": ["x" * 201]}).status_code == 400
+    assert client.post(url, json={"texts": []}).status_code == 422
+    assert client.delete(f"{url}/{first}").status_code == 200
+    assert client.delete(f"{url}/{first}").status_code == 404
+
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    r = client.post(f"{N}/threads/{theirs['id']}/checklist", json={"texts": ["x"]})
+    assert r.status_code == 404
+    # an item of another thread is not found through this one
+    mine = client.post(f"/api/threads/{theirs['id']}/checklist", json={"texts": ["x"]}).json()
+    cid = mine["checklist"][0]["id"]
+    assert client.put(f"{url}/{cid}", json={"done": True}).status_code == 404
+
+
+def test_user_checklist(client):
+    setup(client)
+    t = new_thread(client, "Car lease")
+    url = f"/api/threads/{t['id']}/checklist"
+    r = client.post(url, json={"texts": ["Sign the lease"]}).json()
+    [item] = r["checklist"]
+    assert (item["by"], item["done"]) == ("user", False)
+    r = client.put(f"{url}/{item['id']}", json={"done": True}).json()
+    assert r["checklist"][0]["done"]
+    assert client.get(f"{H}/threads").json()[0]["checklist"][0]["done"]
+    r = client.delete(f"{url}/{item['id']}").json()
+    assert r["checklist"] == []
+    assert client.post("/api/threads/999/checklist", json={"texts": ["x"]}).status_code == 404
+
+
+def test_merge_moves_and_delete_drops_the_checklist(client):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    client.post(f"/api/threads/{car['id']}/checklist", json={"texts": ["car 1"]})
+    client.post(f"/api/threads/{tax['id']}/checklist", json={"texts": ["tax 1"]})
+    r = client.post(f"/api/threads/{tax['id']}/merge", json={"into": car["id"]}).json()
+    assert [c["text"] for c in r["checklist"]] == ["car 1", "tax 1"]
+    for messages in (False, True):
+        t = new_thread(client, f"Bike {messages}")
+        send(client, "hi", thread_id=t["id"])
+        client.post(f"/api/threads/{t['id']}/checklist", json={"texts": ["x"]})
+        r = client.delete(f"/api/threads/{t['id']}", params={"messages": messages})
+        assert r.status_code == 200
+
+
+def test_migration_adds_the_checklist_table(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(thread_checklist)")]
+    assert cols == [
+        "id",
+        "thread_id",
+        "text",
+        "done",
+        "by",
+        "message_id",
+        "created_at",
+        "done_at",
+    ]
+    command.downgrade(cfg, "0025")
+    with sqlite3.connect(db) as c:
+        assert not c.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'thread_checklist'"
+        ).fetchall()

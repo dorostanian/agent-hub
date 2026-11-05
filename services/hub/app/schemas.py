@@ -105,6 +105,22 @@ class PinEditIn(BaseModel):
     title: str | None = Field(default=None, max_length=200)
 
 
+class CheckAddIn(BaseModel):
+    """New checklist items (one short line each), optionally from message `message_id`. Limits:
+    CHECK_MAX and CHECK_COUNT in core."""
+
+    texts: list[str] = Field(min_length=1, max_length=20)
+    message_id: int | None = None
+
+
+class CheckEditIn(BaseModel):
+    """Tick (`done`) or untick a checklist item and/or give it a new text; a field left out
+    stays."""
+
+    text: str | None = Field(default=None, max_length=1000)
+    done: bool | None = None
+
+
 class PinOrderIn(BaseModel):
     """Every pin id of the thread, in the new order."""
 

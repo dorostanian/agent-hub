@@ -14,11 +14,14 @@ from sqlalchemy.orm import Session
 
 from . import auth
 from .core import (
+    add_checks,
     add_pin,
     clear_pins,
     clip,
     close_action,
+    delete_checks,
     delete_pin,
+    edit_checks,
     edit_pin,
     enqueue,
     get_db,
@@ -43,6 +46,7 @@ from .core import (
     summary_json,
     thread_by_heading,
     thread_by_title,
+    thread_checklist,
     thread_json,
     thread_pins,
     threads_json,
@@ -56,6 +60,8 @@ from .routes_ui import MAX_FILES, read_file, rename_thread, save_file, save_medi
 from .schemas import (
     AckIn,
     AssignIn,
+    CheckAddIn,
+    CheckEditIn,
     Commands,
     InfoIn,
     MergeIn,
@@ -527,6 +533,35 @@ async def node_pin_delete(
     return delete_pin(request, s, h, own_thread(s, h, tid), pid)
 
 
+@router.post("/threads/{tid}/checklist")
+async def node_check_add(
+    name: str, tid: int, body: CheckAddIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-checklist add: the assistant adds remaining work to the thread's checklist (an open
+    item with the same text is kept once)."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    return add_checks(request, s, h, t, body.texts, body.message_id, "assistant")
+
+
+@router.put("/threads/{tid}/checklist/{cid}")
+async def node_check_edit(
+    name: str, tid: int, cid: int, body: CheckEditIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-checklist done|undo|edit: tick, untick or reword an item."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    return edit_checks(request, s, h, t, [cid], body.text, body.done)
+
+
+@router.delete("/threads/{tid}/checklist/{cid}")
+async def node_check_delete(
+    name: str, tid: int, cid: int, request: Request, s: Session = Depends(get_db)
+):
+    h = node_host(s, name)
+    return delete_checks(request, s, h, own_thread(s, h, tid), [cid])
+
+
 @router.get("/threads/{tid}/context")
 async def node_context(
     name: str, tid: int, before: int = 0, limit: int = 6, s: Session = Depends(get_db)
@@ -552,6 +587,8 @@ async def node_context(
         "summary": t.summary,
         "summary_at": iso(t.summary_at),
         "pins": pins,
+        # the open checklist items, oldest first
+        "checklist": [c.text for c in thread_checklist(s, t) if not c.done],
         # older nodes read one pin
         "pin": "\n".join(p["text"] for p in pins),
         "pin_by": pins[0]["by"] if pins else "",

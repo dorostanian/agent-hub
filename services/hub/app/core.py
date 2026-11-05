@@ -8,7 +8,7 @@ from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from .hostinfo import connector_alerts
-from .models import Delivery, Host, Message, Thread, ThreadPin
+from .models import ChecklistItem, Delivery, Host, Message, Thread, ThreadPin
 from .render import plain, render, source
 
 ONLINE_WINDOW = timedelta(seconds=45)
@@ -25,6 +25,10 @@ MOVE_MAX = 500
 PIN_MAX = 1000
 PIN_TITLE_MAX = 80
 PIN_COUNT = 12
+# a thread's checklist: each item at most CHECK_MAX characters (one short line), at most
+# CHECK_COUNT items (open and done)
+CHECK_MAX = 200
+CHECK_COUNT = 100
 # the bold title an assistant message starts with (after an emoji): `📋 <b>Update</b> ...`
 HEADING = re.compile(r"^[^\w<]*<b>(.*?)</b>", re.S | re.I)
 
@@ -311,6 +315,9 @@ def threads_json(s: Session, h: Host) -> list[dict]:
     pins: dict[int, list[dict]] = {}
     for p in s.scalars(pins_query([t.id for t, *_ in rows])):
         pins.setdefault(p.thread_id, []).append(pin_json(p))
+    checks: dict[int, list[dict]] = {}
+    for c in s.scalars(checklist_query([t.id for t, *_ in rows])):
+        checks.setdefault(c.thread_id, []).append(check_json(c))
     return [
         {
             "id": t.id,
@@ -321,6 +328,7 @@ def threads_json(s: Session, h: Host) -> list[dict]:
             "last_out_id": last_out_id,
             "count": count,
             "pins": pins.get(t.id, []),
+            "checklist": checks.get(t.id, []),
             "summary": t.summary,
             "summary_at": iso(t.summary_at),
         }
@@ -350,6 +358,8 @@ def merge_thread(request: Request, s: Session, h: Host, t: Thread, into: int) ->
     after = max((p.pos for p in thread_pins(s, target)), default=-1) + 1
     for i, p in enumerate(thread_pins(s, t)):
         p.thread_id, p.pos = target.id, after + i
+    for c in thread_checklist(s, t):
+        c.thread_id = target.id
     if not target.note and t.note:
         target.note = t.note
     if not target.summary and t.summary:
@@ -407,6 +417,119 @@ def summary_json(t: Thread) -> dict:
 def drop_pins(s: Session, t: Thread) -> None:
     """A thread's pins go before the thread itself (they point at it)."""
     s.execute(delete(ThreadPin).where(ThreadPin.thread_id == t.id))
+
+
+def checklist_query(thread_ids: list[int]):
+    return (
+        select(ChecklistItem)
+        .where(ChecklistItem.thread_id.in_(thread_ids))
+        .order_by(ChecklistItem.id)
+    )
+
+
+def thread_checklist(s: Session, t: Thread) -> list[ChecklistItem]:
+    return list(s.scalars(checklist_query([t.id])))
+
+
+def check_json(c: ChecklistItem) -> dict:
+    return {
+        "id": c.id,
+        "text": c.text,
+        "done": c.done,
+        "by": c.by,
+        "message_id": c.message_id,
+        "created_at": iso(c.created_at),
+        "done_at": iso(c.done_at),
+    }
+
+
+def drop_checklist(s: Session, t: Thread) -> None:
+    """A thread's checklist goes before the thread itself (it points at it)."""
+    s.execute(delete(ChecklistItem).where(ChecklistItem.thread_id == t.id))
+
+
+def check_text(text: str) -> str:
+    return " ".join(text.split())
+
+
+def add_checks(
+    request: Request,
+    s: Session,
+    h: Host,
+    t: Thread,
+    texts: list[str],
+    message_id: int | None,
+    by: str,
+) -> dict:
+    """New open items at the end of the checklist. A text that is already open in the thread
+    (ignoring case and spacing) is skipped, so adding the same to-do twice keeps one."""
+    items = thread_checklist(s, t)
+    open_texts = {c.text.casefold() for c in items if not c.done}
+    new = []
+    for raw in texts:
+        text = check_text(raw)
+        if not text:
+            raise HTTPException(400, "empty checklist item")
+        if len(text) > CHECK_MAX:
+            raise HTTPException(400, f"a checklist item has at most {CHECK_MAX} chars")
+        if text.casefold() not in open_texts:
+            open_texts.add(text.casefold())
+            new.append(text)
+    if len(items) + len(new) > CHECK_COUNT:
+        raise HTTPException(
+            400, f"a checklist holds at most {CHECK_COUNT} items; remove done ones first"
+        )
+    at = now()
+    for text in new:
+        s.add(
+            ChecklistItem(
+                thread_id=t.id,
+                text=text,
+                done=False,
+                by=by,
+                message_id=message_id,
+                created_at=at,
+            )
+        )
+    return pins_changed(request, s, h, t)
+
+
+def own_check(s: Session, t: Thread, cid: int) -> ChecklistItem:
+    c = s.get(ChecklistItem, cid)
+    if not c or c.thread_id != t.id:
+        raise HTTPException(404, "checklist item not found")
+    return c
+
+
+def edit_checks(
+    request: Request,
+    s: Session,
+    h: Host,
+    t: Thread,
+    ids: list[int],
+    text: str | None,
+    done: bool | None,
+) -> dict:
+    """Tick or untick items (`done`) and/or give one a new text (None leaves it)."""
+    items = [own_check(s, t, cid) for cid in ids]
+    if text is not None:
+        text = check_text(text)
+        if not text:
+            raise HTTPException(400, "empty checklist item; delete it instead")
+        if len(text) > CHECK_MAX:
+            raise HTTPException(400, f"a checklist item has at most {CHECK_MAX} chars")
+    for c in items:
+        if text is not None:
+            c.text = text
+        if done is not None and done != c.done:
+            c.done, c.done_at = done, now() if done else None
+    return pins_changed(request, s, h, t)
+
+
+def delete_checks(request: Request, s: Session, h: Host, t: Thread, ids: list[int]) -> dict:
+    for c in [own_check(s, t, cid) for cid in ids]:
+        s.delete(c)
+    return pins_changed(request, s, h, t)
 
 
 def pin_title(title: str) -> str:
