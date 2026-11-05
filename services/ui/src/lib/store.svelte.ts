@@ -14,7 +14,7 @@ import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import { bundleOf, isNewBuild } from './build';
 import type { Ref, RefOpts } from './links';
-import type { AppLink, Command, Host, Msg, Thread, View } from './types';
+import type { AppLink, ChecklistStatus, Command, Host, Msg, Thread, View } from './types';
 
 const ls = {
   get: (k: string) => {
@@ -397,9 +397,11 @@ export const orderPins = (host: string, id: number, ids: number[]) => pinChange(
 
 /** A thread's checklist changes the same way: the thread comes back with it. */
 export const addChecks = (host: string, id: number, texts: string[]) => pinChange(host, () => api.addChecks(id, texts));
-export const editCheck = (host: string, id: number, item: number, body: { text?: string; done?: boolean }) =>
+export const editCheck = (host: string, id: number, item: number, body: { text?: string; status?: ChecklistStatus }) =>
   pinChange(host, () => api.editCheck(id, item, body));
 export const deleteCheck = (host: string, id: number, item: number) => pinChange(host, () => api.deleteCheck(id, item));
+export const workOnCheck = (host: string, id: number, item: number) => pinChange(host, () => api.workOnCheck(id, item));
+export const clearDismissed = (host: string, id: number) => pinChange(host, () => api.clearDismissed(id));
 
 /** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */
 export async function moveMessage(m: Msg, thread: number | null) {

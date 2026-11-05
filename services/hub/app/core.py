@@ -26,9 +26,11 @@ PIN_MAX = 1000
 PIN_TITLE_MAX = 80
 PIN_COUNT = 12
 # a thread's checklist: each item at most CHECK_MAX characters (one short line), at most
-# CHECK_COUNT items (open and done)
+# CHECK_COUNT items (every status)
 CHECK_MAX = 200
 CHECK_COUNT = 100
+# an item's status: open; done (ticked); dismissed (put aside by the user, restorable);
+# working (the user tapped Work on this, the assistant got a message and ticks it when done)
 # the bold title an assistant message starts with (after an emoji): `📋 <b>Update</b> ...`
 HEADING = re.compile(r"^[^\w<]*<b>(.*?)</b>", re.S | re.I)
 
@@ -435,7 +437,9 @@ def check_json(c: ChecklistItem) -> dict:
     return {
         "id": c.id,
         "text": c.text,
-        "done": c.done,
+        "status": c.status,
+        # older nodes' hub-checklist read `done`
+        "done": c.status == "done",
         "by": c.by,
         "message_id": c.message_id,
         "created_at": iso(c.created_at),
@@ -461,10 +465,11 @@ def add_checks(
     message_id: int | None,
     by: str,
 ) -> dict:
-    """New open items at the end of the checklist. A text that is already open in the thread
-    (ignoring case and spacing) is skipped, so adding the same to-do twice keeps one."""
+    """New open items at the end of the checklist. A text the thread already has open, in
+    progress or dismissed (ignoring case and spacing) is skipped, so adding the same to-do
+    twice keeps one and a dismissed one does not come back."""
     items = thread_checklist(s, t)
-    open_texts = {c.text.casefold() for c in items if not c.done}
+    open_texts = {c.text.casefold() for c in items if c.status != "done"}
     new = []
     for raw in texts:
         text = check_text(raw)
@@ -477,7 +482,7 @@ def add_checks(
             new.append(text)
     if len(items) + len(new) > CHECK_COUNT:
         raise HTTPException(
-            400, f"a checklist holds at most {CHECK_COUNT} items; remove done ones first"
+            400, f"a checklist holds at most {CHECK_COUNT} items; remove done or dismissed ones"
         )
     at = now()
     for text in new:
@@ -485,7 +490,7 @@ def add_checks(
             ChecklistItem(
                 thread_id=t.id,
                 text=text,
-                done=False,
+                status="open",
                 by=by,
                 message_id=message_id,
                 created_at=at,
@@ -508,9 +513,10 @@ def edit_checks(
     t: Thread,
     ids: list[int],
     text: str | None,
-    done: bool | None,
+    status: str | None,
 ) -> dict:
-    """Tick or untick items (`done`) and/or give one a new text (None leaves it)."""
+    """Give items a new status (done ticks, open unticks or restores, dismissed puts aside)
+    and/or a new text (None leaves it)."""
     items = [own_check(s, t, cid) for cid in ids]
     if text is not None:
         text = check_text(text)
@@ -521,8 +527,29 @@ def edit_checks(
     for c in items:
         if text is not None:
             c.text = text
-        if done is not None and done != c.done:
-            c.done, c.done_at = done, now() if done else None
+        if status is not None and status != c.status:
+            c.status, c.done_at = status, now() if status == "done" else None
+    return pins_changed(request, s, h, t)
+
+
+def work_on_check(request: Request, s: Session, h: Host, t: Thread, cid: int) -> dict:
+    """Work on this: the open item goes in progress and the assistant gets it as a message the
+    user sent in the thread, `[checklist] work on: <text> (c<id>, from #w<id>)`."""
+    c = own_check(s, t, cid)
+    if c.status != "open":
+        raise HTTPException(409, f"checklist item is {c.status}, not open")
+    c.status, c.done_at = "working", None
+    source = f", from #w{c.message_id}" if c.message_id else ""
+    line = f"[checklist] work on: {c.text} (c{c.id}{source})"
+    user_message(request, s, h, "checklist", f"Work on: {c.text}", thread_id=t.id, deliver=line)
+    return pins_changed(request, s, h, t)
+
+
+def clear_checks(request: Request, s: Session, h: Host, t: Thread, status: str) -> dict:
+    """Clear dismissed: every item of the thread with this status goes."""
+    s.execute(
+        delete(ChecklistItem).where(ChecklistItem.thread_id == t.id, ChecklistItem.status == status)
+    )
     return pins_changed(request, s, h, t)
 
 

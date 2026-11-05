@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Keep a thread's checklist: the remaining work (tickets to do, fixes, next steps) the user
 sees in the thread's side panel. Not for decisions the user must make (those go in Needs you).
+An item is open [ ], in progress [>] (the user tapped Work on this), done [x] or dismissed [-]
+(put aside by the user).
 
-  hub-checklist list [t<id>] [--all]               open items of the thread (with --all also
-                                                   the done ones); no thread: every thread
-                                                   with open items
+  hub-checklist list [t<id>] [--all]               open and in progress items of the thread
+                                                   (with --all also done and dismissed); no
+                                                   thread: every thread with such items
   hub-checklist add t<id> "<text>" ["<text>" ...] [--from w<id>]
                                                    add open items (one short line each, max
                                                    200 chars, aim for ~80); an open item with
                                                    the same text is kept once
   hub-checklist done t<id> c<id> [c<id> ...]       tick items off (work finished)
   hub-checklist undo t<id> c<id> [c<id> ...]       open them again
+  hub-checklist dismiss t<id> c<id> [c<id> ...]    put items aside (restorable)
+  hub-checklist restore t<id> c<id> [c<id> ...]    open dismissed items again
+  hub-checklist clear-dismissed t<id>              delete every dismissed item of the thread
   hub-checklist edit t<id> c<id> "<text>"          reword an item
   hub-checklist rm t<id> c<id> [c<id> ...]         remove items (added by mistake, obsolete)
 """
@@ -23,6 +28,10 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import get, msg_id, post, thread_id  # noqa: E402
 
 CHECK_MAX = 200
+MARKS = {"open": " ", "working": ">", "done": "x", "dismissed": "-"}
+# the status each command gives
+STATUS = {"done": "done", "undo": "open", "dismiss": "dismissed", "restore": "open"}
+VERBS = {"done": "done", "undo": "open again", "dismiss": "dismissed", "restore": "restored"}
 
 
 def thread_arg(value: str) -> int:
@@ -49,10 +58,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
     add.add_argument("thread", type=thread_arg)
     add.add_argument("texts", nargs="+")
     add.add_argument("--from", dest="source", type=msg_id, help="the message it came from")
-    for cmd in ("done", "undo", "rm"):
+    for cmd in ("done", "undo", "dismiss", "restore", "rm"):
         c = sub.add_parser(cmd)
         c.add_argument("thread", type=thread_arg)
         c.add_argument("ids", type=item_arg, nargs="+")
+    clear = sub.add_parser("clear-dismissed")
+    clear.add_argument("thread", type=thread_arg)
     edit = sub.add_parser("edit")
     edit.add_argument("thread", type=thread_arg)
     edit.add_argument("id", type=item_arg)
@@ -60,17 +71,38 @@ def parse(argv: list[str]) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def status(c: dict) -> str:
+    """Older hubs send `done` only."""
+    return c.get("status") or ("done" if c["done"] else "open")
+
+
+def shown(c: dict, everything: bool) -> bool:
+    return everything or status(c) in ("open", "working")
+
+
 def item_line(c: dict) -> str:
-    return f"c{c['id']} [{'x' if c['done'] else ' '}] {c['text']}"
+    return f"c{c['id']} [{MARKS.get(status(c), '?')}] {c['text']}"
 
 
 def items(t: dict, everything: bool) -> list[str]:
     rows = t.get("checklist") or []
-    lines = [item_line(c) for c in rows if everything or not c["done"]]
-    done = sum(c["done"] for c in rows)
-    if done and not everything:
-        lines.append(f"({done} done: hub-checklist list t{t['id']} --all)")
+    lines = [item_line(c) for c in rows if shown(c, everything)]
+    if not everything:
+        hidden = [
+            f"{n} {s}"
+            for s in ("done", "dismissed")
+            if (n := sum(status(c) == s for c in rows))
+        ]
+        if hidden:
+            lines.append(f"({', '.join(hidden)}: hub-checklist list t{t['id']} --all)")
     return lines
+
+
+def open_count(t: dict) -> str:
+    rows = t["checklist"]
+    left = sum(status(c) == "open" for c in rows)
+    working = sum(status(c) == "working" for c in rows)
+    return f"{left} open" + (f", {working} in progress" if working else "")
 
 
 def list_items(a: argparse.Namespace) -> list[str]:
@@ -82,7 +114,7 @@ def list_items(a: argparse.Namespace) -> list[str]:
         return items(t, a.all) or ["(no items)"]
     out = []
     for t in threads:
-        rows = [c for c in t.get("checklist") or [] if a.all or not c["done"]]
+        rows = [c for c in t.get("checklist") or [] if shown(c, a.all)]
         if rows:
             out.append(f"t{t['id']} {t['title']}")
             out += ["  " + item_line(c) for c in rows]
@@ -102,21 +134,25 @@ def run(a: argparse.Namespace) -> list[str]:
                 raise SystemExit(f"hub-checklist: an item has {len(x)} chars, max {CHECK_MAX}")
         t = post(base, {"texts": texts, "message_id": a.source})
         wanted = {x.casefold() for x in texts}
-        added = [c for c in t["checklist"] if not c["done"] and c["text"].casefold() in wanted]
+        added = [
+            c for c in t["checklist"] if status(c) != "done" and c["text"].casefold() in wanted
+        ]
         return [f"t{t['id']} {t['title']}:"] + ["  " + item_line(c) for c in added]
     if a.cmd == "edit":
         t = post(f"{base}/{a.id}", {"text": a.text})
         return [f"t{t['id']} {t['title']}: c{a.id} edited"]
+    if a.cmd == "clear-dismissed":
+        t = post(f"{base}/clear-dismissed", {})
+        return [f"t{t['id']} {t['title']}: dismissed items deleted ({open_count(t)})"]
     t = None
     for cid in a.ids:
         if a.cmd == "rm":
             t = post(f"{base}/{cid}/delete", {})
         else:
-            t = post(f"{base}/{cid}", {"done": a.cmd == "done"})
-    verb = {"done": "done", "undo": "open again", "rm": "removed"}[a.cmd]
+            t = post(f"{base}/{cid}", {"status": STATUS[a.cmd]})
+    verb = VERBS.get(a.cmd, "removed")
     ids = " ".join(f"c{i}" for i in a.ids)
-    left = sum(not c["done"] for c in t["checklist"])
-    return [f"t{t['id']} {t['title']}: {ids} {verb} ({left} open)"]
+    return [f"t{t['id']} {t['title']}: {ids} {verb} ({open_count(t)})"]
 
 
 def main() -> None:

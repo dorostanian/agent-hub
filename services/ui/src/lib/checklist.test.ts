@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checklistOf, checkText, loadChecklistShown, saveChecklistShown } from './checklist.ts';
+import type { ChecklistStatus } from './types.ts';
 
-const item = (id: number, done: boolean, done_at: string | null = null) => ({
+const item = (id: number, done: boolean, done_at: string | null = null, status: ChecklistStatus = done ? 'done' : 'open') => ({
   id,
   text: `item ${id}`,
+  status,
   done,
   by: 'assistant' as const,
   message_id: null,
@@ -17,8 +19,23 @@ test('open items stay in order, done ones latest first', () => {
   const { open, done } = checklistOf(t);
   assert.deepEqual(open.map((c) => c.id), [2, 4]);
   assert.deepEqual(done.map((c) => c.id), [3, 1]);
-  assert.deepEqual(checklistOf(undefined), { open: [], done: [] });
-  assert.deepEqual(checklistOf({}), { open: [], done: [] });
+  const empty = { open: [], working: [], done: [], dismissed: [] };
+  assert.deepEqual(checklistOf(undefined), empty);
+  assert.deepEqual(checklistOf({}), empty);
+});
+
+test('in progress and dismissed items have their own lists', () => {
+  const t = { checklist: [item(1, false, null, 'working'), item(2, false), item(3, false, null, 'dismissed'), item(4, false, null, 'dismissed'), item(5, false, null, 'working')] };
+  const { open, working, done, dismissed } = checklistOf(t);
+  assert.deepEqual(open.map((c) => c.id), [2]);
+  assert.deepEqual(working.map((c) => c.id), [1, 5]);
+  assert.deepEqual(done, []);
+  assert.deepEqual(dismissed.map((c) => c.id), [4, 3]);
+});
+
+test('an item from an older hub (done only) still sorts', () => {
+  const old = { id: 1, text: 'x', done: true, by: 'user' as const, message_id: null, created_at: '', done_at: null };
+  assert.deepEqual(checklistOf({ checklist: [old as never] }).done.map((c) => c.id), [1]);
 });
 
 test('item text is one trimmed line', () => {

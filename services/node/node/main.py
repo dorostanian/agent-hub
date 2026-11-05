@@ -204,6 +204,7 @@ class CheckAddIn(BaseModel):
 
 class CheckEditIn(BaseModel):
     text: str | None = None
+    status: str | None = None
     done: bool | None = None
 
 
@@ -1635,6 +1636,11 @@ class Node:
         @api.post("/threads/{tid}/checklist")
         async def thread_check_add(tid: int, body: CheckAddIn):
             return await forward("POST", f"/threads/{tid}/checklist", body)
+
+        # before /{cid}, which would take "clear-dismissed" as an item id
+        @api.post("/threads/{tid}/checklist/clear-dismissed")
+        async def thread_check_clear(tid: int):
+            return await forward("DELETE", f"/threads/{tid}/checklist?status=dismissed")
 
         @api.post("/threads/{tid}/checklist/{cid}")
         async def thread_check_edit(tid: int, cid: int, body: CheckEditIn):

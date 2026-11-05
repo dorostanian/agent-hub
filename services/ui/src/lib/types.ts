@@ -183,10 +183,16 @@ export type Pin = {
   updated_at: string;
 };
 
+export type ChecklistStatus = 'open' | 'working' | 'done' | 'dismissed';
+
 /** One to-do of a thread's checklist. */
 export type ChecklistItem = {
   id: number;
   text: string;
+  /** open; working: the user tapped Work on this, the assistant ticks it when finished;
+   * dismissed: put aside, restorable */
+  status: ChecklistStatus;
+  /** status is done (older hubs send only this) */
   done: boolean;
   /** who added it */
   by: 'user' | 'assistant';

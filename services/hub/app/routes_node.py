@@ -6,8 +6,9 @@ import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from . import auth
 from .core import (
     add_checks,
     add_pin,
+    clear_checks,
     clear_pins,
     clip,
     close_action,
@@ -548,10 +550,23 @@ async def node_check_add(
 async def node_check_edit(
     name: str, tid: int, cid: int, body: CheckEditIn, request: Request, s: Session = Depends(get_db)
 ):
-    """hub-checklist done|undo|edit: tick, untick or reword an item."""
+    """hub-checklist done|undo|dismiss|restore|edit: a new status or text for an item."""
     h = node_host(s, name)
     t = own_thread(s, h, tid)
-    return edit_checks(request, s, h, t, [cid], body.text, body.done)
+    return edit_checks(request, s, h, t, [cid], body.text, body.new_status())
+
+
+@router.delete("/threads/{tid}/checklist")
+async def node_check_clear(
+    name: str,
+    tid: int,
+    request: Request,
+    status: Literal["dismissed"] = Query(),
+    s: Session = Depends(get_db),
+):
+    """hub-checklist clear-dismissed: every dismissed item of the thread goes."""
+    h = node_host(s, name)
+    return clear_checks(request, s, h, own_thread(s, h, tid), status)
 
 
 @router.delete("/threads/{tid}/checklist/{cid}")
@@ -580,6 +595,7 @@ async def node_context(
         {"title": p.title, "text": plain(render(p.text)).strip(), "by": p.by}
         for p in thread_pins(s, t)
     ]
+    items = thread_checklist(s, t)
     return {
         "id": t.id,
         "title": t.title,
@@ -587,8 +603,9 @@ async def node_context(
         "summary": t.summary,
         "summary_at": iso(t.summary_at),
         "pins": pins,
-        # the open checklist items, oldest first
-        "checklist": [c.text for c in thread_checklist(s, t) if not c.done],
+        # the open checklist items and the ones in progress (Work on this), oldest first
+        "checklist": [c.text for c in items if c.status == "open"],
+        "working": [c.text for c in items if c.status == "working"],
         # older nodes read one pin
         "pin": "\n".join(p["text"] for p in pins),
         "pin_by": pins[0]["by"] if pins else "",

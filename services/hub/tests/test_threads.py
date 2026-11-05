@@ -853,7 +853,7 @@ def test_migration_adds_the_checklist_table(tmp_path):
     cfg = Config()
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "0026")
     with sqlite3.connect(db) as c:
         cols = [r[1] for r in c.execute("PRAGMA table_info(thread_checklist)")]
     assert cols == [
@@ -871,3 +871,107 @@ def test_migration_adds_the_checklist_table(tmp_path):
         assert not c.execute(
             "SELECT name FROM sqlite_master WHERE name = 'thread_checklist'"
         ).fetchall()
+
+
+def test_checklist_dismiss_restore_and_clear(client):
+    setup(client)
+    t = new_thread(client, "Hub")
+    url = f"/api/threads/{t['id']}/checklist"
+    r = client.post(url, json={"texts": ["a", "b", "c"]}).json()
+    a, b, c = (i["id"] for i in r["checklist"])
+    assert all(i["status"] == "open" and not i["done"] for i in r["checklist"])
+    r = client.put(f"{url}/{a}", json={"status": "dismissed"}).json()
+    assert r["checklist"][0]["status"] == "dismissed" and r["checklist"][0]["done_at"] is None
+    client.put(f"{url}/{b}", json={"status": "dismissed"})
+    # a dismissed text is not added again (by the assistant or the user)
+    r = client.post(f"{N}/threads/{t['id']}/checklist", json={"texts": ["A"]}).json()
+    assert len(r["checklist"]) == 3
+    # restore: open again
+    r = client.put(f"{url}/{a}", json={"status": "open"}).json()
+    assert [i["status"] for i in r["checklist"]] == ["open", "dismissed", "open"]
+    # older nodes tick with done, which still works
+    r = client.put(f"{N}/threads/{t['id']}/checklist/{c}", json={"done": True}).json()
+    assert (r["checklist"][2]["status"], r["checklist"][2]["done"]) == ("done", True)
+    assert client.put(f"{url}/{c}", json={"status": "gone"}).status_code == 422
+    # clear dismissed: only the dismissed ones go
+    r = client.delete(url, params={"status": "dismissed"}).json()
+    assert [(i["id"], i["status"]) for i in r["checklist"]] == [(a, "open"), (c, "done")]
+    assert client.delete(url, params={"status": "open"}).status_code == 422
+    assert client.delete(url).status_code == 422
+    client.put(f"{url}/{a}", json={"status": "dismissed"})
+    r = client.delete(f"{N}/threads/{t['id']}/checklist", params={"status": "dismissed"})
+    assert [i["id"] for i in r.json()["checklist"]] == [c]
+
+
+def test_checklist_work_on_this(client, app):
+    setup(client)
+    t = new_thread(client, "Hub")
+    src = notify(client, "found a bug", thread_id=t["id"])
+    ack_all(client)
+    url = f"/api/threads/{t['id']}/checklist"
+    r = client.post(url, json={"texts": ["Fix SSE reconnect", "Deploy"]}).json()
+    client.post(
+        f"{N}/threads/{t['id']}/checklist", json={"texts": ["Bump"], "message_id": src["id"]}
+    )
+    fix, deploy = (i["id"] for i in r["checklist"])
+    bump = fix + 2
+    q = app.state.broker.subscribe()
+    r = client.post(f"{url}/{fix}/work").json()
+    assert r["checklist"][0]["status"] == "working" and not r["checklist"][0]["done"]
+    # the assistant gets it like a message the user typed in the thread
+    [d] = pending(client)
+    assert d["cmd"] == "deliver" and d["kind"] == "checklist"
+    assert d["text"] == f"[checklist] work on: Fix SSE reconnect (c{fix})"
+    assert d["thread"] == {"id": t["id"], "title": "Hub"}
+    events = drain(q)
+    [(_, sent)] = [(e, x) for e, x in events if e == "message"]
+    assert (sent["direction"], sent["kind"], sent["text"]) == (
+        "in",
+        "checklist",
+        "Work on: Fix SSE reconnect",
+    )
+    assert sent["thread_id"] == t["id"]
+    assert any(e == "threads" for e, _ in events)
+    ack_all(client)
+    # with the message it came from
+    client.post(f"{url}/{bump}/work")
+    [d] = pending(client)
+    assert d["text"] == f"[checklist] work on: Bump (c{bump}, from #w{src['id']})"
+    # only an open item: twice, or a dismissed one, is a conflict
+    assert client.post(f"{url}/{fix}/work").status_code == 409
+    client.put(f"{url}/{deploy}", json={"status": "dismissed"})
+    assert client.post(f"{url}/{deploy}/work").status_code == 409
+    assert client.post(f"{url}/999/work").status_code == 404
+    # the recap carries the ones in progress apart from the open ones
+    client.put(f"{url}/{deploy}", json={"status": "open"})
+    ctx = client.get(f"{N}/threads/{t['id']}/context", params={"limit": 0}).json()
+    assert ctx["checklist"] == ["Deploy"] and ctx["working"] == ["Fix SSE reconnect", "Bump"]
+    # the assistant ticks it when finished
+    r = client.put(f"{N}/threads/{t['id']}/checklist/{fix}", json={"status": "done"}).json()
+    assert r["checklist"][0]["status"] == "done" and r["checklist"][0]["done_at"]
+
+
+def test_migration_gives_checklist_items_a_status(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0026")
+    with sqlite3.connect(db) as c:
+        for i, done in ((1, 0), (2, 1)):
+            c.execute(
+                "INSERT INTO thread_checklist (id, thread_id, text, done, by, created_at)"
+                " VALUES (?, 1, 'x', ?, 'user', '2026-11-05 10:00:00')",
+                (i, done),
+            )
+    command.upgrade(cfg, "0027")
+    with sqlite3.connect(db) as c:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(thread_checklist)")]
+        assert "done" not in cols and "status" in cols
+        rows = c.execute("SELECT id, status FROM thread_checklist ORDER BY id").fetchall()
+        assert rows == [(1, "open"), (2, "done")]
+        c.execute("UPDATE thread_checklist SET status = 'dismissed' WHERE id = 1")
+    command.downgrade(cfg, "0026")
+    with sqlite3.connect(db) as c:
+        rows = c.execute("SELECT id, done FROM thread_checklist ORDER BY id").fetchall()
+        assert rows == [(1, 0), (2, 1)]

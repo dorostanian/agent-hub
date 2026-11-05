@@ -7,6 +7,7 @@ import time
 import uuid
 from html import unescape
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -18,6 +19,7 @@ from .core import (
     add_checks,
     add_pin,
     clean_title,
+    clear_checks,
     clear_pins,
     close_action,
     delete_checks,
@@ -50,6 +52,7 @@ from .core import (
     threads_json,
     title_taken,
     user_message,
+    work_on_check,
 )
 from .models import Delivery, Host, Link, Message, Setting, Thread
 from .routes_settings import hidden_hosts
@@ -572,9 +575,29 @@ async def check_add(tid: int, body: CheckAddIn, request: Request, s: Session = D
 async def check_edit(
     tid: int, cid: int, body: CheckEditIn, request: Request, s: Session = Depends(get_db)
 ):
-    """The user ticks, unticks or rewords a checklist item."""
+    """The user ticks, unticks, dismisses, restores or rewords a checklist item."""
     h, t = pin_thread_host(s, tid)
-    return edit_checks(request, s, h, t, [cid], body.text, body.done)
+    return edit_checks(request, s, h, t, [cid], body.text, body.new_status())
+
+
+@router.post("/threads/{tid}/checklist/{cid}/work")
+async def check_work(tid: int, cid: int, request: Request, s: Session = Depends(get_db)):
+    """Work on this: the item goes in progress and the assistant gets a message in the thread,
+    like one the user typed there."""
+    h, t = pin_thread_host(s, tid)
+    return work_on_check(request, s, h, t, cid)
+
+
+@router.delete("/threads/{tid}/checklist")
+async def check_clear(
+    tid: int,
+    request: Request,
+    status: Literal["dismissed"] = Query(),
+    s: Session = Depends(get_db),
+):
+    """Clear dismissed: every dismissed item of the thread goes."""
+    h, t = pin_thread_host(s, tid)
+    return clear_checks(request, s, h, t, status)
 
 
 @router.delete("/threads/{tid}/checklist/{cid}")

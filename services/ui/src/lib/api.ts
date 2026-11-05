@@ -5,7 +5,7 @@ import type { Answer } from './msgmenu';
 import type { TtsSettings } from './readaloud';
 import type { SecretItem } from './secrets';
 import { viewQuery } from './threads';
-import type { AppLink, Command, Host, Msg, PushSettings, Thread, ThreadGroup, View } from './types';
+import type { AppLink, ChecklistStatus, Command, Host, Msg, PushSettings, Thread, ThreadGroup, View } from './types';
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData;
@@ -91,9 +91,12 @@ export const api = {
   orderPins: (id: number, ids: number[]) => req<Thread>('PUT', `/api/threads/${id}/pins`, { ids }),
   // a thread's checklist: each call returns the thread with it
   addChecks: (id: number, texts: string[]) => req<Thread>('POST', `/api/threads/${id}/checklist`, { texts }),
-  editCheck: (id: number, item: number, body: { text?: string; done?: boolean }) =>
+  editCheck: (id: number, item: number, body: { text?: string; status?: ChecklistStatus }) =>
     req<Thread>('PUT', `/api/threads/${id}/checklist/${item}`, body),
   deleteCheck: (id: number, item: number) => req<Thread>('DELETE', `/api/threads/${id}/checklist/${item}`),
+  // Work on this: the item goes in progress and the assistant gets a message in the thread
+  workOnCheck: (id: number, item: number) => req<Thread>('POST', `/api/threads/${id}/checklist/${item}/work`),
+  clearDismissed: (id: number) => req<Thread>('DELETE', `/api/threads/${id}/checklist?status=dismissed`),
   // null = back to Unsorted; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),

@@ -2281,7 +2281,8 @@ def test_local_api_threads(tmp_path):
     api.post("/threads/5/pins/7/delete")
     api.post("/threads/5/pins/clear")
     api.post("/threads/5/checklist", json={"texts": ["Fix CI"]})
-    api.post("/threads/5/checklist/9", json={"done": True})
+    api.post("/threads/5/checklist/9", json={"status": "dismissed"})
+    api.post("/threads/5/checklist/clear-dismissed")
     api.post("/threads/5/checklist/9/delete")
     pins = "/api/nodes/n1/threads/5/pins"
     checks = "/api/nodes/n1/threads/5/checklist"
@@ -2297,7 +2298,8 @@ def test_local_api_threads(tmp_path):
         ("DELETE", f"{pins}/7", "", None),
         ("DELETE", pins, "", None),
         ("POST", checks, "", {"texts": ["Fix CI"], "message_id": None}),
-        ("PUT", f"{checks}/9", "", {"text": None, "done": True}),
+        ("PUT", f"{checks}/9", "", {"text": None, "status": "dismissed", "done": None}),
+        ("DELETE", checks, "status=dismissed", None),
         ("DELETE", f"{checks}/9", "", None),
     ]
 
@@ -2339,6 +2341,8 @@ def test_context_lines():
     ]
     todo = {"note": "n", "checklist": ["Fix CI", "Deploy\n hub"], "messages": []}
     assert context_lines(todo, today) == ["note: n", "todo: Fix CI; Deploy ↵ hub"]
+    doing = {"checklist": [], "working": ["Fix SSE"], "messages": []}
+    assert context_lines(doing, today) == ["doing: Fix SSE"]
     # over the limit: the oldest messages go, the note stays
     many = [{"direction": "in", "created_at": at, "text": f"{i} " + "x" * 200} for i in range(9)]
     lines = context_lines({"note": "n" * 600, "messages": many}, today)
@@ -2730,11 +2734,14 @@ def test_hub_checklist():
     with pytest.raises(SystemExit):
         hc.parse(["done", "t5", "w3"])
     items = [
-        {"id": 3, "text": "Fix CI", "done": False},
-        {"id": 4, "text": "Old", "done": True},
+        {"id": 3, "text": "Fix CI", "status": "open", "done": False},
+        {"id": 4, "text": "Old", "status": "done", "done": True},
+        {"id": 5, "text": "Bump", "status": "working", "done": False},
+        {"id": 6, "text": "Later", "status": "dismissed", "done": False},
     ]
     threads = [
         {"id": 5, "title": "Hub", "checklist": items},
+        # an older hub: done only
         {"id": 6, "title": "Car", "checklist": [{"id": 9, "text": "x", "done": True}]},
     ]
     calls = []
@@ -2742,25 +2749,40 @@ def test_hub_checklist():
     hc.post = lambda path, body: calls.append((path, body)) or {**threads[0]}
     assert hc.run(hc.parse(["list", "t5"])) == [
         "c3 [ ] Fix CI",
-        "(1 done: hub-checklist list t5 --all)",
+        "c5 [>] Bump",
+        "(1 done, 1 dismissed: hub-checklist list t5 --all)",
     ]
-    assert hc.run(hc.parse(["list", "t5", "--all"])) == ["c3 [ ] Fix CI", "c4 [x] Old"]
-    assert hc.run(hc.parse(["list"])) == ["t5 Hub", "  c3 [ ] Fix CI"]
+    assert hc.run(hc.parse(["list", "t5", "--all"])) == [
+        "c3 [ ] Fix CI",
+        "c4 [x] Old",
+        "c5 [>] Bump",
+        "c6 [-] Later",
+    ]
+    assert hc.run(hc.parse(["list"])) == ["t5 Hub", "  c3 [ ] Fix CI", "  c5 [>] Bump"]
     assert hc.run(hc.parse(["list", "t6"])) == ["(1 done: hub-checklist list t6 --all)"]
     with pytest.raises(SystemExit, match="no thread t7"):
         hc.run(hc.parse(["list", "t7"]))
     calls.clear()
     assert hc.run(hc.parse(["add", "t5", " fix\n CI "])) == ["t5 Hub:", "  c3 [ ] Fix CI"]
-    assert hc.run(hc.parse(["done", "t5", "c3", "c4"])) == ["t5 Hub: c3 c4 done (1 open)"]
-    assert hc.run(hc.parse(["undo", "t5", "c4"])) == ["t5 Hub: c4 open again (1 open)"]
-    assert hc.run(hc.parse(["rm", "t5", "c4"])) == ["t5 Hub: c4 removed (1 open)"]
+    left = "(1 open, 1 in progress)"
+    assert hc.run(hc.parse(["done", "t5", "c3", "c4"])) == [f"t5 Hub: c3 c4 done {left}"]
+    assert hc.run(hc.parse(["undo", "t5", "c4"])) == [f"t5 Hub: c4 open again {left}"]
+    assert hc.run(hc.parse(["dismiss", "t5", "c4"])) == [f"t5 Hub: c4 dismissed {left}"]
+    assert hc.run(hc.parse(["restore", "t5", "c4"])) == [f"t5 Hub: c4 restored {left}"]
+    assert hc.run(hc.parse(["rm", "t5", "c4"])) == [f"t5 Hub: c4 removed {left}"]
+    assert hc.run(hc.parse(["clear-dismissed", "t5"])) == [
+        f"t5 Hub: dismissed items deleted {left}"
+    ]
     assert hc.run(hc.parse(["edit", "t5", "c3", "Fix CI on main"])) == ["t5 Hub: c3 edited"]
     assert calls == [
         ("/threads/5/checklist", {"texts": ["fix CI"], "message_id": None}),
-        ("/threads/5/checklist/3", {"done": True}),
-        ("/threads/5/checklist/4", {"done": True}),
-        ("/threads/5/checklist/4", {"done": False}),
+        ("/threads/5/checklist/3", {"status": "done"}),
+        ("/threads/5/checklist/4", {"status": "done"}),
+        ("/threads/5/checklist/4", {"status": "open"}),
+        ("/threads/5/checklist/4", {"status": "dismissed"}),
+        ("/threads/5/checklist/4", {"status": "open"}),
         ("/threads/5/checklist/4/delete", {}),
+        ("/threads/5/checklist/clear-dismissed", {}),
         ("/threads/5/checklist/3", {"text": "Fix CI on main"}),
     ]
     with pytest.raises(SystemExit, match="201 chars"):

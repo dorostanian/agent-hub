@@ -1,11 +1,16 @@
-import type { ChecklistItem, Thread } from './types';
+import type { ChecklistItem, ChecklistStatus, Thread } from './types';
 
-/** A thread's checklist: open items oldest first, done ones latest ticked first. */
-export function checklistOf(t: Pick<Thread, 'checklist'> | undefined): { open: ChecklistItem[]; done: ChecklistItem[] } {
+export type Checklist = { open: ChecklistItem[]; working: ChecklistItem[]; done: ChecklistItem[]; dismissed: ChecklistItem[] };
+
+const statusOf = (c: ChecklistItem): ChecklistStatus => c.status ?? (c.done ? 'done' : 'open');
+
+/** A thread's checklist by status: open and in progress items oldest first, done ones latest
+ * ticked first, dismissed ones latest added first. */
+export function checklistOf(t: Pick<Thread, 'checklist'> | undefined): Checklist {
   const items = t?.checklist ?? [];
-  const open = items.filter((c) => !c.done);
-  const done = items.filter((c) => c.done).sort((a, b) => (b.done_at ?? '').localeCompare(a.done_at ?? '') || b.id - a.id);
-  return { open, done };
+  const of = (s: ChecklistStatus) => items.filter((c) => statusOf(c) === s);
+  const done = of('done').sort((a, b) => (b.done_at ?? '').localeCompare(a.done_at ?? '') || b.id - a.id);
+  return { open: of('open'), working: of('working'), done, dismissed: of('dismissed').sort((a, b) => b.id - a.id) };
 }
 
 /** One short line, as the hub keeps it. */
