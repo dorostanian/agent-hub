@@ -40,6 +40,9 @@ test('status: in the checklist panel on All and thread tabs, the status line ope
   assert.match(body, /Running hub tests/);
   assert.match(body, /Fix SSE reconnect/);
   assert.match(body, /Work on this/);
+  // Work on this opens a comment box first (closed until tapped), Run sends it
+  assert.match(body, /aria-label="Work on this: Fix SSE reconnect" aria-expanded="false"/);
+  assert.doesNotMatch(body, /data-check-comment/);
   assert.match(body, /Add an item/);
 
   const line = render(Line).body;

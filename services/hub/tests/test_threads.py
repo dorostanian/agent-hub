@@ -937,6 +937,18 @@ def test_checklist_work_on_this(client, app):
     client.post(f"{url}/{bump}/work")
     [d] = pending(client)
     assert d["text"] == f"[checklist] work on: Bump (c{bump}, from #w{src['id']})"
+    ack_all(client)
+    # with the user's comment: one line, on a line of its own; too long is a 422
+    ship = client.post(url, json={"texts": ["Ship"]}).json()["checklist"][-1]["id"]
+    assert client.post(f"{url}/{ship}/work", json={"comment": "x" * 501}).status_code == 422
+    q = app.state.broker.subscribe()
+    client.post(f"{url}/{ship}/work", json={"comment": "  only staging\n first  "})
+    [d] = pending(client)
+    assert d["text"] == f"[checklist] work on: Ship (c{ship})\ncomment: only staging first"
+    [sent] = [x for e, x in drain(q) if e == "message"]
+    assert sent["text"] == "Work on: Ship\nComment: only staging first"
+    ack_all(client)
+    client.delete(f"{url}/{ship}")
     # only an open item: twice, or a dismissed one, is a conflict
     assert client.post(f"{url}/{fix}/work").status_code == 409
     client.put(f"{url}/{deploy}", json={"status": "dismissed"})

@@ -400,7 +400,7 @@ export const addChecks = (host: string, id: number, texts: string[]) => pinChang
 export const editCheck = (host: string, id: number, item: number, body: { text?: string; status?: ChecklistStatus }) =>
   pinChange(host, () => api.editCheck(id, item, body));
 export const deleteCheck = (host: string, id: number, item: number) => pinChange(host, () => api.deleteCheck(id, item));
-export const workOnCheck = (host: string, id: number, item: number) => pinChange(host, () => api.workOnCheck(id, item));
+export const workOnCheck = (host: string, id: number, item: number, comment = '') => pinChange(host, () => api.workOnCheck(id, item, comment));
 export const clearDismissed = (host: string, id: number) => pinChange(host, () => api.clearDismissed(id));
 
 /** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */

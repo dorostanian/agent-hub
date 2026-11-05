@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, model_validator
 
 # a thread summary (2 to 4 sentences), at most
 SUMMARY_MAX = 800
+# the user's comment on Work on this (a checklist item), at most
+CHECK_COMMENT_MAX = 500
 # a typed reply to a "Waiting on you" item or an item inside a message, at most
 REPLY_MAX = 20_000
 
@@ -127,6 +129,12 @@ class CheckEditIn(BaseModel):
         if self.status is not None:
             return self.status
         return None if self.done is None else "done" if self.done else "open"
+
+
+class CheckWorkIn(BaseModel):
+    """Work on this, with the user's optional comment for the assistant."""
+
+    comment: str = Field(default="", max_length=CHECK_COMMENT_MAX)
 
 
 class PinOrderIn(BaseModel):

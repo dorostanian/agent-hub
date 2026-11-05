@@ -542,16 +542,23 @@ def edit_checks(
     return pins_changed(request, s, h, t)
 
 
-def work_on_check(request: Request, s: Session, h: Host, t: Thread, cid: int) -> dict:
+def work_on_check(
+    request: Request, s: Session, h: Host, t: Thread, cid: int, comment: str = ""
+) -> dict:
     """Work on this: the open item goes in progress and the assistant gets it as a message the
-    user sent in the thread, `[checklist] work on: <text> (c<id>, from #w<id>)`."""
+    user sent in the thread, `[checklist] work on: <text> (c<id>, from #w<id>)`, with the user's
+    optional comment (one line) on a second line `comment: <comment>`."""
     c = own_check(s, t, cid)
     if c.status != "open":
         raise HTTPException(409, f"checklist item is {c.status}, not open")
     c.status, c.done_at = "working", None
     source = f", from #w{c.message_id}" if c.message_id else ""
     line = f"[checklist] work on: {c.text} (c{c.id}{source})"
-    user_message(request, s, h, "checklist", f"Work on: {c.text}", thread_id=t.id, deliver=line)
+    shown = f"Work on: {c.text}"
+    if comment := " ".join(comment.split()):
+        line += f"\ncomment: {comment}"
+        shown += f"\nComment: {comment}"
+    user_message(request, s, h, "checklist", shown, thread_id=t.id, deliver=line)
     return pins_changed(request, s, h, t)
 
 

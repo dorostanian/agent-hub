@@ -12,8 +12,9 @@
   // a thread's checklist: the remaining work (kept by the assistant with hub-checklist, and by
   // the user here; none on All). Desktop: a collapsible panel right of the chat; phones: a sheet
   // from the right.
-  // An open item has two actions, Work on this and Dismiss; one in progress has none (the
-  // assistant ticks it done, and done items do not show here)
+  // An open item has two actions, Work on this (opens a comment box under it: Run sends it,
+  // the comment optional) and Dismiss; one in progress has none (the assistant ticks it done,
+  // and done items do not show here)
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
@@ -24,6 +25,9 @@
   const list = $derived({ ...all, open: all.open.filter((c) => !leaving.includes(c.id)) });
 
   let text = $state('');
+  // the item whose Work on this comment box is open, and its comment
+  let commenting = $state<number | null>(null);
+  let comment = $state('');
   let showDismissed = $state(false);
   let busy = $state(false);
   const tid = $derived(thread?.id);
@@ -31,6 +35,7 @@
     void tid;
     showDismissed = false;
     text = '';
+    commenting = null;
   });
 
   async function add(e: Event) {
@@ -51,14 +56,26 @@
     await call();
     leaving = leaving.filter((id) => id !== c.id);
   }
-  // Work on this: the assistant gets "[checklist] work on: ..." in this thread
-  const work = (c: ChecklistItem) => host && thread && leave(c, () => workOnCheck(host.name, thread.id, c.id));
+  // Work on this: opens the comment box; Run gives the assistant "[checklist] work on: ..." in
+  // this thread, with "comment: ..." when one was typed
+  const openWork = (c: ChecklistItem) => {
+    commenting = commenting === c.id ? null : c.id;
+    comment = '';
+  };
+  function run(e: Event, c: ChecklistItem) {
+    e.preventDefault();
+    if (!host || !thread) return;
+    const [h, id, note] = [host.name, thread.id, comment.trim()];
+    commenting = null;
+    leave(c, () => workOnCheck(h, id, c.id, note));
+  }
+  const focus = (node: HTMLInputElement) => node.focus();
   const dismiss = (c: ChecklistItem) => leave(c, async () => setStatus(c, 'dismissed'));
 
   type Act = { icon: Component<{ size?: number; strokeWidth?: number }>; label: string; run: (c: ChecklistItem) => unknown; danger?: boolean };
   const acts: Partial<Record<ChecklistStatus, Act[]>> = {
     open: [
-      { icon: Play, label: 'Work on this', run: work },
+      { icon: Play, label: 'Work on this', run: openWork },
       { icon: EyeOff, label: 'Dismiss', run: dismiss },
     ],
     dismissed: [
@@ -69,27 +86,47 @@
 </script>
 
 {#snippet row(c: ChecklistItem)}
-  <li class="group flex items-start gap-1.5 rounded-md px-1.5 py-1 hover:bg-line/30" data-check={c.status}>
-    {#if c.status === 'dismissed'}
-      <EyeOff size={14} strokeWidth={1.75} class="mt-px shrink-0 text-mute/50" />
-    {:else if c.status === 'working'}
-      <Play size={14} strokeWidth={1.75} class="mt-px shrink-0 text-accent/70" />
-    {:else}
-      <Dot size={14} strokeWidth={3} class="mt-px shrink-0 text-mute/70" />
-    {/if}
-    <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {c.status === 'dismissed' ? 'text-mute' : ''}">{c.text}</span>
-    <span class="-my-0.5 flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
-      {#each acts[c.status] ?? [] as a (a.label)}
-        <button
-          class="rounded p-0.5 text-mute/60 [@media(pointer:coarse)]:p-1.5 {a.danger ? 'hover:text-danger' : 'hover:text-accent'}"
-          onclick={() => a.run(c)}
-          title={a.label}
-          aria-label={`${a.label}: ${c.text}`}
-        >
-          <a.icon size={12} strokeWidth={2} />
+  <li class="group rounded-md px-1.5 py-1 hover:bg-line/30" data-check={c.status}>
+    <div class="flex items-start gap-1.5">
+      {#if c.status === 'dismissed'}
+        <EyeOff size={14} strokeWidth={1.75} class="mt-px shrink-0 text-mute/50" />
+      {:else if c.status === 'working'}
+        <Play size={14} strokeWidth={1.75} class="mt-px shrink-0 text-accent/70" />
+      {:else}
+        <Dot size={14} strokeWidth={3} class="mt-px shrink-0 text-mute/70" />
+      {/if}
+      <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {c.status === 'dismissed' ? 'text-mute' : ''}">{c.text}</span>
+      <span class="-my-0.5 flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+        {#each acts[c.status] ?? [] as a (a.label)}
+          <button
+            class="rounded p-0.5 text-mute/60 [@media(pointer:coarse)]:p-1.5 {a.danger ? 'hover:text-danger' : 'hover:text-accent'}"
+            onclick={() => a.run(c)}
+            title={a.label}
+            aria-label={`${a.label}: ${c.text}`}
+            aria-expanded={a.run === openWork ? commenting === c.id : undefined}
+          >
+            <a.icon size={12} strokeWidth={2} />
+          </button>
+        {/each}
+      </span>
+    </div>
+    {#if commenting === c.id}
+      <form class="mt-1 ml-5 flex items-center gap-0.5 rounded-lg border border-line bg-raised pr-0.5 focus-within:border-accent/60" onsubmit={(e) => run(e, c)} data-check-comment>
+        <input
+          use:focus
+          bind:value={comment}
+          maxlength="500"
+          placeholder="Add a comment (optional)"
+          aria-label={`Comment for: ${c.text}`}
+          onkeydown={(e) => e.key === 'Escape' && (commenting = null)}
+          class="min-w-0 flex-1 bg-transparent px-2 py-1 text-[11.5px] outline-none [@media(pointer:coarse)]:py-1.5"
+        />
+        <button type="button" class="rounded p-1 text-mute/70 hover:text-ink" onclick={() => (commenting = null)} title="Cancel" aria-label="Cancel"><X size={12} /></button>
+        <button class="flex items-center gap-0.5 rounded-md bg-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/20" title="Run" aria-label={`Run: ${c.text}`}>
+          <Play size={11} strokeWidth={2} />Run
         </button>
-      {/each}
-    </span>
+      </form>
+    {/if}
   </li>
 {/snippet}
 

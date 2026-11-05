@@ -60,6 +60,7 @@ from .schemas import (
     AnswerIn,
     CheckAddIn,
     CheckEditIn,
+    CheckWorkIn,
     Commands,
     ControlIn,
     EffortIn,
@@ -581,11 +582,17 @@ async def check_edit(
 
 
 @router.post("/threads/{tid}/checklist/{cid}/work")
-async def check_work(tid: int, cid: int, request: Request, s: Session = Depends(get_db)):
+async def check_work(
+    tid: int,
+    cid: int,
+    request: Request,
+    body: CheckWorkIn | None = None,
+    s: Session = Depends(get_db),
+):
     """Work on this: the item goes in progress and the assistant gets a message in the thread,
-    like one the user typed there."""
+    like one the user typed there, with the user's optional comment."""
     h, t = pin_thread_host(s, tid)
-    return work_on_check(request, s, h, t, cid)
+    return work_on_check(request, s, h, t, cid, body.comment if body else "")
 
 
 @router.delete("/threads/{tid}/checklist")
