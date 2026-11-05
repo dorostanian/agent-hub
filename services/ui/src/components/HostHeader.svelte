@@ -53,24 +53,35 @@
       {/if}
       <!-- narrow phone: the name truncates; clipping is only a last resort -->
       <div class="min-w-0 overflow-hidden">
-        <div class="flex items-center gap-1.5 sm:gap-2">
-          <h1 class="max-w-[40vw] min-w-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
-          <StatePill state={st} online={host.online} {line} needsYou={needsYouCount(host)} />
-          {#if acct}
-            <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->
-            <span
-              class="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium {acct.active === 'B' ? 'text-accent bg-accent/15' : 'text-mute bg-line/60'}"
-              title={accountTitle(acct, store.now)}
-              aria-label={`Account ${acct.active}`}
-            >
-              <UserRound size={10} class="hidden shrink-0 md:block" />{acct.active}
-            </span>
+        <!-- phones: name, state and account on one line, the usage and connector chips on a line under it;
+             md and up: the wrappers dissolve (contents) into one line as before -->
+        <div class="flex flex-col gap-1 md:flex-row md:items-center md:gap-2">
+          <div class="flex min-w-0 items-center gap-1.5 sm:gap-2 md:contents">
+            <h1 class="max-w-[40vw] min-w-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
+            <StatePill state={st} online={host.online} {line} needsYou={needsYouCount(host)} />
+            {#if acct}
+              <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->
+              <span
+                class="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium {acct.active === 'B' ? 'text-accent bg-accent/15' : 'text-mute bg-line/60'}"
+                title={accountTitle(acct, store.now)}
+                aria-label={`Account ${acct.active}`}
+              >
+                <UserRound size={10} class="hidden shrink-0 md:block" />{acct.active}
+              </span>
+            {/if}
+          </div>
+          {#if plan || host.connector_alerts?.length}
+            <div class="flex min-w-0 items-center gap-1.5 sm:gap-2 md:contents">
+              {#if plan}<UsagePill {plan} />{/if}
+              {#if host.connector_alerts?.length}<ConnectorsPill alerts={host.connector_alerts} />{/if}
+              {#if !host.online && host.last_seen}
+                <span class="truncate text-[10.5px] text-mute md:hidden" title={`last seen ${clock(host.last_seen)}`}>seen {clock(host.last_seen)}</span>
+              {/if}
+            </div>
           {/if}
-          {#if plan}<UsagePill {plan} />{/if}
-          {#if host.connector_alerts?.length}<ConnectorsPill alerts={host.connector_alerts} />{/if}
         </div>
         {#if !host.online && host.last_seen}
-          <div class="text-[10.5px] text-mute">last seen {clock(host.last_seen)}</div>
+          <div class="text-[10.5px] text-mute {plan || host.connector_alerts?.length ? 'hidden md:block' : ''}">last seen {clock(host.last_seen)}</div>
         {/if}
       </div>
       <div class="ml-auto flex items-center gap-1">
