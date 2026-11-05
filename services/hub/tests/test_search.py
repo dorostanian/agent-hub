@@ -30,10 +30,11 @@ def test_search_finds_messages_in_every_thread_newest_first(client):
     notify(client, "Hub deploy done", thread=hub["id"])
     c = send(client, "Remind me about the TAX form")
     d = notify(client, "<b>Bold</b> tax note")
+    box = d["thread_id"]
     hits = search(client, "tax")
     assert [(h["id"], h["thread"], h["thread_id"]) for h in hits] == [
-        (d["id"], None, None),
-        (c["id"], None, None),
+        (d["id"], "Inbox", box),
+        (c["id"], "Inbox", box),
         (a["id"], "Tax", tax["id"]),
     ]
     assert hits[0]["direction"] == "out" and hits[1]["direction"] == "in"
@@ -72,7 +73,7 @@ def test_search_stays_in_its_assistant_and_follows_deleted_threads(client):
     assert [h["id"] for h in search(client, "tax")] == [a["id"]]
     client.delete(f"/api/threads/{tax['id']}")
     [hit] = search(client, "tax")
-    assert hit["thread_id"] is None and hit["thread"] is None
+    assert hit["thread"] == "Inbox" and hit["thread_id"] != tax["id"]
 
 
 def search_all(client, q, **params):
@@ -88,8 +89,8 @@ def test_search_all_spans_every_assistant_newest_first(client):
     c = send(client, "tax again")
     hits = search_all(client, "tax")
     assert [(h["host"], h["id"], h["thread"]) for h in hits] == [
-        ("test-node", c["id"], None),
-        ("other-node", b["id"], None),
+        ("test-node", c["id"], "Inbox"),
+        ("other-node", b["id"], "Inbox"),
         ("test-node", a["id"], "Tax"),
     ]
 

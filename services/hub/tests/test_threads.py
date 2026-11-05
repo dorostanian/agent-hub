@@ -36,6 +36,10 @@ def notify(client, html="ok", **extra):
     return client.post(f"{N}/messages", json={"html": html, **extra}).json()
 
 
+def inbox_id(client):
+    return next(t["id"] for t in client.get(f"{H}/threads").json() if t["inbox"])
+
+
 def test_create_list_and_rename(client, app):
     setup(client)
     q = app.state.broker.subscribe()
@@ -82,9 +86,10 @@ def test_send_in_thread_and_unsorted_delivery(client):
     for i in range(11):
         new_thread(client, f"Topic {i} with a rather long title here")
     loose = send(client, "something new")
-    assert loose["thread_id"] is None
+    assert loose["thread_id"] == inbox_id(client)
     [d] = pending(client)
     assert "thread" not in d and len(d["threads"]) == 10
+    assert "Inbox" not in [t["title"] for t in d["threads"]]
     assert d["threads"][0]["title"] == "Topic 10 with a rather long ti"
     assert all(len(t["title"]) <= 30 for t in d["threads"])
     # the thread with a message is older than the ten new empty ones
@@ -98,7 +103,11 @@ def test_send_in_thread_and_unsorted_delivery(client):
     q = notify(client, "Deploy?", buttons=[["Yes", "No"]])
     client.post(f"/api/messages/{q['id']}/answer", json={"type": "button", "value": "Yes"})
     for d in pending(client):
-        assert "thread" not in d and "threads" not in d
+        assert "threads" not in d
+    # typed in the Inbox tab: still asks to sort
+    send(client, "from the inbox tab", thread_id=inbox_id(client))
+    [d] = pending(client)[-1:]
+    assert "thread" not in d and len(d["threads"]) == 10
     # an unknown thread is not found
     assert client.post(f"{H}/messages", json={"text": "x", "thread_id": 999}).status_code == 404
 
@@ -144,7 +153,7 @@ def test_voice_and_photos_with_thread(client):
     p = client.post(f"{H}/photos", files=photo, data={"thread_id": str(tax["id"])}).json()
     assert p["thread_id"] == tax["id"]
     loose = client.post(f"{H}/voice", files=files).json()
-    assert loose["thread_id"] is None
+    assert loose["thread_id"] == inbox_id(client)
     d = pending(client)
     assert [x.get("thread", {}).get("id") for x in d] == [tax["id"], tax["id"], None]
     assert d[2]["cmd"] == "voice" and d[2]["threads"][0]["id"] == tax["id"]
@@ -161,7 +170,8 @@ def test_notify_thread_choices(client, app):
     car = notify(client, thread_title="Car lease")["thread_id"]
     assert car not in (None, tax["id"])
     assert [t["title"] for t in client.get(f"{H}/threads").json()] == ["Car lease", "Tax return"]
-    assert notify(client)["thread_id"] is None
+    # nothing to go by: the Inbox, created on the first such message
+    assert notify(client)["thread_id"] == inbox_id(client)
     assert client.post(f"{N}/messages", json={"html": "x", "thread": 999}).status_code == 404
     # another host's thread
     client.post("/api/nodes/other/register", json={})
@@ -211,9 +221,10 @@ def test_notify_files_by_its_bold_title(client):
     assert notify(client, "⏰ <b>Check-in 20:00</b> • due")["thread_id"] == checkin["id"]
     assert notify(client, "<b>Check: disk</b>")["thread_id"] == check["id"]
     # no match: another word, a bold word later on, no bold title
-    assert notify(client, "📋 <b>Updates</b>")["thread_id"] is None
-    assert notify(client, "Done, see <b>Update</b>")["thread_id"] is None
-    assert notify(client, "Update done")["thread_id"] is None
+    box = notify(client, "📋 <b>Updates</b>")["thread_id"]
+    assert box == inbox_id(client)
+    assert notify(client, "Done, see <b>Update</b>")["thread_id"] == box
+    assert notify(client, "Update done")["thread_id"] == box
     # the unsorted message it answers moves along; a thread to follow or --thread wins
     asked = send(client, "/update")
     m = notify(client, "📋 <b>Update</b>", reply_to=asked["id"])
@@ -241,7 +252,7 @@ def test_user_moves_a_message_with_its_chain(client, app):
     assert events[-1][0] == "threads"
     msgs = {x["id"]: x["thread_id"] for x in client.get(f"{H}/messages").json()}
     assert msgs[elsewhere["id"]] == car["id"]
-    # the reply moves to another thread alone, then everything back to Unsorted
+    # the reply moves to another thread alone, then everything to the Inbox (null)
     r = client.put(f"/api/messages/{follow['id']}/thread", json={"thread_id": car["id"]})
     assert r.json()["moved"] == [follow["id"]]
     r = client.put(f"/api/messages/{asked['id']}/thread", json={"thread_id": None})
@@ -254,7 +265,7 @@ def test_user_moves_a_message_with_its_chain(client, app):
     assert bad.status_code == 404
 
 
-def test_delete_thread_unsorts_its_messages(client, app):
+def test_delete_thread_moves_its_messages_to_the_inbox(client, app):
     setup(client)
     tax = new_thread(client, "Tax return")
     m = notify(client, thread=tax["id"])
@@ -262,9 +273,23 @@ def test_delete_thread_unsorts_its_messages(client, app):
     q = app.state.broker.subscribe()
     assert client.delete(f"/api/threads/{tax['id']}").json() == {"ok": True, "moved": 1}
     events = drain(q)
-    assert ("message", {**m, "thread_id": None}) in events
-    assert events[-1] == ("threads", {"host": "test-node", "threads": []})
+    box = inbox_id(client)
+    assert ("message", {**m, "thread_id": box}) in events
+    assert [t["title"] for t in events[-1][1]["threads"]] == ["Inbox"]
     assert client.delete(f"/api/threads/{tax['id']}").status_code == 404
+    # the Inbox goes only empty or with its messages
+    assert client.delete(f"/api/threads/{box}").status_code == 409
+    assert client.delete(f"/api/threads/{box}?messages=true").json()["deleted"] == 1
+    # the next message with no thread brings it back; merged away it goes too
+    box = notify(client)["thread_id"]
+    assert [(t["title"], t["count"]) for t in client.get(f"{H}/threads").json()] == [("Inbox", 1)]
+    other = new_thread(client, "Other")
+    r = client.post(f"/api/threads/{box}/merge", json={"into": other["id"]})
+    assert r.status_code == 200 and r.json()["moved"] == 1
+    # the Inbox keeps its title
+    again = notify(client)["thread_id"]
+    assert client.put(f"/api/threads/{again}", json={"title": "Stuff"}).status_code == 409
+    assert client.put(f"/api/threads/{again}", json={"title": "inbox"}).status_code == 200
 
 
 def test_delete_thread_with_its_messages(client, app):
@@ -413,14 +438,18 @@ def test_node_threads_assign_and_unsorted(client):
     hub = r.json()
     assert hub["title"] == "Hub work" and hub["count"] == 2
     assert hub["moved"] == [a["id"], b["id"]] and hub["skipped"] == [999]
-    # the same title reuses the thread; only Unsorted messages move
+    # the same title reuses the thread; only messages in the Inbox move
     r = client.post(f"{N}/threads/{hub['id']}/messages", json={"ids": [c["id"], placed["id"]]})
     assert r.json() == {"moved": [c["id"]], "skipped": [placed["id"]]}
     assert client.post(f"{N}/threads", json={"title": "hub WORK"}).json()["id"] == hub["id"]
     assert client.get(f"{N}/threads/unsorted").json() == []
     listed = client.get(f"{N}/threads").json()
     # "placed" is the latest message
-    assert [(t["title"], t["count"]) for t in listed] == [("Tax return", 1), ("Hub work", 3)]
+    assert [(t["title"], t["count"]) for t in listed] == [
+        ("Tax return", 1),
+        ("Hub work", 3),
+        ("Inbox", 0),
+    ]
     bad = client.post(f"{N}/threads/999/messages", json={"ids": [a["id"]]})
     assert bad.status_code == 404
 
@@ -437,8 +466,10 @@ def test_message_filters(client):
         return [m["text"] for m in client.get(f"{H}/messages", params=params).json()]
 
     assert listed(thread=tax["id"]) == ["t0", "t1", "t2", "t3"]
-    assert listed(thread="none") == ["u0", "u1", "u2", "u3"]
-    assert listed(thread="none", before=ids[5], limit=2) == ["u0", "u1"]
+    box = inbox_id(client)
+    assert listed(thread=box) == ["u0", "u1", "u2", "u3"]
+    assert listed(thread=box, before=ids[5], limit=2) == ["u0", "u1"]
+    assert listed(thread="none") == []
     assert listed(thread=tax["id"], before=ids[6], limit=10) == ["t0", "t1", "t2"]
     assert len(listed()) == 8
     assert client.get(f"{H}/messages", params={"thread": "x"}).status_code == 422
@@ -1016,3 +1047,42 @@ def test_migration_gives_checklist_items_a_status(tmp_path):
     with sqlite3.connect(db) as c:
         rows = c.execute("SELECT id, done FROM thread_checklist ORDER BY id").fetchall()
         assert rows == [(1, 0), (2, 1)]
+
+
+def test_migration_moves_messages_in_no_thread_to_the_inbox(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "0027")
+    host = (
+        "INSERT INTO hosts (name, created_at, master_state, status_html, agents, commands,"
+        " prefs, last_read_id) VALUES (?, '2026-11-01', 'idle', '', '{}', '[]', '{}', 0)"
+    )
+    msg = (
+        "INSERT INTO messages (host_id, direction, kind, text, html, reactions, created_at,"
+        " thread_id) VALUES (?, 'in', 'text', ?, '', '[]', '2026-11-01', ?)"
+    )
+    with sqlite3.connect(db) as c:
+        for name in ("a", "b", "c"):
+            c.execute(host, (name,))
+        c.execute(
+            "INSERT INTO threads (host_id, title, created_at) VALUES (1, 'Tax', '2026-11-01')"
+        )
+        c.execute(
+            "INSERT INTO threads (host_id, title, created_at) VALUES (2, 'inbox', '2026-11-01')"
+        )
+        c.executemany(
+            msg, [(1, "sorted", 1), (1, "loose", None), (1, "gone", 99), (2, "b loose", None)]
+        )
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        threads = c.execute("SELECT id, host_id, title FROM threads ORDER BY id").fetchall()
+        # a gets an Inbox, b's existing one is reused, c has no loose messages and gets none
+        assert threads == [(1, 1, "Tax"), (2, 2, "inbox"), (3, 1, "Inbox")]
+        rows = c.execute("SELECT text, thread_id FROM messages ORDER BY id").fetchall()
+        assert rows == [("sorted", 1), ("loose", 3), ("gone", 3), ("b loose", 2)]
+    command.downgrade(cfg, "0027")
+    with sqlite3.connect(db) as c:
+        assert c.execute("SELECT title FROM threads").fetchall() == [("Tax",)]
+        assert c.execute("SELECT count(*) FROM messages WHERE thread_id IS NULL").fetchone() == (3,)

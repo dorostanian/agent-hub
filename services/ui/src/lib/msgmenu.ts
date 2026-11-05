@@ -107,7 +107,7 @@ export function forwardText(m: Msg, from: string): string {
   return `[forwarded from ${from} #${msgRef(m)}]\n${messageText(m)}\n\n`;
 }
 
-/** An assistant reply and the thread it sits in (null: none, shows under All). */
+/** An assistant reply and the thread it sits in (null: none, from before the Inbox). */
 export type Answer = { id: number; thread_id: number | null };
 
 /** Replies found in the open tab and by the hub (other threads), each once, oldest first. */

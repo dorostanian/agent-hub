@@ -78,8 +78,8 @@ class Message(Base):
     action: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     due: Mapped[datetime | None] = mapped_column(DateTime)
     done_at: Mapped[datetime | None] = mapped_column(DateTime)
-    # the topic it belongs to inside its host's chat; None = Unsorted (no foreign key, like
-    # reply_to: a deleted thread leaves its messages Unsorted)
+    # the topic it belongs to inside its host's chat (no foreign key, like reply_to); since
+    # 2026-11-05 always set: a message with no topic yet is in the host's Inbox thread
     thread_id: Mapped[int | None] = mapped_column(index=True)
 
 

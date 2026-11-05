@@ -138,7 +138,7 @@ export type Msg = {
   action?: boolean;
   due?: string | null;
   done_at?: string | null;
-  /** the topic it belongs to inside the host's chat; null = Unsorted */
+  /** the topic it belongs to inside the host's chat (a message with no topic yet is in the Inbox) */
   thread_id?: number | null;
   pending?: boolean;
   failed?: boolean;
@@ -165,6 +165,8 @@ export type Thread = {
   /** the assistant's short paragraph on the latest ~50 messages (hub-thread summary), and when */
   summary?: string;
   summary_at?: string | null;
+  /** the host's Inbox: messages with no topic yet land here until the assistant files them */
+  inbox?: boolean;
 };
 
 /** One of a thread's pins. */

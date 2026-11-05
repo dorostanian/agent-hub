@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { Layers, Merge, Plus, Trash2 } from '@lucide/svelte';
+  import { Inbox, Merge, Plus, Trash2 } from '@lucide/svelte';
   import { currentHost, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
-  import { hasNew, mergeTargets, unreadFirst } from '../lib/threads';
+  import { hasNew, inboxFirst, mergeTargets, unreadFirst } from '../lib/threads';
   import { longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
   import DeleteThread from './DeleteThread.svelte';
   import MergeThreads from './MergeThreads.svelte';
 
-  // All · threads (unread first, then most messages) · +; a dot marks unseen assistant messages;
-  // messages in no thread show under All until the assistant files them
+  // Inbox · threads (unread first, then most messages) · +; a dot marks unseen assistant messages;
+  // messages with no topic yet sit in the Inbox until the assistant files them
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const seen = $derived(host ? seenOf(host.name) : {});
   const threads = $derived(
-    host ? unreadFirst(store.threads[host.name] ?? [], (t) => hasNew(t, seen[t.id], host.last_read_id)) : [],
+    host ? inboxFirst(unreadFirst(store.threads[host.name] ?? [], (t) => hasNew(t, seen[t.id], host.last_read_id))) : [],
   );
   // the thread being renamed, or 'new' for the "+" box, and its text
   let editing = $state<number | 'new' | null>(null);
@@ -99,9 +99,6 @@
 
 {#if host}
   <nav bind:this={strip} class="no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line/70 px-3 py-1.5 md:px-4" aria-label="Threads">
-    <button class={tab(view === 'all')} aria-current={view === 'all' ? 'page' : undefined} onclick={() => open('all')} title="Every message">
-      <Layers size={11} class="shrink-0" /> All
-    </button>
     {#each threads as t (t.id)}
       {#if editing === t.id}
         <span class="flex shrink-0 items-center gap-0.5">
@@ -119,7 +116,7 @@
             class="rounded-full p-1 text-mute hover:text-danger"
             onmousedown={(e) => e.preventDefault()}
             onclick={() => remove(t)}
-            title="Delete thread (with its messages, or keep them under All)"
+            title={t.inbox ? 'Delete the Inbox (with its messages)' : 'Delete thread (with its messages, or keep them in the Inbox)'}
             aria-label="Delete thread"
           ><Trash2 size={12} /></button>
         </span>
@@ -130,8 +127,9 @@
           onclick={() => open(t.id)}
           ondblclick={() => edit(t)}
           use:longpress={() => edit(t)}
-          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'} (double-click or hold to rename, merge or delete)`}
+          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'}${t.inbox ? ', the ones with no topic yet' : ''} (double-click or hold to ${t.inbox ? '' : 'rename, '}merge or delete)`}
         >
+          {#if t.inbox}<Inbox size={11} class="shrink-0" />{/if}
           <span class="max-w-[160px] truncate">{t.title}</span>
           {#if view !== t.id && hasNew(t, seen[t.id], host.last_read_id)}
             <span class="size-1.5 shrink-0 rounded-full bg-danger" aria-label="new messages"></span>

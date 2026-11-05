@@ -16,7 +16,7 @@ export function movePin(ids: readonly number[], from: number, to: number): numbe
 }
 
 /** The summary a thread tab shows under the status line: its text and when the assistant wrote
- * it; none for All, an empty summary or a thread not loaded. */
+ * it; none for an empty summary or a thread not loaded. */
 export function summaryOf(t: Pick<Thread, 'summary' | 'summary_at'> | undefined): { text: string; at: string | null } | null {
   const text = t?.summary?.trim();
   return text ? { text, at: t?.summary_at || null } : null;
@@ -25,14 +25,25 @@ export function summaryOf(t: Pick<Thread, 'summary' | 'summary_at'> | undefined)
 /** "1 pin", "3 pins" */
 export const pinCount = (n: number) => `${n} ${n === 1 ? 'pin' : 'pins'}`;
 
-/** The message belongs in the open tab: All shows everything (also messages in no thread). */
+/** The message belongs in the open tab ('all': no tab yet, the host has no threads loaded). */
 export function inView(m: Pick<Msg, 'thread_id'>, view: View): boolean {
   return view === 'all' || m.thread_id === view;
 }
 
-/** Query part for the messages request of a tab ('' for All). */
+/** Query part for the messages request of a tab ('' while there is none). */
 export function viewQuery(view: View): string {
   return view === 'all' ? '' : `&thread=${view}`;
+}
+
+/** The tab a host opens when none is picked or the picked one is gone: its Inbox, else the first
+ * thread ('all' while it has none). */
+export function defaultView(threads: Pick<Thread, 'id' | 'inbox'>[]): View {
+  return (threads.find((t) => t.inbox) ?? threads[0])?.id ?? 'all';
+}
+
+/** Strip order: the Inbox first, then the rest as given. */
+export function inboxFirst<T extends Pick<Thread, 'inbox'>>(threads: T[]): T[] {
+  return [...threads.filter((t) => t.inbox), ...threads.filter((t) => !t.inbox)];
 }
 
 /** Most messages first; ties go to latest activity (an empty thread counts from its creation). */
@@ -88,10 +99,11 @@ export function groupNote(sources: Pick<Thread, 'title' | 'count'>[], name: stri
 }
 
 /** What the delete dialog says about the thread: its title and how many messages go with it. */
-export function deleteNote(t: Pick<Thread, 'title' | 'count'>): string {
+export function deleteNote(t: Pick<Thread, 'title' | 'count' | 'inbox'>): string {
   if (!t.count) return `"${t.title}" has no messages.`;
   const [n, it] = t.count === 1 ? ['1 message', 'it'] : [`${t.count} messages`, 'them'];
-  return `"${t.title}" has ${n}. Delete ${it} with the thread, or keep ${it} under All. Deleted messages and their files cannot be restored.`;
+  if (t.inbox) return `"${t.title}" has ${n}. Delete ${it} with the Inbox, or move ${it} to other threads first. Deleted messages and their files cannot be restored.`;
+  return `"${t.title}" has ${n}. Delete ${it} with the thread, or keep ${it} in the Inbox. Deleted messages and their files cannot be restored.`;
 }
 
 /** The list without the deleted messages (the same list when none of them is in it). */
@@ -100,8 +112,8 @@ export function dropMessages<T extends { id: number }>(list: T[], ids: number[])
   return list.some((m) => gone.has(m.id)) ? list.filter((m) => !gone.has(m.id)) : list;
 }
 
-/** ⌘/Ctrl + A outside text fields opens the All tab (inside one it still selects all). */
-export function isAllShortcut(
+/** ⌘/Ctrl + A outside text fields opens the Inbox tab (inside one it still selects all). */
+export function isInboxShortcut(
   e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>,
   editing: boolean,
 ): boolean {
@@ -114,7 +126,8 @@ export function hasNew(t: Pick<Thread, 'last_out_id'>, seenId: number | undefine
   return (t.last_out_id ?? 0) > (seenId ?? lastReadId);
 }
 
-/** Saved tab of a host (localStorage text), 'all' when missing, unreadable or the old Unsorted tab. */
+/** Saved tab of a host (localStorage text), 'all' (the default tab) when missing, unreadable or the
+ * old All or Unsorted tab. */
 export function parseView(saved: string | null): View {
   const n = Number(saved);
   return Number.isInteger(n) && n > 0 ? n : 'all';

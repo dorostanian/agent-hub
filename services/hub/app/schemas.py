@@ -48,7 +48,7 @@ class ThreadIn(BaseModel):
 
 
 class MoveIn(BaseModel):
-    """The user moves a message (and its replies) to a thread; null = Unsorted."""
+    """The user moves a message (and its replies) to a thread; null = the Inbox."""
 
     thread_id: int | None
 

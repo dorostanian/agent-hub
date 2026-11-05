@@ -6,7 +6,7 @@ import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId, resyncPush } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
-import { bumpThread, cleanTitle, dropMessages, inView, parseView, sortThreads } from './threads';
+import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, sortThreads } from './threads';
 import { hitView } from './search';
 import { loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
@@ -107,13 +107,19 @@ export function toggleTheme() {
 
 const order = (m: Msg) => (m.id < 0 ? 1e12 - m.id : m.id);
 
-export const viewOf = (host: string): View => store.view[host] ?? parseView(ls.get(`view:${host}`));
+// the picked tab; none picked (or an old All tab): the host's Inbox, else its first thread
+const pickedView = (host: string): View => store.view[host] ?? parseView(ls.get(`view:${host}`));
+export const inboxView = (host: string): View => defaultView(store.threads[host] ?? []);
+export const viewOf = (host: string): View => {
+  const v = pickedView(host);
+  return v === 'all' ? inboxView(host) : v;
+};
 const threadOf = (host: string) => {
   const v = viewOf(host);
   return typeof v === 'number' ? v : null;
 };
 export const threadTitle = (host: string, id: number | null | undefined) =>
-  id ? store.threads[host]?.find((t) => t.id === id)?.title : 'Unsorted';
+  id ? store.threads[host]?.find((t) => t.id === id)?.title : 'Inbox';
 
 export function seenOf(host: string): Record<number, number> {
   if (store.seen[host]) return store.seen[host];
@@ -218,6 +224,8 @@ export function markReadSoon() {
 
 /** The open tab's newest page, or (older) the page before what is loaded. */
 export async function loadMessages(name: string, older = false) {
+  // no tab picked yet: the threads first, so the list loads for the Inbox, not every message
+  if (pickedView(name) === 'all' && !store.threads[name]) await loadThreads(name).catch(() => {});
   const view = viewOf(name);
   const list = store.messages[name];
   const before = older && list?.length ? list.find((m) => m.id > 0)?.id : undefined;
@@ -243,8 +251,8 @@ export async function loadThreads(name: string) {
 function setThreads(host: string, threads: Thread[]) {
   store.threads[host] = sortThreads(threads);
   const v = viewOf(host);
-  // the open thread was deleted: back to All
-  if (typeof v === 'number' && !threads.some((t) => t.id === v)) setView(host, 'all');
+  // the open thread was deleted: back to the Inbox
+  if (typeof v === 'number' && !threads.some((t) => t.id === v)) setView(host, inboxView(host));
   if (movedAway?.host === host) movedToast(host, movedAway.thread);
 }
 
@@ -280,6 +288,7 @@ export function goHistory(dir: -1 | 1) {
 
 /** Open a tab: what is loaded and belongs there shows at once, then its own page loads. */
 export function setView(host: string, view: View) {
+  if (view === 'all') view = inboxView(host);
   if (viewOf(host) === view) return;
   if (host === store.current) track({ host, view });
   store.view[host] = view;
@@ -315,12 +324,13 @@ export async function renameThread(host: string, t: Thread, title: string) {
   try {
     putThread(host, await api.renameThread(t.id, clean));
   } catch (e) {
-    toast(String(e).startsWith('409') ? `A thread named ${clean} already exists` : String(e));
+    const taken = String(e).startsWith('409');
+    toast(taken && t.inbox ? 'The Inbox keeps its title' : taken ? `A thread named ${clean} already exists` : String(e));
   }
 }
 
 /** Delete a thread (confirmed in the delete dialog): its messages go with it (`messages`), else
- * back to no thread (under All). */
+ * to the Inbox. */
 export async function deleteThread(host: string, t: Thread, messages = false) {
   movingHere = true;
   try {
@@ -403,7 +413,7 @@ export const deleteCheck = (host: string, id: number, item: number) => pinChange
 export const workOnCheck = (host: string, id: number, item: number, comment = '') => pinChange(host, () => api.workOnCheck(id, item, comment));
 export const clearDismissed = (host: string, id: number) => pinChange(host, () => api.clearDismissed(id));
 
-/** Move a message (with its replies in the same thread) to a thread, or back to Unsorted (null). */
+/** Move a message (with its replies in the same thread) to a thread (null: the Inbox). */
 export async function moveMessage(m: Msg, thread: number | null) {
   movingHere = true;
   try {
@@ -477,11 +487,16 @@ export function openLink(url: string) {
   const host = u.searchParams.get('host');
   if (host) select(host);
   const target = u.hash.slice(1);
-  // a message outside the open tab: show it in All
+  // a message outside the open tab: open its thread first
   const name = host ?? store.current;
   const id = Number(/^m(\d+)$/.exec(target)?.[1]);
-  if (name && id && viewOf(name) !== 'all' && !store.messages[name]?.some((m) => m.id === id)) setView(name, 'all');
-  if (target) flash(target);
+  if (name && id && !store.messages[name]?.some((m) => m.id === id)) {
+    api
+      .messageThread(id)
+      .then(({ thread_id }) => thread_id && setView(name, thread_id))
+      .catch(() => {})
+      .finally(() => flash(target));
+  } else if (target) flash(target);
   if (location.search || location.hash) history.replaceState(null, '', '/');
 }
 
@@ -502,13 +517,13 @@ function flash(target: string) {
 }
 
 /** Jump to `host`'s message `id`, highlighted; when the open tab lacks it, first open its thread
- * (`thread`, null: All). */
+ * (`thread`, null: the Inbox). */
 export function goToMessage(host: string, id: number, thread: number | null) {
-  if (viewOf(host) !== 'all' && !store.messages[host]?.some((m) => m.id === id)) setView(host, thread ?? 'all');
+  if (!store.messages[host]?.some((m) => m.id === id)) setView(host, thread ?? inboxView(host));
   flash(`m${id}`);
 }
 
-/** Open a message found by search: its assistant, its thread (or All), then the message. Older
+/** Open a message found by search: its assistant, its thread (or the Inbox), then the message. Older
  * pages load until it is in the list. */
 export async function openHit(host: string, hit: { id: number; thread_id: number | null }) {
   if (store.current !== host) select(host);

@@ -10,11 +10,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import auth
 from .core import (
+    INBOX,
     add_checks,
     add_pin,
     clear_checks,
@@ -30,6 +31,8 @@ from .core import (
     get_effort,
     get_host,
     host_json,
+    in_inbox,
+    inbox,
     iso,
     item_key,
     merge_thread,
@@ -52,6 +55,7 @@ from .core import (
     thread_json,
     thread_pins,
     threads_json,
+    title_taken,
 )
 from .hostinfo import clean_part, with_knowledge, with_local
 from .models import Delivery, Host, Message, NodeToken, Thread
@@ -320,20 +324,22 @@ def utc(dt: datetime | None) -> datetime | None:
 @router.post("/messages")
 async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depends(get_db)):
     """Its thread: `thread_title` (found or created), else `thread`, else the one of the message
-    it replies to, else the thread its bold title names (see thread_by_heading). A thread chosen
-    here also sorts the message it replies to when that one is still Unsorted."""
+    it replies to, else the thread its bold title names (see thread_by_heading), else the Inbox.
+    A thread chosen here also sorts the message it replies to when that one is in the Inbox."""
     h = node_host(s, name)
     target = own_message(s, h, body.reply_to) if body.reply_to else None
+    waiting = target is not None and in_inbox(s, target)
     new_thread, moved = False, []
     if body.thread_title:
         thread, new_thread = thread_by_title(s, h, body.thread_title)
     elif body.thread:
         thread = own_thread(s, h, body.thread)
-    elif target and target.thread_id:
+    elif target and target.thread_id and not waiting:
         thread = s.get(Thread, target.thread_id)
     else:
         thread = thread_by_heading(s, h, body.html)
-    if thread and target and target.thread_id is None:
+    thread = thread or inbox(request, s, h)
+    if waiting and target.thread_id != thread.id:
         moved = move_message(s, target, thread.id)
     m = Message(
         host_id=h.id,
@@ -361,7 +367,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         created_at=now(),
         action=body.action,
         due=utc(body.due) if body.action else None,
-        thread_id=thread.id if thread else None,
+        thread_id=thread.id,
     )
     s.add(m)
     s.commit()
@@ -384,7 +390,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
     # so the assistant ticks what the reply finished and adds new follow-ups
     checks = [
         {"id": c.id, "text": c.text, "status": c.status}
-        for c in (thread_checklist(s, thread) if thread else [])
+        for c in thread_checklist(s, thread)
         if c.status in ("open", "working")
     ]
     return {**msg_json(m, h.name), "checklist": checks}
@@ -398,13 +404,13 @@ async def threads(name: str, s: Session = Depends(get_db)):
 
 
 def assign(request: Request, s: Session, h, thread: Thread, ids: list[int]) -> dict:
-    """Sort Unsorted messages into a thread, each with its reply chain. Messages already in a
-    thread (sorted by the user or before) and unknown ids are skipped."""
+    """Sort messages in the Inbox into a thread, each with its reply chain. Messages already in
+    another thread (sorted by the user or before) and unknown ids are skipped."""
     moved: list[Message] = []
     skipped = []
     for mid in ids:
         m = s.get(Message, mid)
-        if m and m.host_id == h.id and m.thread_id is None:
+        if m and m.host_id == h.id and m.thread_id != thread.id and in_inbox(s, m):
             moved += move_message(s, m, thread.id)
         elif not (m and m in moved):
             skipped.append(mid)
@@ -632,12 +638,15 @@ async def node_context(
 
 @router.get("/threads/unsorted")
 async def unsorted(name: str, after: int = 0, limit: int = 200, s: Session = Depends(get_db)):
-    """Unsorted messages, oldest first, as plain text (the history backfill reads these)."""
+    """The messages in the Inbox (or in no thread), oldest first, as plain text (the
+    background sort reads these)."""
     h = node_host(s, name)
     s.commit()
-    q = select(Message).where(
-        Message.host_id == h.id, Message.thread_id.is_(None), Message.id > after
-    )
+    box = title_taken(s, h, INBOX)
+    tray = Message.thread_id.is_(None)
+    if box:
+        tray = or_(tray, Message.thread_id == box.id)
+    q = select(Message).where(Message.host_id == h.id, tray, Message.id > after)
     rows = s.scalars(q.order_by(Message.id).limit(max(1, min(limit, 500))))
     return [
         {
@@ -880,7 +889,7 @@ async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(g
         reply_to=quoted.id if quoted else None,
         reactions=[],
         created_at=now(),
-        thread_id=quoted.thread_id if quoted else None,
+        thread_id=(quoted and quoted.thread_id) or inbox(request, s, target).id,
     )
     s.add(m)
     s.flush()
@@ -896,7 +905,7 @@ async def peer(name: str, body: PeerIn, request: Request, s: Session = Depends(g
         reply_to=orig.id if orig else None,
         reactions=[],
         created_at=now(),
-        thread_id=orig.thread_id if orig else None,
+        thread_id=(orig and orig.thread_id) or inbox(request, s, sender).id,
     )
     s.add(mirror)
     s.commit()

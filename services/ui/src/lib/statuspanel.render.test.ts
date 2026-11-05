@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 // plain line that opens nothing (rendered server side, as ThreadSummary)
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, appType: 'custom', logLevel: 'error' });
 
-test('status: in the checklist panel on All and thread tabs, the status line opens no popup', async () => {
+test('status: in the checklist panel with no thread yet and on thread tabs, the status line opens no popup', async () => {
   const { render } = await vite.ssrLoadModule('svelte/server');
   const { store } = await vite.ssrLoadModule('/src/lib/store.svelte.ts');
   const Panel = (await vite.ssrLoadModule('/src/components/ChecklistPanel.svelte')).default;
@@ -23,8 +23,8 @@ test('status: in the checklist panel on All and thread tabs, the status line ope
   ];
   store.current = 'm';
   store.checklistShown = true;
-  store.threads.m = [{ id: 4, title: 'Hub', count: 3, pins: [], checklist: [{ id: 1, text: 'Fix SSE reconnect', status: 'open' }] }];
-
+  // a host with no threads yet has no tab
+  store.threads.m = [];
   store.view.m = 'all';
   let body = render(Panel).body;
   assert.match(body, /data-checklist="panel"/);
@@ -34,6 +34,7 @@ test('status: in the checklist panel on All and thread tabs, the status line ope
   assert.match(body, /Last activity.*Bash: task build/);
   assert.doesNotMatch(body, /Add an item/);
 
+  store.threads.m = [{ id: 4, title: 'Hub', count: 3, pins: [], checklist: [{ id: 1, text: 'Fix SSE reconnect', status: 'open' }] }];
   store.view.m = 4;
   body = render(Panel).body;
   assert.match(body, /data-checklist-section="status"/);

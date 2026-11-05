@@ -47,14 +47,15 @@ def test_peer_reply_lands_in_the_thread_it_answers(client):
     setup(client)
     hub = client.post("/api/hosts/personal/threads", json={"title": "Hub updates"}).json()
     asked = client.post(f"{A}/peer", json={"to": "mondrio", "text": "update please"}).json()
-    # personal files its mirror; mondrio's copy stays where mondrio put it (no thread)
+    # personal files its mirror; mondrio's copy stays where mondrio put it (its Inbox)
     client.post(f"{A}/threads/{hub['id']}/messages", json={"ids": [asked["mirror_id"]]})
     rep = client.post(f"{B}/peer", json={"to": "personal", "text": "done", "reply_to": asked["id"]})
     rep = rep.json()
     mine = {m["id"]: m for m in client.get("/api/hosts/personal/messages").json()}
     assert mine[rep["id"]]["thread_id"] == hub["id"]
     theirs = {m["id"]: m for m in client.get("/api/hosts/mondrio/messages").json()}
-    assert theirs[rep["mirror_id"]]["thread_id"] is None
+    box = next(t for t in client.get("/api/hosts/mondrio/threads").json() if t["inbox"])
+    assert theirs[rep["mirror_id"]]["thread_id"] == box["id"]
     # and the other way: mondrio sorts the question, its reply's mirror follows
     work = client.post("/api/hosts/mondrio/threads", json={"title": "Peers"}).json()
     client.post(f"{B}/threads/{work['id']}/messages", json={"ids": [asked["id"]]})

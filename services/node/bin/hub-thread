@@ -3,8 +3,8 @@
 
   hub-thread list                                  t<id>  title  (messages), newest first
   hub-thread new "<title>" [w<id> ...]             find or create by title, print t<id>
-  hub-thread assign t<id> w<id> [w<id> ...]        sort Unsorted messages into a thread
-  hub-thread unsorted [--after w<id>] [--limit N]  Unsorted messages, oldest first, one per line
+  hub-thread assign t<id> w<id> [w<id> ...]        sort messages from the Inbox into a thread
+  hub-thread unsorted [--after w<id>] [--limit N]  messages in the Inbox, oldest first, one per line
   hub-thread apply <plan.json|->                   [{"title": "...", "ids": ["w1", ...]}, ...]
   hub-thread merge t<a> t<b>                       move every message of t<a> into t<b>,
                                                    then delete t<a> (only on the user's ask)

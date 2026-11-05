@@ -33,6 +33,8 @@ from .core import (
     get_effort,
     get_host,
     host_json,
+    inbox,
+    is_inbox,
     iso,
     merge_thread,
     move_message,
@@ -281,7 +283,7 @@ async def search_all(
 
 @router.post("/hosts/{name}/messages")
 async def send(name: str, body: SendIn, request: Request, s: Session = Depends(get_db)):
-    """A typed message; unsorted, it asks the assistant to sort it (slash commands never)."""
+    """A typed message; in the Inbox, it asks the assistant to sort it (slash commands never)."""
     h = get_host(s, name)
     sort = not body.text.startswith("/")
     m = user_message(
@@ -394,6 +396,10 @@ async def rename_thread(tid: int, body: ThreadIn, request: Request, s: Session =
     title = clean_title(body.title)
     if not title:
         raise HTTPException(422, "empty title")
+    if is_inbox(t) and title.casefold() != t.title.casefold():
+        raise HTTPException(
+            409, "the Inbox keeps its title: messages with no topic land there"
+        )
     other = title_taken(s, h, title)
     if other and other.id != t.id:
         raise HTTPException(409, f"a thread named {other.title} already exists")
@@ -449,8 +455,8 @@ def delete_with_messages(
 async def delete_thread(
     tid: int, request: Request, messages: bool = False, s: Session = Depends(get_db)
 ):
-    """The thread goes; its messages go back to Unsorted, or with `messages=true` they are
-    deleted too."""
+    """The thread goes; its messages move to the Inbox, or with `messages=true` they are
+    deleted too. The Inbox itself goes only empty or with its messages."""
     t = s.get(Thread, tid)
     if not t:
         raise HTTPException(404, "thread not found")
@@ -458,8 +464,11 @@ async def delete_thread(
     moved = list(s.scalars(select(Message).where(Message.thread_id == t.id)))
     if messages:
         return delete_with_messages(request, s, h, t, moved)
+    if is_inbox(t) and moved:
+        raise HTTPException(409, "the Inbox has messages: delete them with it, or move them first")
+    box = None if is_inbox(t) else inbox(request, s, h)
     for m in moved:
-        m.thread_id = None
+        m.thread_id = box.id
     drop_pins(s, t)
     drop_checklist(s, t)
     s.delete(t)
@@ -615,19 +624,27 @@ async def check_delete(tid: int, cid: int, request: Request, s: Session = Depend
 
 @router.put("/messages/{mid}/thread")
 async def move(mid: int, body: MoveIn, request: Request, s: Session = Depends(get_db)):
-    """The user moves a message, sorted or not, with the replies in its thread."""
+    """The user moves a message with the replies in its thread (null: to the Inbox)."""
     m = s.get(Message, mid)
     if not m:
         raise HTTPException(404, "message not found")
     h = s.get(Host, m.host_id)
-    if body.thread_id is not None:
-        own_thread(s, h, body.thread_id)
-    moved = move_message(s, m, body.thread_id)
+    t = own_thread(s, h, body.thread_id) if body.thread_id is not None else inbox(request, s, h)
+    moved = move_message(s, m, t.id)
     s.commit()
     for x in moved:
         publish_msg(request, x, h)
     publish_threads(request, s, h)
     return {"moved": [x.id for x in moved]}
+
+
+@router.get("/messages/{mid}/thread")
+async def message_thread(mid: int, s: Session = Depends(get_db)):
+    """The thread a message is in, so a link to it opens that tab."""
+    m = s.get(Message, mid)
+    if not m:
+        raise HTTPException(404, "message not found")
+    return {"thread_id": m.thread_id}
 
 
 @router.get("/messages/{mid}/replies")

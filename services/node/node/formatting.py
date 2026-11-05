@@ -40,7 +40,7 @@ def one_line(text: str) -> str:
 
 
 def thread_tag(p: dict) -> str:
-    """`[thread t3: Tax return] ` for a message in a thread; for an unsorted one the assistant
+    """`[thread t3: Tax return] ` for a message in a thread; for one in the Inbox the assistant
     should sort, the threads to pick from: `[unsorted: t5 Hub threads | t3 Tax return] `
     (`[unsorted] ` while there are none). Nothing for taps, commands and older hubs."""
     if t := p.get("thread"):

@@ -5,7 +5,7 @@
     ['⌘/Ctrl + K', 'Command palette: commands, assistants, agents'],
     ['⌘/Ctrl + 1..9', 'Switch assistant'],
     ['⌘/Ctrl + B', 'Hide / show the sidebar'],
-    ['⌘/Ctrl + A', 'Show the All thread (outside text fields)'],
+    ['⌘/Ctrl + A', 'Show the Inbox thread (outside text fields)'],
     ['⌘/Ctrl + [ / ]', 'Back / forward through the assistants and threads you opened'],
     ['⌘/Ctrl + Shift + I', 'Interrupt the master'],
     ['/', 'Command menu in the composer'],

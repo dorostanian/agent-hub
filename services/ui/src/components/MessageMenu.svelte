@@ -201,12 +201,13 @@
         </button>
       {/each}
     {:else if step === 'move'}
+      <!-- the Inbox first (null: the hub's Inbox, also when it has none yet), then the topics -->
       <button role="menuitem" class={row} onclick={() => moveTo(null)}>
         <Inbox size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
-        <span class="flex-1">Unsorted</span>
-        {#if !o.m.thread_id}<Check size={size - 2} class="text-accent" />{/if}
+        <span class="flex-1">Inbox</span>
+        {#if !o.m.thread_id || threads.some((t) => t.inbox && t.id === o.m.thread_id)}<Check size={size - 2} class="text-accent" />{/if}
       </button>
-      {#each threads as t (t.id)}
+      {#each threads.filter((t) => !t.inbox) as t (t.id)}
         <button role="menuitem" class={row} onclick={() => moveTo(t.id)}>
           <MessagesSquare size={size} strokeWidth={1.75} class="shrink-0 text-mute" />
           <span class="min-w-0 flex-1 truncate">{t.title}</span>

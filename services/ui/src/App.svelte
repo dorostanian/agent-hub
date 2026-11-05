@@ -23,10 +23,10 @@
   import ThreadTabs from './components/ThreadTabs.svelte';
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
   import { PanelLeftOpen } from '@lucide/svelte';
-  import { goHistory, init, interrupt, select, setView, sidebarHosts, start, stop, store, toggleSidebar } from './lib/store.svelte';
+  import { goHistory, inboxView, init, interrupt, select, setView, sidebarHosts, start, stop, store, toggleSidebar } from './lib/store.svelte';
   import { historyKey } from './lib/history';
   import { isSidebarShortcut } from './lib/sidebar';
-  import { isAllShortcut } from './lib/threads';
+  import { isInboxShortcut } from './lib/threads';
 
   onMount(() => {
     watch401();
@@ -66,10 +66,10 @@
     } else if (mod && e.shiftKey && e.key.toLowerCase() === 'i') {
       e.preventDefault();
       interrupt();
-    } else if (isAllShortcut(e, typing || (e.target as HTMLElement).isContentEditable)) {
+    } else if (isInboxShortcut(e, typing || (e.target as HTMLElement).isContentEditable)) {
       if (store.current) {
         e.preventDefault();
-        setView(store.current, 'all');
+        setView(store.current, inboxView(store.current));
       }
     } else if (mod && /^[1-9]$/.test(e.key)) {
       const h = sidebarHosts()[Number(e.key) - 1];

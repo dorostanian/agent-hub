@@ -15,6 +15,9 @@ ONLINE_WINDOW = timedelta(seconds=45)
 # reasoning effort per host: the main session stays fast, subagents do the real work
 DEFAULT_EFFORT = {"main": "low", "agents": "xhigh"}
 TITLE_MAX = 60
+# every message is in a named thread (2026-11-05, the app has no All tab): one with no topic yet
+# lands in the host's Inbox, a normal thread the assistant sorts from (like no thread before)
+INBOX = "Inbox"
 # threads listed to the assistant with an unsorted message, and their title length there
 SORT_THREADS = 10
 SORT_TITLE = 30
@@ -281,6 +284,23 @@ def thread_by_title(s: Session, h: Host, title: str) -> tuple[Thread, bool]:
     return t, True
 
 
+def is_inbox(t: Thread | None) -> bool:
+    return t is not None and t.title.casefold() == INBOX.casefold()
+
+
+def inbox(request: Request, s: Session, h: Host) -> Thread:
+    """The host's Inbox, created (and sent to every device) when it is missing."""
+    t, new = thread_by_title(s, h, INBOX)
+    if new:
+        publish_threads(request, s, h)
+    return t
+
+
+def in_inbox(s: Session, m: Message) -> bool:
+    """The message waits to be sorted: in the Inbox (or, from before Inbox, in no thread)."""
+    return m.thread_id is None or is_inbox(s.get(Thread, m.thread_id))
+
+
 def thread_by_heading(s: Session, h: Host, html_text: str) -> Thread | None:
     """The thread whose title starts the bold title a message opens with, ignoring case and at a
     word boundary; the longest such title wins (`📋 <b>Update</b>` -> Update, `⏰ <b>Check-in
@@ -334,6 +354,7 @@ def threads_json(s: Session, h: Host) -> list[dict]:
             "checklist": checks.get(t.id, []),
             "summary": t.summary,
             "summary_at": iso(t.summary_at),
+            "inbox": is_inbox(t),
         }
         for t, last_id, last_out_id, count, last_at in rows
     ]
@@ -703,8 +724,8 @@ def set_first_pin(
     return {**out, "pin": text, "pin_msg": message_id if text else None}
 
 
-def move_message(s: Session, m: Message, thread_id: int | None) -> list[Message]:
-    """Move a message into a thread (None: Unsorted) with its reply chain: replies to it, replies
+def move_message(s: Session, m: Message, thread_id: int) -> list[Message]:
+    """Move a message into a thread with its reply chain: replies to it, replies
     to those, and so on, as far as they were in the same thread as the message. A question
     takes its answers and taps along. Returns the moved messages (none when already there)."""
     old = m.thread_id
@@ -723,15 +744,13 @@ def move_message(s: Session, m: Message, thread_id: int | None) -> list[Message]
     return moved
 
 
-def thread_context(s: Session, h: Host, thread: Thread | None, sort: bool) -> dict:
-    """Delivery fields: the thread the message is in, else (when asked to sort) the most
-    recently active threads to pick from."""
-    if thread:
-        return {"thread": {"id": thread.id, "title": thread.title}}
-    if sort:
-        recent = threads_json(s, h)[:SORT_THREADS]
+def thread_context(s: Session, h: Host, thread: Thread, sort: bool) -> dict:
+    """Delivery fields: the thread the message is in, or for one in the Inbox the assistant
+    should sort, the most recently active other threads to pick from."""
+    if sort and is_inbox(thread):
+        recent = [t for t in threads_json(s, h) if not t["inbox"]][:SORT_THREADS]
         return {"threads": [{"id": t["id"], "title": t["title"][:SORT_TITLE]} for t in recent]}
-    return {}
+    return {"thread": {"id": thread.id, "title": thread.title}}
 
 
 def reply_context(s: Session, h: Host, reply_to: int | None) -> dict:
@@ -759,8 +778,8 @@ def user_message(
     deliver: str | None = None,
 ) -> Message:
     """Store a user-to-agent message and queue it for the node. Its thread: the one given,
-    else the one of the message it replies to, else none (Unsorted). `sort`: an unsorted
-    message asks the assistant to sort it (typed, voice, photo and file messages only).
+    else the one of the message it replies to, else the Inbox. `sort`: a message in the Inbox
+    asks the assistant to sort it (typed, voice, photo and file messages only).
     `deliver`: the text the assistant gets when it needs more than the bubble shows."""
     ctx = reply_context(s, h, reply_to)
     target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
@@ -770,6 +789,7 @@ def user_message(
         thread = s.get(Thread, target.thread_id)
     else:
         thread = None
+    thread = thread or inbox(request, s, h)
     m = Message(
         host_id=h.id,
         direction="in",
@@ -783,7 +803,7 @@ def user_message(
         files=files,
         user=request.headers.get("tailscale-user-login"),
         created_at=now(),
-        thread_id=thread.id if thread else None,
+        thread_id=thread.id,
     )
     s.add(m)
     s.commit()

@@ -1,6 +1,6 @@
 import type { View } from './types';
 
-/** The tab a search hit opens: its thread, or All for a message in no thread. */
+/** The tab a search hit opens: its thread, or the default tab (the Inbox) for one in no thread. */
 export function hitView(hit: { thread_id: number | null }): View {
   return hit.thread_id ?? 'all';
 }

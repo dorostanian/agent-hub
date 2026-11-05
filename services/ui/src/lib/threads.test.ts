@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, hasNew, inView, isAllShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, unreadFirst, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, defaultView, hasNew, inboxFirst, inView, isInboxShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, unreadFirst, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -131,10 +131,10 @@ test('groupNote says what moves and whether the thread is new', () => {
 
 test('deleteNote names the thread and its message count', () => {
   assert.equal(deleteNote(thread()), '"Tax return" has no messages.');
-  assert.match(deleteNote(thread({ count: 1 })), /^"Tax return" has 1 message\. Delete it with the thread, or keep it under All\. /);
+  assert.match(deleteNote(thread({ count: 1 })), /^"Tax return" has 1 message\. Delete it with the thread, or keep it in the Inbox\. /);
   assert.equal(
     deleteNote(thread({ count: 12 })),
-    '"Tax return" has 12 messages. Delete them with the thread, or keep them under All. Deleted messages and their files cannot be restored.',
+    '"Tax return" has 12 messages. Delete them with the thread, or keep them in the Inbox. Deleted messages and their files cannot be restored.',
   );
 });
 
@@ -145,14 +145,14 @@ test('dropMessages removes the deleted ids and keeps the list when none are in i
   assert.deepEqual(dropMessages(list, [1, 2, 3]), []);
 });
 
-test('isAllShortcut: Cmd or Ctrl + A outside text fields only', () => {
+test('isInboxShortcut: Cmd or Ctrl + A outside text fields only', () => {
   const key = (over: Partial<KeyboardEvent> = {}) => ({ key: 'a', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...over });
-  assert.equal(isAllShortcut(key({ metaKey: true }), false), true);
-  assert.equal(isAllShortcut(key({ ctrlKey: true, key: 'A' }), false), true);
-  assert.equal(isAllShortcut(key({ metaKey: true }), true), false);
-  assert.equal(isAllShortcut(key(), false), false);
-  assert.equal(isAllShortcut(key({ metaKey: true, shiftKey: true }), false), false);
-  assert.equal(isAllShortcut(key({ metaKey: true, key: 'k' }), false), false);
+  assert.equal(isInboxShortcut(key({ metaKey: true }), false), true);
+  assert.equal(isInboxShortcut(key({ ctrlKey: true, key: 'A' }), false), true);
+  assert.equal(isInboxShortcut(key({ metaKey: true }), true), false);
+  assert.equal(isInboxShortcut(key(), false), false);
+  assert.equal(isInboxShortcut(key({ metaKey: true, shiftKey: true }), false), false);
+  assert.equal(isInboxShortcut(key({ metaKey: true, key: 'k' }), false), false);
 });
 
 test('unreadFirst: unread threads lead, both groups keep their order', () => {
@@ -185,4 +185,16 @@ test('summary: text and time, none when empty or no thread', () => {
   assert.equal(summaryOf({ summary: '  ', summary_at: null }), null);
   assert.equal(summaryOf({}), null);
   assert.equal(summaryOf(undefined), null);
+});
+
+test('defaultView: the Inbox, else the first thread, else no tab yet', () => {
+  assert.equal(defaultView([{ id: 4 }, { id: 9, inbox: true }]), 9);
+  assert.equal(defaultView([{ id: 4 }, { id: 9 }]), 4);
+  assert.equal(defaultView([]), 'all');
+});
+
+test('inboxFirst: the Inbox leads the strip, the rest keep their order', () => {
+  const ids = (ts: { id: number; inbox?: boolean }[]) => inboxFirst(ts).map((t) => t.id);
+  assert.deepEqual(ids([{ id: 1 }, { id: 2, inbox: true }, { id: 3 }]), [2, 1, 3]);
+  assert.deepEqual(ids([{ id: 1 }, { id: 3 }]), [1, 3]);
 });

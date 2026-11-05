@@ -45,12 +45,12 @@
     <p id="delete-note" class="text-[11.5px] break-words text-mute">{deleteNote(thread)}</p>
     <div class="mt-4 flex flex-wrap justify-end gap-2">
       <button use:focus class="rounded-lg border border-line px-3 py-1.5 text-[12px] text-mute hover:text-ink" onclick={onclose}>Cancel</button>
-      {#if thread.count}
+      {#if thread.count && !thread.inbox}
         <button
           class="rounded-lg border border-line px-3 py-1.5 text-[12px] text-ink hover:bg-line/40 disabled:opacity-40"
           disabled={busy}
           onclick={() => remove(false)}
-          title="Delete the thread, its messages stay under All"
+          title="Delete the thread, its messages move to the Inbox"
         >Keep messages</button>
       {/if}
       <button

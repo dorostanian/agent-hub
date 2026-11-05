@@ -2725,14 +2725,14 @@ def test_sort_unsorted_asks_once_for_messages_past_the_grace(tmp_path):
     at = datetime(2026, 11, 1, 9, 0, tzinfo=UTC)
     asyncio.run(node.sort_unsorted(at))
     assert inbox(tmp_path) == [
-        "[threads] sort: 2 in no thread, w7 to w9 (hub-thread unsorted --after w6)"
+        "[threads] sort: 2 in Inbox, w7 to w9 (hub-thread unsorted --after w6)"
     ]
     # the next round asks only about newer ones; nothing due, nothing typed
     asyncio.run(node.sort_unsorted(at))
     assert asked == [0, 9] and len(inbox(tmp_path)) == 1
     asyncio.run(node.sort_unsorted(datetime(2026, 11, 1, 9, 10, tzinfo=UTC)))
     assert inbox(tmp_path)[-1] == (
-        "[threads] sort: 1 in no thread, w12 to w12 (hub-thread unsorted --after w11)"
+        "[threads] sort: 1 in Inbox, w12 to w12 (hub-thread unsorted --after w11)"
     )
 
 

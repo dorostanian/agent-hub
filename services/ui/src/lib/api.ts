@@ -71,7 +71,7 @@ export const api = {
   threads: (host: string) => req<Thread[]>('GET', `${h(host)}/threads`),
   createThread: (host: string, title: string) => req<Thread>('POST', `${h(host)}/threads`, { title }),
   renameThread: (id: number, title: string) => req<Thread>('PUT', `/api/threads/${id}`, { title }),
-  // messages: delete them too, else they go back to no thread (under All)
+  // messages: delete them too, else they move to the Inbox
   deleteThread: (id: number, messages = false) =>
     req<{ ok: boolean; moved?: number; deleted?: number }>('DELETE', `/api/threads/${id}${messages ? '?messages=true' : ''}`),
   // every message of thread `id` moves to `into`, then `id` is deleted; returns the target
@@ -97,9 +97,11 @@ export const api = {
   // Work on this: the item goes in progress and the assistant gets a message in the thread
   workOnCheck: (id: number, item: number, comment = '') => req<Thread>('POST', `/api/threads/${id}/checklist/${item}/work`, { comment }),
   clearDismissed: (id: number) => req<Thread>('DELETE', `/api/threads/${id}/checklist?status=dismissed`),
-  // null = back to Unsorted; its replies in the same thread move along
+  // null = to the Inbox; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),
+  // the thread a message is in, so a link to it opens that tab
+  messageThread: (id: number) => req<{ thread_id: number | null }>('GET', `/api/messages/${id}/thread`),
   // the assistant's replies to a message, with the thread each sits in ("Go to answer")
   replies: (id: number) => req<Answer[]>('GET', `/api/messages/${id}/replies`),
   putEffort: (host: string, levels: Partial<Omit<Effort, 'saved'>>) =>

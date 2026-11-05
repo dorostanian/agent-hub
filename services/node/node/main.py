@@ -77,8 +77,9 @@ CONNECTORS_SECONDS = 30 * 60
 # when this thread was quiet for CONTEXT_GAP seconds
 CONTEXT_GAP = 30 * 60
 CONTEXT_MESSAGES = 6
-# background sorting (2026-11-01): the app has no Unsorted tab. Every SORT_SECONDS, while the
-# session is idle, the node looks for messages still in no thread SORT_GRACE after they arrived
+# background sorting (2026-11-01; 2026-11-05: the hub files a message with no topic in the
+# host's Inbox thread, the app has no All tab). Every SORT_SECONDS, while the
+# session is idle, the node looks for messages still in the Inbox SORT_GRACE after they arrived
 # (the assistant sorts a typed one with its reply before that) and asks the assistant to file
 # them with `[web] [threads] sort ...`. Each message is asked about once per node run.
 SORT_SECONDS = 15 * 60
@@ -405,7 +406,7 @@ class Node:
         return build({**p, "context": context_tag(tid, f"read {path}")})
 
     async def sort_unsorted(self, now: datetime | None = None) -> None:
-        """Ask the assistant to file the messages still in no thread SORT_GRACE after they
+        """Ask the assistant to file the messages still in the Inbox SORT_GRACE after they
         arrived, the ones it was not asked about yet (see SORT_SECONDS)."""
         params = {"after": self.sort_after, "limit": 500}
         r = await self.client.get("/threads/unsorted", params=params, timeout=10)
@@ -418,7 +419,7 @@ class Node:
             return
         first, self.sort_after = due[0]["id"], due[-1]["id"]
         await self.inject(
-            f"[threads] sort: {len(due)} in no thread, w{first} to w{self.sort_after} "
+            f"[threads] sort: {len(due)} in Inbox, w{first} to w{self.sort_after} "
             f"(hub-thread unsorted --after w{first - 1})"
         )
 
