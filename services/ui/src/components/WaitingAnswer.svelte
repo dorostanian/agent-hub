@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowUp } from '@lucide/svelte';
   import { api } from '../lib/api';
-  import { buttonState, canReply, type NeedsEntry } from '../lib/status';
+  import { buttonState, canReply, REPLY_MAX, type NeedsEntry } from '../lib/status';
   import { toast } from '../lib/store.svelte';
 
   // a "Waiting on you" item's buttons and reply box: the bell card and the thread's sticky strip
@@ -69,7 +69,7 @@
     <input
       class="h-7 min-w-0 flex-1 rounded-full border border-line bg-panel px-2.5 text-[16px] outline-none placeholder:text-mute/70 focus:border-accent/60 md:text-[12px]"
       placeholder="Reply…"
-      maxlength="1000"
+      maxlength={REPLY_MAX}
       enterkeyhint="send"
       aria-label="Reply to: {w.text}"
       bind:value={draft}

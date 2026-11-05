@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowUp, Check, CornerDownRight } from '@lucide/svelte';
   import { api } from '../lib/api';
-  import { buttonState, isOpen, itemReplyBox } from '../lib/status';
+  import { buttonState, isOpen, itemReplyBox, REPLY_MAX } from '../lib/status';
   import { refOpts, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { enhance } from '../lib/util';
@@ -85,7 +85,7 @@
           <input
             class="h-7 min-w-0 flex-1 rounded-full border border-line bg-panel px-2.5 text-[16px] outline-none placeholder:text-mute/70 focus:border-accent/60 md:text-[12px]"
             placeholder="Reply…"
-            maxlength="1000"
+            maxlength={REPLY_MAX}
             enterkeyhint="send"
             aria-label="Reply to: {w.text}"
             bind:value={drafts[i]}

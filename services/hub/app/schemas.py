@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, model_validator
 
 # a thread summary (2 to 4 sentences), at most
 SUMMARY_MAX = 800
+# a typed reply to a "Waiting on you" item or an item inside a message, at most
+REPLY_MAX = 20_000
 
 
 class Command(BaseModel):
@@ -532,4 +534,4 @@ class StatusDismissIn(BaseModel):
 class StatusReplyIn(BaseModel):
     item: int = Field(ge=0)
     text: str  # the item text the user saw
-    reply: str = Field(min_length=1, max_length=1000)
+    reply: str = Field(min_length=1, max_length=REPLY_MAX)

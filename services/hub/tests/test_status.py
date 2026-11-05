@@ -1,3 +1,4 @@
+from app.schemas import REPLY_MAX
 from tests.conftest import drain
 
 N = "/api/nodes/test-node"
@@ -83,7 +84,7 @@ def test_text_reply_validated(client):
     url = "/api/hosts/test-node/status/reply"
     stale = {"item": 0, "text": "something else", "reply": "ok"}
     assert client.post(url, json=stale).status_code == 409
-    long = {"item": 1, "text": WAITING[1]["text"], "reply": "x" * 1001}
+    long = {"item": 1, "text": WAITING[1]["text"], "reply": "x" * (REPLY_MAX + 1)}
     assert client.post(url, json=long).status_code == 422
     blank = {"item": 1, "text": WAITING[1]["text"], "reply": " \n "}
     assert client.post(url, json=blank).status_code == 422

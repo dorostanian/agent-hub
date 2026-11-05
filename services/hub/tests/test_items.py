@@ -1,3 +1,5 @@
+from app.schemas import REPLY_MAX
+
 N = "/api/nodes/test-node"
 ITEMS = [
     {"text": "VAT Q3 €22,543", "buttons": ["Pay reminder", "Snooze"], "input": True},
@@ -72,6 +74,24 @@ def test_item_reply_delivered_and_locks(client):
     assert d["text"] == "paid via bunq, yesterday [re: VAT Q3 €22,543]"
     tap = {"item": 0, "label": "Snooze", "text": "VAT Q3 €22,543"}
     assert client.post(f"/api/messages/{m['id']}/items/tap", json=tap).status_code == 409
+
+
+def test_long_item_reply_arrives_whole(client):
+    # w9643: a pasted 2400-char code was cut at 1000 on its way to the assistant
+    m = notify(client, items=ITEMS)
+    code = "QUJD" * 600
+    body = {"item": 0, "text": "VAT Q3 €22,543", "reply": code}
+    r = client.post(f"/api/messages/{m['id']}/items/reply", json=body).json()
+    assert r["message"]["items"][0]["reply"] == code and r["sent"]["text"] == code
+    [d] = pending(client)
+    assert d["text"] == f"{code} [re: VAT Q3 €22,543]"
+    # the quoted message stays a short snippet
+    assert d["reply_to"] == m["id"] and len(d["reply_text"]) <= 300
+    over = {"item": 1, "text": "Dentist invoice €80", "reply": "x" * (REPLY_MAX + 1)}
+    m2 = notify(client, items=[{**ITEMS[0]}, {**ITEMS[1], "input": True}])
+    assert client.post(f"/api/messages/{m2['id']}/items/reply", json=over).status_code == 422
+    full = {**over, "reply": "x" * REPLY_MAX}
+    assert client.post(f"/api/messages/{m2['id']}/items/reply", json=full).status_code == 200
 
 
 def test_item_answers_validated(client):

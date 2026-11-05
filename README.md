@@ -445,6 +445,7 @@ Add this to the assistant's instructions (next to any Telegram rules):
   `hub-notify "📬 <b>Mail</b>" <id> --items '[{"text":"VAT Q3 €22,543","buttons":["Pay reminder","Snooze"],"input":true}]'`
   (`input` adds a reply box). A tap arrives as `[web] [#w<id>] [item] [button] Snooze [re: VAT Q3 €22,543] [reply to #w<N>: ...]`,
   a typed reply as `[web] [#w<id>] [item] [reply] <text> [re: VAT Q3 €22,543] [reply to #w<N>: ...]`. One answer per item.
+  A typed reply (here and on the "Waiting on you" cards) takes up to 20000 chars and arrives whole (a long line goes to `data/long/w<id>.txt`); the quoted `[reply to ...]` stays at 300.
   Items still waiting on the user also go in the pinned status `--waiting` list.
 - Keep the pinned status current: `hub-status "<b>Working on</b>\n• ...\n<b>Done today</b>\n• ..."`.
   Waiting-on-you items never go in the HTML but in `--waiting '[{"text":"VAT Q3","buttons":["Paid","Remind me tomorrow"],"due":"2026-10-31","context":"accountant mail"}]'`

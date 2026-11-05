@@ -30,6 +30,9 @@ export function buttonState(
   return picked === label ? 'chosen' : 'dim';
 }
 
+/** Longest typed reply to an item (the hub's REPLY_MAX): a long paste arrives whole. */
+export const REPLY_MAX = 20000;
+
 /** The reply box shows only while the item is still open. */
 export const canReply = (item: WaitingItem, pending: string | null, replying: boolean) =>
   !item.answer && !item.reply && !pending && !replying;

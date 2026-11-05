@@ -2133,6 +2133,13 @@ def test_long_messages_go_to_a_file(tmp_path):
     assert short.startswith("[peer p] [#p7] (long message, ")
     path = tmp_path / "long" / "p7.txt"
     assert str(path) in short and path.read_text() == long
+    # w9643: a long item reply goes to the file whole, the quoted message stays a snippet
+    code = "QUJD" * 600
+    reply = {"id": 9643, "kind": "item_reply", "text": f"{code} [re: VAT]", "reply_to": 9640}
+    line = "[web] " + format_inbound({**reply, "reply_text": "y" * 2000})
+    assert line.endswith(f"[item] [reply] {code} [re: VAT] [reply to #w9640: {'y' * 300}]")
+    assert node.shorten(line).startswith("[web] [#w9643] (long message, ")
+    assert (tmp_path / "long" / "w9643.txt").read_text() == line
 
 
 TAX = {"id": 3, "title": "Tax return"}
