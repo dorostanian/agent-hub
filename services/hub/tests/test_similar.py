@@ -51,6 +51,19 @@ def test_groups_join_three_on_one_topic_and_keep_two_topics_apart():
     assert out == groups(list(reversed(docs)))
 
 
+def test_a_shared_title_word_and_a_term_or_two_are_not_enough():
+    # like Agent tickets and Agent hub on the live hub: one title word, little else
+    docs = [
+        Doc(1, "Agent tickets", "linear ticket review comment policy renewal quote demo index"),
+        Doc(2, "Agent hub", "hub update node restart rules ui composer index linear"),
+        Doc(3, "Car lease", "lease contract car monthly fee dealer"),
+        Doc(4, "Garden", "lawn mower and hedge"),
+    ]
+    assert groups(docs) == []
+    [g] = groups(docs, threshold=0.15)
+    assert g["ids"] == [1, 2] and 0.15 <= g["score"] < 0.18
+
+
 def setup(client):
     client.post(f"{N}/register", json={})
 

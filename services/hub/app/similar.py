@@ -29,8 +29,11 @@ STOP = frozenset(
 )
 # how much the titles count next to the bodies
 TITLE_WEIGHT = 0.4
-# the least average similarity of a group
-THRESHOLD = 0.15
+# the least average similarity of a group. On the live threads (2026-11-05) a topic split in
+# two scores 0.45+ with the same title and mostly 0.18+ with one title word shared, split in
+# three it still groups in 21 of 27, while pairs with only a shared word or a catch-all thread
+# score 0.15 to 0.17
+THRESHOLD = 0.18
 # latest messages per thread, and characters per message
 MESSAGES = 30
 MESSAGE_CHARS = 600
