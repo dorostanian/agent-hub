@@ -3,7 +3,7 @@
   import { ArrowUp, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
   import { currentHost, isTouch, runCommand, send, sendFiles, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
-  import { cancel, initial, key, pickMime, press, release, started, verdict, type Action, type Rec } from '../lib/recorder';
+  import { buttons, cancel, initial, key, pickMime, press, started, verdict, type Action, type Rec } from '../lib/recorder';
   import { resumeAudio, suspendAudio } from '../lib/sound';
   import { fileSize, longpress, plain } from '../lib/util';
   import { menu } from '../lib/menu.svelte';
@@ -172,15 +172,22 @@
     input.value = '';
   }
 
+  /** Photos and files go as two messages; the caption goes with the photos. Resolves to the id of
+   * the first one (a voice note recorded with them replies to it). */
+  function sendAttachments(): Promise<number | null> {
+    const t = text.trim();
+    const p = photos.length ? sendPhotos(photos.map((x) => x.file), t) : null;
+    const d = docs.length ? sendFiles(docs, photos.length ? '' : t) : null;
+    photos = [];
+    docs = [];
+    text = '';
+    return p ?? d ?? Promise.resolve(null);
+  }
+
   function submit() {
     const t = text.trim();
     if (photos.length || docs.length) {
-      // photos and files go as two messages; the caption goes with the photos
-      if (photos.length) sendPhotos(photos.map((p) => p.file), t);
-      if (docs.length) sendFiles(docs, photos.length ? '' : t);
-      photos = [];
-      docs = [];
-      text = '';
+      sendAttachments();
       return;
     }
     if (!t) return;
@@ -287,8 +294,8 @@
         const cancelled = discard;
         releaseMic();
         const v = verdict(Date.now() - t0, blob.size, cancelled);
-        if (v === 'send') sendVoice(blob);
-        else if (v === 'too-short') toast('Too short, hold a little longer');
+        if (v === 'send') sendVoice(blob, photos.length || docs.length ? sendAttachments() : undefined);
+        else if (v === 'too-short') toast('Too short, record a little longer');
         else if (v === 'empty') toast('No audio was captured, try again');
       };
       // the system can end the mic (call, Siri, another app): stop and keep what we have
@@ -320,32 +327,23 @@
       releaseMic();
     }
   }
-  function micDown(e: PointerEvent) {
-    if (e.button > 0) return;
-    e.preventDefault();
-    const touch = e.pointerType === 'touch' || e.pointerType === 'pen';
-    run(press(rs, touch, Date.now()));
-  }
-  function micUp(e: PointerEvent) {
-    if (e.pointerType === 'mouse') return;
-    run(release(rs, Date.now()));
-  }
-  function micKey(e: MouseEvent) {
-    // keyboard activation (Enter/Space) arrives as a click with detail 0
-    if (e.detail === 0) run(press(rs, false, Date.now()));
+  // tap (click) to start, tap again to stop and send: the same for touch, mouse and keyboard
+  function micTap() {
+    run(press(rs));
   }
   // ⌘/Ctrl+J records, Enter stops and sends, Esc cancels (lib/recorder.ts key())
   function onWinKey(e: KeyboardEvent) {
     if (!host) return;
     const el = e.target as HTMLElement;
     const typing = el !== ta && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
-    const [next, action, swallow] = key(rs, e, typing, Date.now());
+    const [next, action, swallow] = key(rs, e, typing);
     if (!swallow) return;
     e.preventDefault();
     run([next, action]);
     if (action === 'stop' || action === 'cancel') tick().then(() => ta?.focus());
   }
   const started_ = $derived(rs.startedAt);
+  const btn = $derived(buttons(rs.phase, !!text.trim(), !!(photos.length || docs.length)));
   const recTime = $derived(recording ? Math.max(0, Math.floor((store.now - started_) / 1000)) : 0);
 </script>
 
@@ -480,25 +478,23 @@
           ></textarea>
         {/if}
       </div>
-      {#if rs.phase === 'idle' && (text.trim() || photos.length || docs.length)}
+      {#if btn.send}
         <button
           class="mb-0.5 rounded-full bg-accent p-2.5 text-panel shadow-sm transition-transform active:scale-95"
           onclick={submit}
           use:longpress={() => (store.palette = 'commands')}
           aria-label="Send"
         ><ArrowUp size={17} /></button>
-      {:else}
+      {/if}
+      {#if btn.mic}
         <button
-          class="mb-0.5 touch-none rounded-full p-2.5 shadow-sm transition-all select-none
-            {recording ? 'scale-110 bg-danger text-panel' : starting ? 'animate-pulse bg-accent text-panel' : 'bg-accent text-panel'}"
+          class="mb-0.5 touch-manipulation rounded-full p-2.5 shadow-sm transition-all select-none
+            {recording ? 'scale-110 bg-danger text-panel' : starting ? 'animate-pulse bg-accent text-panel' : btn.send ? 'border border-line bg-raised text-accent' : 'bg-accent text-panel'}"
           data-mic
-          onpointerdown={micDown}
-          onpointerup={micUp}
-          onpointercancel={micUp}
-          onclick={micKey}
+          onclick={micTap}
           oncontextmenu={(e) => e.preventDefault()}
           disabled={!host}
-          title={recording ? 'Stop and send (Enter)' : isTouch() ? 'Hold to record, or tap to start' : 'Record voice (⌘/Ctrl+J)'}
+          title={recording ? 'Stop and send (Enter)' : isTouch() ? 'Tap to record, tap again to send' : 'Record voice (⌘/Ctrl+J)'}
           aria-label="Voice"
         >{#if recording}<Square size={17} />{:else}<Mic size={17} />{/if}</button>
       {/if}

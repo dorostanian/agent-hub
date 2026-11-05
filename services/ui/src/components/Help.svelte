@@ -29,7 +29,7 @@
           </div>
         {/each}
       </dl>
-      <p class="mt-3 text-[11px] text-mute">On a phone: hold the mic to record, tap ⚡ for commands, long-press a message to reply.</p>
+      <p class="mt-3 text-[11px] text-mute">On a phone: tap the mic to record and again to send, tap ⚡ for commands, long-press a message to reply.</p>
     </div>
   </div>
 {/if}

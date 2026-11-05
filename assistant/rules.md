@@ -12,7 +12,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
   - `[form] <json>` = submitted form
   - `[select] a, b` = picked list items
   - `[item] [button] <label> [re: <item>]` / `[item] [reply] <text> [re: <item>]` = answer to one item of a `--items` message
-  - `[voice] <transcript>` = transcribed voice note (may contain transcription errors)
+  - `[voice] <transcript>` = transcribed voice note (may contain transcription errors). A `[voice]` with `[reply to #w<N>]` to the `[photo]`/`[file]` message just before it was recorded with those attachments: it is the request for them (a caption-less `[photo]`/`[file]` can get it a few seconds later). Handle them as one request.
   - `[photo] <abs path> [<abs path> ...] <caption>` = photos saved locally: open them and use the caption as the request
   - `[file] <abs path> [<abs path> ...] <caption>` = files the user attached (PDF, documents, any type), saved locally: read them and use the caption as the request
   - `[reply to #w<N>: ...]` at the end = a reply: treat the quoted original as the context (e.g. "draft a response" = respond to that quoted message)

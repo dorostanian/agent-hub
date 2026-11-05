@@ -1,38 +1,28 @@
 /** Voice recorder state machine (pure). The Composer runs the side effects for each action.
  *
- * Touch: hold to record and release to send, or a quick tap (< TAP_MS) to start and another tap to send.
- * Mouse/keyboard: press to start, press again to send.
- * A press while starting never starts a second recorder (getUserMedia is async, and on iOS
- * a second capture mutes the first track, which produced empty recordings). */
+ * One behavior for touch, mouse and keyboard: tap (click) to start, tap again to stop and send.
+ * There is no hold-to-talk: a press that lasted a little too long used to switch to hold mode and
+ * stop on release, so the same tap sometimes recorded and sometimes did not (2026-11-05, w9527).
+ * A press while starting cancels and never starts a second recorder (getUserMedia is async, and on
+ * iOS a second capture mutes the first track, which produced empty recordings). */
 
-export const TAP_MS = 350;
 export const MIN_MS = 500;
 
 export type Phase = 'idle' | 'starting' | 'recording';
-export type Rec = { phase: Phase; mode: 'hold' | 'tap' | 'toggle'; downAt: number; startedAt: number; stopWhenStarted: boolean };
+export type Rec = { phase: Phase; startedAt: number };
 export type Action = 'start' | 'stop' | 'cancel' | null;
 
-export const initial: Rec = { phase: 'idle', mode: 'toggle', downAt: 0, startedAt: 0, stopWhenStarted: false };
+export const initial: Rec = { phase: 'idle', startedAt: 0 };
 
-export function press(s: Rec, touch: boolean, now: number): [Rec, Action] {
-  if (s.phase === 'idle')
-    return [{ ...initial, phase: 'starting', mode: touch ? 'hold' : 'toggle', downAt: now }, 'start'];
+export function press(s: Rec): [Rec, Action] {
+  if (s.phase === 'idle') return [{ ...initial, phase: 'starting' }, 'start'];
   // a press while the mic is still starting cancels (never a second recorder)
   if (s.phase === 'starting') return [{ ...initial }, 'cancel'];
   return [{ ...s, phase: 'idle' }, 'stop'];
 }
 
-/** Finger lifted (or the gesture was cancelled by the system, e.g. the iOS permission prompt). */
-export function release(s: Rec, now: number): [Rec, Action] {
-  if (s.mode !== 'hold' || s.phase === 'idle') return [s, null];
-  if (now - s.downAt < TAP_MS) return [{ ...s, mode: 'tap' }, null];
-  if (s.phase === 'starting') return [{ ...s, stopWhenStarted: true }, null];
-  return [{ ...s, phase: 'idle' }, 'stop'];
-}
-
 export function started(s: Rec, now: number): [Rec, Action] {
   if (s.phase !== 'starting') return [s, 'cancel'];
-  if (s.stopWhenStarted) return [{ ...initial }, 'cancel'];
   return [{ ...s, phase: 'recording', startedAt: now }, null];
 }
 
@@ -44,14 +34,14 @@ export type Key = { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: b
 
 /** Keyboard: ⌘/Ctrl+J starts recording (ignored once started), Enter stops and sends, Escape cancels. `typing` means the key went to another text field,
  * which keeps its own Enter and Escape. Returns the next state, the action, and whether to swallow the key. */
-export function key(s: Rec, k: Key, typing: boolean, now: number): [Rec, Action, boolean] {
+export function key(s: Rec, k: Key, typing: boolean): [Rec, Action, boolean] {
   const mod = k.metaKey || k.ctrlKey;
   if (mod && !k.shiftKey && !k.altKey && k.key.toLowerCase() === 'j')
-    return s.phase === 'idle' ? [...press(s, false, now), true] : [s, null, true];
+    return s.phase === 'idle' ? [...press(s), true] : [s, null, true];
   if (s.phase === 'idle' || typing) return [s, null, false];
   if (k.key === 'Enter' && !mod && !k.shiftKey && !k.altKey)
     // Enter while the mic is still starting is swallowed: nothing to send yet
-    return s.phase === 'recording' ? [...press(s, false, now), true] : [s, null, true];
+    return s.phase === 'recording' ? [...press(s), true] : [s, null, true];
   if (k.key === 'Escape') return [...cancel(s), true];
   return [s, null, false];
 }
@@ -71,4 +61,11 @@ export function pickMime(ua: string, supported: (t: string) => boolean): string 
     ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
     : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
   return order.find((t) => supported(t));
+}
+
+/** Composer buttons: Send for typed text or attachments, the mic when nothing is typed or while
+ * recording. With attachments the mic stays next to Send: a voice note goes with them. */
+export function buttons(phase: Phase, text: boolean, attached: boolean): { send: boolean; mic: boolean } {
+  if (phase !== 'idle') return { send: false, mic: true };
+  return { send: text || attached, mic: !text || attached };
 }

@@ -40,7 +40,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Drafts per assistant: unsent composer text and attached photos or files stay with their assistant when switching and survive a reload (text in localStorage, files in IndexedDB, both on the device only); sending clears only that assistant's draft
 - Photos: paste, drag and drop, or attach (camera or library on mobile), with an optional caption
 - Files: any type (PDF, documents), up to 25 MB each and 10 per message, both ways. The user attaches them with the paperclip (or pastes / drops a non-image); assistants with `hub-notify --file`. Images (png, jpg, gif, webp, svg, heic, avif) show as thumbnails and PDFs as a chip; a tap opens them full screen in the app (images: pinch, wheel or double tap to zoom, drag to pan, swipe down, Esc or tap outside to close; a GIF plays on a loop in the chat and in the viewer, whose pause and play button stops it on a frame and carries on from there, and in a browser without WebCodecs pause shows its first frame; PDFs: the browser's viewer in a frame, with open in a new tab and download, which phones need for the full PDF). An image the browser cannot show (heic outside Safari) and any other file shows as a chip with name, size and a download link
-- Voice: hold-to-record or tap start/stop (mobile), click-to-record (desktop), transcribed on the node; optional spoken replies (TTS); "read aloud" per message with Gemini TTS (hub-wide voice, browser voice as fallback)
+- Voice: tap the mic to record, tap again to send (the same on phone and desktop, no hold), transcribed on the node; with photos or files attached the mic stays next to Send and the voice note goes right after them, as a reply to them; optional spoken replies (TTS); "read aloud" per message with Gemini TTS (hub-wide voice, browser voice as fallback)
 - Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
 - Web Push notifications per device and per host: event types, mute, quiet hours, app badge; bell icon per assistant in the sidebar to silence it on every device
 - PWA: add to Home Screen on iOS and Android
@@ -92,6 +92,7 @@ deploy/  launchd templates for the node and Caddy, caddy/ for the hub's own doma
   [web] [#w17] [photo] /abs/path/w17-1.jpg /abs/path/w17-2.png optional caption
   [web] [#w23] [file] /abs/path/files/w23/Lease_contract.pdf optional caption
   [web] [#w20] [thread t3: Tax return] [voice] transcript [reply to #w9: ...]
+  [web] [#w25] [voice] what is wrong here? [reply to #w24: ...]   (recorded with the photos of #w24)
   [web] [#w21] [unsorted: t5 Hub threads | t3 Tax return] text
   [web] [#w22] [unsorted] text
   ```
@@ -417,7 +418,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - Variants: `[button] <label>`, `[form] <json>`, `[select] a, b`, `[voice] <transcript>`,
   `[photo] <abs path> [<abs path> ...] <caption>` (read the image files with the Read tool),
   `[file] <abs path> [<abs path> ...] <caption>` (files the user attached, saved locally), and
-  `[reply to #w<N>: ...]` for replies.
+  `[reply to #w<N>: ...]` for replies. A `[voice]` reply to the `[photo]`/`[file]` message
+  just before it was recorded with those attachments: it is the request for them.
 - Threads: `[thread t<id>: <title>]` after the id = the message is in that thread; reply as usual.
   `[unsorted: t5 <title> | ...]` = always sort it with `--thread t<id>` (the best existing thread)
   on your first reply, `--thread "<new title>"` only when none fits. Never move a message that is

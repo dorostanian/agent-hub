@@ -699,16 +699,19 @@ function optimistic(host: string, fields: Partial<Msg>): Msg {
   return m;
 }
 
-async function settle(host: string, id: number, p: Promise<Msg>) {
+/** Resolves to the sent message's id, or null when sending failed. */
+async function settle(host: string, id: number, p: Promise<Msg>): Promise<number | null> {
   const list = () => store.messages[host] ?? [];
   try {
     const real = await p;
     store.messages[host] = list().filter((m) => m.id !== id);
     upsertMsg(real);
+    return real.id;
   } catch (e) {
     const m = list().find((x) => x.id === id);
     if (m) m.failed = true;
     toast(`Send failed: ${e}`);
+    return null;
   }
 }
 
@@ -724,18 +727,22 @@ export function send(text: string) {
   settle(host, t.id, api.send(host, text, reply, threadOf(host)));
 }
 
-export function sendVoice(blob: Blob) {
+/** `after`: the attachments sent with this voice note; it goes once they are in, as a reply to
+ * them, so the assistant gets the files first and the spoken request right after. */
+export function sendVoice(blob: Blob, after?: Promise<number | null>) {
   const host = store.current;
   if (!host) return;
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
+  const thread = threadOf(host);
   const t = optimistic(host, { kind: 'voice', audio_url: URL.createObjectURL(blob), reply_to: reply });
-  settle(host, t.id, api.voice(host, blob, reply, threadOf(host)));
+  const go = async () => api.voice(host, blob, after ? ((await after) ?? reply) : reply, thread);
+  settle(host, t.id, go());
 }
 
-export function sendPhotos(files: File[], text: string) {
+export function sendPhotos(files: File[], text: string): Promise<number | null> {
   const host = store.current;
-  if (!host || !files.length) return;
+  if (!host || !files.length) return Promise.resolve(null);
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
   const t = optimistic(host, {
@@ -745,12 +752,12 @@ export function sendPhotos(files: File[], text: string) {
     images: files.map((f) => URL.createObjectURL(f)),
     reply_to: reply,
   });
-  settle(host, t.id, api.photos(host, files, text, reply, threadOf(host)));
+  return settle(host, t.id, api.photos(host, files, text, reply, threadOf(host)));
 }
 
-export function sendFiles(files: File[], text: string) {
+export function sendFiles(files: File[], text: string): Promise<number | null> {
   const host = store.current;
-  if (!host || !files.length) return;
+  if (!host || !files.length) return Promise.resolve(null);
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
   const t = optimistic(host, {
@@ -760,7 +767,7 @@ export function sendFiles(files: File[], text: string) {
     files: files.map((f) => ({ url: URL.createObjectURL(f), name: f.name, size: f.size, type: f.type })),
     reply_to: reply,
   });
-  settle(host, t.id, api.files(host, files, text, reply, threadOf(host)));
+  return settle(host, t.id, api.files(host, files, text, reply, threadOf(host)));
 }
 
 export async function runCommand(cmd: Command, args?: string) {
