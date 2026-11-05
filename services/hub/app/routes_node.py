@@ -380,7 +380,14 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         body_text,
         m.id,
     )
-    return msg_json(m, h.name)
+    # the thread's open and in progress checklist items: hub-notify shows them after the reply,
+    # so the assistant ticks what the reply finished and adds new follow-ups
+    checks = [
+        {"id": c.id, "text": c.text, "status": c.status}
+        for c in (thread_checklist(s, thread) if thread else [])
+        if c.status in ("open", "working")
+    ]
+    return {**msg_json(m, h.name), "checklist": checks}
 
 
 @router.get("/threads")

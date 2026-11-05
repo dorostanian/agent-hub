@@ -1484,6 +1484,7 @@ class Node:
         if r.is_error:
             raise HTTPException(r.status_code, r.text)
         m = r.json()
+        checklist = m.get("checklist", [])
         for path in paths:
             ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
             with path.open("rb") as f:
@@ -1492,7 +1493,7 @@ class Node:
                 )
             if r.is_error:
                 raise HTTPException(r.status_code, r.text)
-            m = r.json()
+            m = {**r.json(), "checklist": checklist}
         self.activity_mark += 1  # a reply: the activity line is current again
         if body.voice or self.prefs.get("voice_replies"):
             self.spawn(self.speak(m["id"], body.html))

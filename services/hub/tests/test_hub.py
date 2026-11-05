@@ -35,6 +35,7 @@ def test_post_message_and_sse_fanout(client, app):
     m = r.json()
     assert m["html"] == "<b>hi</b>" and m["direction"] == "out"
     assert m["thread_id"] is None
+    assert m.pop("checklist") == []  # only the reply to the node carries it
     events = drain(q)
     assert ("message", m) in events
     host_ev = [d for e, d in events if e == "host"][-1]

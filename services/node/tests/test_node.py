@@ -569,14 +569,18 @@ def test_notify_uploads_files_after_the_message(tmp_path, monkeypatch):
 
     def handler(req: httpx.Request):
         sent.append((req.url.path, req.content))
-        files = [{"name": "r.pdf"}] if req.url.path.endswith("/files") else None
-        return httpx.Response(200, json={"id": 4, "files": files})
+        if req.url.path.endswith("/files"):
+            return httpx.Response(200, json={"id": 4, "files": [{"name": "r.pdf"}]})
+        checks = [{"id": 2, "text": "Send the report", "status": "open"}]
+        return httpx.Response(200, json={"id": 4, "files": None, "checklist": checks})
 
     doc = tmp_path / "r.pdf"
     doc.write_bytes(b"%PDF-1.7")
     node = node_with(tmp_path, handler)
     m = asyncio.run(node.notify(NotifyIn(html="report", files=[str(doc)])))
-    assert m == {"id": 4, "files": [{"name": "r.pdf"}]}
+    # the thread's open checklist items (from the message post) survive the uploads
+    checks = [{"id": 2, "text": "Send the report", "status": "open"}]
+    assert m == {"id": 4, "files": [{"name": "r.pdf"}], "checklist": checks}
     assert [path for path, _ in sent] == [
         "/api/nodes/n1/messages",
         "/api/nodes/n1/messages/4/files",
@@ -601,6 +605,21 @@ def test_hub_notify_refuses_plain_questions():
     assert notify.parse(["Raise?", "", "Yes|No"])["buttons"] == [["Yes", "No"]]
     items = [{"text": "Raise?", "buttons": ["Yes", "No"], "input": True}]
     assert notify.parse(["Raise?", "--action", "--items", json.dumps(items)])["action"]
+
+
+def test_hub_notify_shows_the_threads_open_checklist():
+    notify = load_script("hub-notify")
+    assert notify.checklist_hint({"id": 5, "thread_id": 4, "checklist": []}) == ""
+    assert notify.checklist_hint({"id": 5, "thread_id": None}) == ""
+    items = [
+        {"id": 27, "text": "Fix tablet header", "status": "open"},
+        {"id": 30, "text": "Ship comment box", "status": "working"},
+    ]
+    hint = notify.checklist_hint({"id": 5, "thread_id": 4, "checklist": items})
+    assert hint.splitlines() == [
+        "t4 checklist: [ ] c27 Fix tablet header; [>] c30 Ship comment box",
+        'finished? hub-checklist done t4 c<id>; new follow-up? hub-checklist add t4 "..."',
+    ]
 
 
 def test_hub_notify_refuses_plain_approval_requests(capsys):

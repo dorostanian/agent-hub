@@ -433,6 +433,9 @@ Add this to the assistant's instructions (next to any Telegram rules):
 - Keep each thread's checklist (remaining work, not decisions) current from every message:
   `hub-checklist add t<id> "<short to-do>" --from w<id>` when work comes up,
   `hub-checklist done t<id> c<id>` when it is finished, `hub-checklist list t<id>` to see them.
+  Do it in the same call as each reply with finished work, a decision or a new follow-up:
+  `hub-notify` prints the thread's open items (`t<id> checklist: [ ] c27 ...`, on stderr) after
+  the message id, as the cue.
   `[checklist] work on: <text> (c<id>)` = the user tapped Work on this: do it now in a
   background subagent, reply in the thread, then `hub-checklist done t<id> c<id>`. A second
   line `comment: <text>` is the user's comment on it: follow it.

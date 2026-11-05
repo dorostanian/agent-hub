@@ -6,7 +6,8 @@
              [--thread t<id>|"<title>"] [--file PATH ...]
   hub-notify --done w<id> [w<id> ...]
 
-html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id.
+html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id
+(on stderr also the thread's open checklist items, to tick or extend in the same step).
 HTML: b, i, u, s, code, pre, blockquote, a, table/tr/th/td (td class "best", "l") and colored
 highlights: <span class="good|bad|warn|info"> colors text, <mark class="..."> tints the
 background (plain <mark> is amber), the same classes color a cell. Other tags, classes and
@@ -195,6 +196,23 @@ def parse(argv: list[str]) -> dict:
     return body
 
 
+def checklist_hint(m: dict) -> str:
+    """The thread's open [ ] and in progress [>] checklist items after a reply, so the same step
+    ticks what the reply finished and adds new follow-ups. Empty when the thread has none."""
+    items = m.get("checklist") or []
+    if not items:
+        return ""
+    tid = m.get("thread_id")
+    marks = " ".join(
+        f"[{'>' if c['status'] == 'working' else ' '}] c{c['id']} {c['text']};" for c in items
+    )
+    return (
+        f"t{tid} checklist: {marks.rstrip(';')}\n"
+        f"finished? hub-checklist done t{tid} c<id>; "
+        f'new follow-up? hub-checklist add t{tid} "..."'
+    )
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--done"]:
         if len(sys.argv) < 3:
@@ -204,4 +222,8 @@ if __name__ == "__main__":
         sys.exit(0)
     body = parse(sys.argv[1:])
     # uploads can take a while on a slow link
-    print(post("/notify", body, timeout=300 if body.get("files") else 30)["id"])
+    m = post("/notify", body, timeout=300 if body.get("files") else 30)
+    print(m["id"])
+    # on stderr: scripts read the id from stdout
+    if hint := checklist_hint(m):
+        print(hint, file=sys.stderr)

@@ -258,6 +258,7 @@ def test_delete_thread_unsorts_its_messages(client, app):
     setup(client)
     tax = new_thread(client, "Tax return")
     m = notify(client, thread=tax["id"])
+    del m["checklist"]  # only the reply to the node carries it
     q = app.state.broker.subscribe()
     assert client.delete(f"/api/threads/{tax['id']}").json() == {"ok": True, "moved": 1}
     events = drain(q)
@@ -816,6 +817,28 @@ def test_node_checklist_add_tick_edit_delete(client, app):
     mine = client.post(f"/api/threads/{theirs['id']}/checklist", json={"texts": ["x"]}).json()
     cid = mine["checklist"][0]["id"]
     assert client.put(f"{url}/{cid}", json={"done": True}).status_code == 404
+
+
+def test_notify_returns_the_threads_open_checklist(client):
+    setup(client)
+    t = new_thread(client, "Tax return")
+    assert notify(client, thread=t["id"])["checklist"] == []
+    url = f"{N}/threads/{t['id']}/checklist"
+    a, b, c = client.post(url, json={"texts": ["File VAT", "Ask the bank", "Pay"]}).json()[
+        "checklist"
+    ]
+    client.put(f"{url}/{b['id']}", json={"status": "working"})
+    client.put(f"{url}/{c['id']}", json={"status": "done"})
+    r = notify(client, thread=t["id"])
+    assert r["thread_id"] == t["id"]
+    assert r["checklist"] == [
+        {"id": a["id"], "text": "File VAT", "status": "open"},
+        {"id": b["id"], "text": "Ask the bank", "status": "working"},
+    ]
+    # a reply follows its message into the thread, and so does the checklist
+    assert notify(client, reply_to=r["id"])["checklist"] == r["checklist"]
+    # a message in no thread has none
+    assert notify(client)["checklist"] == []
 
 
 def test_user_checklist(client):
