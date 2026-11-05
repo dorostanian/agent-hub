@@ -27,7 +27,7 @@
   const procs = $derived(host ? processCounts(host).total : 0);
   const plan = $derived(host?.system?.usage);
   const acct = $derived(host?.system?.account);
-  // the open thread tab's checklist (none on All)
+  // the open thread tab's checklist (none on All); the panel button shows on All too, for the status
   const view = $derived(host ? viewOf(host.name) : 'all');
   const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
   const todo = $derived(checklistOf(thread).open.length);
@@ -85,21 +85,19 @@
         {/if}
       </div>
       <div class="ml-auto flex items-center gap-1">
-        {#if thread}
-          <button
-            class="relative rounded-lg p-1.5 hover:bg-line/50 {todo ? 'text-accent' : 'text-mute/60'}
-              {store.checklistSheet ? 'bg-line/50' : store.checklistShown ? 'md:bg-line/50' : ''}"
-            onclick={toggleChecklist}
-            title={todo ? `Checklist: ${todo} open` : 'Checklist'}
-            aria-label={todo ? `Checklist: ${todo} open` : 'Checklist'}
-            data-checklist-toggle
-          >
-            <ListChecks size={15} strokeWidth={1.75} />
-            {#if todo}
-              <span class="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[15px] rounded-full bg-accent px-1 text-center text-[9.5px] leading-[15px] font-semibold text-panel tabular-nums ring-2 ring-panel">{todo > 9 ? '9+' : todo}</span>
-            {/if}
-          </button>
-        {/if}
+        <button
+          class="relative rounded-lg p-1.5 hover:bg-line/50 {todo ? 'text-accent' : 'text-mute/60'}
+            {store.checklistSheet ? 'bg-line/50' : store.checklistShown ? 'md:bg-line/50' : ''}"
+          onclick={toggleChecklist}
+          title={todo ? `Checklist: ${todo} open` : thread ? 'Status and checklist' : 'Status'}
+          aria-label={todo ? `Checklist: ${todo} open` : thread ? 'Status and checklist' : 'Status'}
+          data-checklist-toggle
+        >
+          <ListChecks size={15} strokeWidth={1.75} />
+          {#if todo}
+            <span class="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[15px] rounded-full bg-accent px-1 text-center text-[9.5px] leading-[15px] font-semibold text-panel tabular-nums ring-2 ring-panel">{todo > 9 ? '9+' : todo}</span>
+          {/if}
+        </button>
         <NeedsYouButton />
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.search = true)} title="Search messages" aria-label="Search messages">
           <Search size={15} />

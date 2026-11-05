@@ -3,15 +3,21 @@
   import type { Component } from 'svelte';
   import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, store, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
   import { checklistOf, checkText } from '../lib/checklist';
+  import { inFlight } from '../lib/status';
   import type { ChecklistItem, ChecklistStatus } from '../lib/types';
+  import { clock } from '../lib/util';
+  import StatusCard from './StatusCard.svelte';
 
+  // the assistant's status (Working on / Done today from hub-status, last activity) on top, then
   // a thread's checklist: the remaining work (kept by the assistant with hub-checklist, and by
-  // the user here). Desktop: a collapsible panel right of the chat; phones: a sheet from the right.
+  // the user here; none on All). Desktop: a collapsible panel right of the chat; phones: a sheet
+  // from the right.
   // An open item has two actions, Work on this and Dismiss; one in progress has none (the
   // assistant ticks it done, and done items do not show here)
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
+  const hasStatus = $derived(!!host && !!(host.status_html || inFlight(host) || host.activity?.last?.text));
   // items tapped (Work on this, Dismiss) leave the open list at once, before the hub answers
   let leaving = $state<number[]>([]);
   const all = $derived(checklistOf(thread));
@@ -25,10 +31,6 @@
     void tid;
     showDismissed = false;
     text = '';
-  });
-  // the sheet closes when the thread tab goes
-  $effect(() => {
-    if (!thread) store.checklistSheet = false;
   });
 
   async function add(e: Event) {
@@ -106,49 +108,67 @@
   <div class="flex items-center gap-1.5 border-b border-line px-3 py-2.5">
     <ListChecks size={14} class="shrink-0 text-accent" strokeWidth={1.75} />
     <div class="min-w-0 flex-1">
-      <div class="text-[12.5px] font-semibold">Checklist</div>
+      <div class="text-[12.5px] font-semibold">{thread ? 'Checklist' : 'Status'}</div>
       <div class="truncate text-[10.5px] text-mute">
-        {list.open.length} open{list.working.length ? ` · ${list.working.length} in progress` : ''} · {thread?.title}
+        {#if thread}
+          {list.open.length} open{list.working.length ? ` · ${list.working.length} in progress` : ''} · {thread.title}
+        {:else}
+          {host?.name} · a thread tab adds its checklist
+        {/if}
       </div>
     </div>
-    <button class="rounded-md p-1 text-mute hover:bg-line/50" onclick={close} title={sheet ? 'Close' : 'Collapse checklist'} aria-label={sheet ? 'Close checklist' : 'Collapse checklist'}>
+    <button class="rounded-md p-1 text-mute hover:bg-line/50" onclick={close} title={sheet ? 'Close' : 'Collapse panel'} aria-label={sheet ? 'Close panel' : 'Collapse panel'}>
       {#if sheet}<X size={15} />{:else}<PanelRightClose size={15} strokeWidth={1.75} />{/if}
     </button>
   </div>
-  <div class="scroll-thin flex-1 overflow-y-auto px-1.5 py-2">
-    {#if list.open.length}
-      <ul class="space-y-0.5">
-        {#each list.open as c (c.id)}{@render row(c)}{/each}
-      </ul>
-    {:else}
-      <p class="px-1.5 py-1 text-[11.5px] text-mute">Nothing left to do here.</p>
-    {/if}
-    {#if list.working.length}
-      <div class="mt-2 flex items-center gap-1 px-1.5 text-[11px] text-mute" data-checklist-section="working">
-        <Play size={11} class="text-accent" />In progress
-      </div>
-      <ul class="mt-1 space-y-0.5">
-        {#each list.working as c (c.id)}{@render row(c)}{/each}
-      </ul>
-    {/if}
-    {#if list.dismissed.length}
-      {@render folded(list.dismissed, 'dismissed', showDismissed, () => (showDismissed = !showDismissed))}
-      {#if showDismissed}
-        <button class="mt-1 ml-1.5 flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-mute hover:text-danger" onclick={clear} title="Delete every dismissed item">
-          <Trash2 size={11} />Clear dismissed
-        </button>
+  {#if host && hasStatus}
+    <div class="border-b border-line pb-1" data-checklist-section="status">
+      <StatusCard bare />
+      {#if host.activity?.last?.text}
+        <div class="px-3.5 pb-1.5 text-[10.5px] text-mute">
+          Last activity{host.activity.last.at ? ` ${clock(host.activity.last.at)}` : ''}: {host.activity.last.text}
+        </div>
       {/if}
-    {/if}
-  </div>
-  <form class="border-t border-line px-2 py-2 {sheet ? 'safe-bottom' : ''}" onsubmit={add}>
-    <div class="flex items-center gap-1 rounded-lg border border-line bg-raised pr-1 focus-within:border-accent/60">
-      <input bind:value={text} maxlength="200" placeholder="Add an item…" class="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[12px] outline-none" />
-      <button class="rounded-md p-1 text-accent disabled:opacity-40" disabled={!checkText(text) || busy} aria-label="Add item"><Plus size={14} /></button>
     </div>
-  </form>
+  {/if}
+  {#if thread}
+    <div class="scroll-thin flex-1 overflow-y-auto px-1.5 py-2">
+      {#if list.open.length}
+        <ul class="space-y-0.5">
+          {#each list.open as c (c.id)}{@render row(c)}{/each}
+        </ul>
+      {:else}
+        <p class="px-1.5 py-1 text-[11.5px] text-mute">Nothing left to do here.</p>
+      {/if}
+      {#if list.working.length}
+        <div class="mt-2 flex items-center gap-1 px-1.5 text-[11px] text-mute" data-checklist-section="working">
+          <Play size={11} class="text-accent" />In progress
+        </div>
+        <ul class="mt-1 space-y-0.5">
+          {#each list.working as c (c.id)}{@render row(c)}{/each}
+        </ul>
+      {/if}
+      {#if list.dismissed.length}
+        {@render folded(list.dismissed, 'dismissed', showDismissed, () => (showDismissed = !showDismissed))}
+        {#if showDismissed}
+          <button class="mt-1 ml-1.5 flex items-center gap-1 rounded px-1 py-0.5 text-[11px] text-mute hover:text-danger" onclick={clear} title="Delete every dismissed item">
+            <Trash2 size={11} />Clear dismissed
+          </button>
+        {/if}
+      {/if}
+    </div>
+    <form class="border-t border-line px-2 py-2 {sheet ? 'safe-bottom' : ''}" onsubmit={add}>
+      <div class="flex items-center gap-1 rounded-lg border border-line bg-raised pr-1 focus-within:border-accent/60">
+        <input bind:value={text} maxlength="200" placeholder="Add an item…" class="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-[12px] outline-none" />
+        <button class="rounded-md p-1 text-accent disabled:opacity-40" disabled={!checkText(text) || busy} aria-label="Add item"><Plus size={14} /></button>
+      </div>
+    </form>
+  {:else if !hasStatus}
+    <p class="px-3 py-2.5 text-[11.5px] text-mute">No status yet.</p>
+  {/if}
 {/snippet}
 
-{#if thread}
+{#if host}
   {#if store.checklistShown}
     <aside class="hidden w-72 shrink-0 flex-col border-l border-line bg-panel md:flex" data-checklist="panel">
       <div class="safe-top-gap-sm flex min-h-0 flex-1 flex-col">

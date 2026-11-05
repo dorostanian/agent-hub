@@ -1,23 +1,16 @@
 <script lang="ts">
-  import { Bot, Check, ChevronUp, Clock, Hourglass } from '@lucide/svelte';
+  // one slim line above the composer, not clickable: Working on, Done today and the master's
+  // last activity sit in the checklist panel, subagents and processes in the header strip
+  import { Bot, Check, Clock, Hourglass } from '@lucide/svelte';
   import { hostState } from '../lib/effort';
   import { hostLine, stateDot, workAgents } from '../lib/status';
   import { currentHost, store } from '../lib/store.svelte';
-  import { groupRuns } from '../lib/group';
-  import { clock, elapsed, ts } from '../lib/util';
-  import Processes from './Processes.svelte';
-  import StatusCard from './StatusCard.svelte';
+  import { clock, ts } from '../lib/util';
 
   const host = $derived(currentHost());
   const all = $derived(host?.agents?.active ?? []);
   const active = $derived(host ? workAgents(host) : []);
   const scheduled = $derived(all.filter((a) => a.kind === 'scheduled'));
-  const finished = $derived(host?.agents?.finished ?? []);
-  // work and scheduled runs grouped separately, work first
-  const runs = $derived([
-    ...groupRuns(finished.filter((a) => a.kind !== 'scheduled')),
-    ...groupRuns(finished.filter((a) => a.kind === 'scheduled')),
-  ]);
   const mode = $derived(host ? hostState(host) : 'unknown');
   const label = $derived(
     { busy: 'Busy', working: 'Working', waiting: 'Waiting', idle: 'Idle', compacting: 'Compacting', offline: 'Offline' }[mode] ?? 'Unknown',
@@ -36,79 +29,14 @@
     if (mode === 'offline') return host.last_seen ? `last seen ${clock(host.last_seen)}` : '';
     return line && line.kind !== 'state' ? line.text : '';
   });
-
-  let open = $state(false);
-  let lastHost: string | null = null;
-  $effect(() => {
-    if (lastHost !== store.current) open = false;
-    lastHost = store.current;
-  });
 </script>
-
-<svelte:window onkeydown={(e) => e.key === 'Escape' && open && (e.preventDefault(), (open = false))} />
 
 {#if host}
   <div class="relative shrink-0 px-3 md:px-6">
-    {#if open}
-      <div class="fixed inset-0 z-20" role="presentation" onclick={() => (open = false)}></div>
-    {/if}
     <div class="relative mx-auto max-w-3xl">
-      {#if open}
-        <div
-          class="scroll-thin absolute right-0 bottom-full left-0 z-30 mb-1 max-h-[50dvh] space-y-3 overflow-y-auto rounded-xl border border-line bg-raised p-3 shadow-lg"
-        >
-          <StatusCard bare />
-          {#if all.length || finished.length}
-            <div class="space-y-1">
-              <div class="text-[10.5px] font-medium tracking-wide text-mute uppercase">Subagents</div>
-              {#each active as a (a.id)}
-                <button
-                  class="flex w-full flex-col rounded-lg px-2 py-1 text-left hover:bg-line/40"
-                  onclick={() => ((store.agent = a.id), (open = false))}
-                >
-                  <span class="flex w-full items-center gap-1.5 text-[11.5px]">
-                    <Bot size={12} class="shrink-0 text-accent" />
-                    <span class="truncate">{a.description || a.id}</span>
-                    <span class="ml-auto shrink-0 font-mono text-[10px] text-mute tabular-nums">{elapsed(a.started_at, store.now)}</span>
-                  </span>
-                  {#if a.last_activity}<span class="w-full truncate pl-[18px] text-[10.5px] text-mute">{a.last_activity}</span>{/if}
-                </button>
-              {/each}
-              {#each scheduled as a (a.id)}
-                <button
-                  class="flex w-full items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-[11px] text-mute/80 hover:bg-line/40 hover:text-ink"
-                  onclick={() => ((store.agent = a.id), (open = false))}
-                >
-                  <Clock size={12} class="shrink-0" /><span class="truncate">{a.description || a.id}</span>
-                  <span class="ml-auto shrink-0 font-mono text-[10px] tabular-nums">{elapsed(a.started_at, store.now)}</span>
-                </button>
-              {/each}
-              {#each runs as g (g.key)}
-                <button
-                  class="flex w-full items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-[11px] hover:bg-line/40 hover:text-ink
-                    {g.latest.kind === 'scheduled' ? 'text-mute/60' : 'text-mute'}"
-                  onclick={() => ((store.agent = g.latest.id), (open = false))}
-                >
-                  {#if g.latest.kind === 'scheduled'}<Clock size={12} class="shrink-0" />{:else}<Check size={12} class="shrink-0" />{/if}
-                  <span class="truncate">{g.label}</span>
-                  <span class="ml-auto shrink-0 text-[10px]">{g.count > 1 ? `×${g.count} · ` : ''}{g.last_at ? clock(g.last_at) : ''}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-          <Processes />
-          {#if host.activity?.last?.text}
-            <div class="text-[10.5px] text-mute">
-              Last activity{host.activity.last.at ? ` ${clock(host.activity.last.at)}` : ''}: {host.activity.last.text}
-            </div>
-          {/if}
-        </div>
-      {/if}
-
-      <button
-        class="flex h-6 w-full min-w-0 items-center gap-1.5 text-left text-[11px] whitespace-nowrap text-mute/90 hover:text-ink"
-        onclick={() => (open = !open)}
-        aria-expanded={open}
+      <div
+        class="flex h-6 w-full min-w-0 items-center gap-1.5 text-left text-[11px] whitespace-nowrap text-mute/90"
+        data-status-line
         title={line?.agents ? `${line.agents} running · ${doing}` : doing}
       >
         <span class="size-1.5 shrink-0 rounded-full {dot} {mode === 'busy' ? 'animate-pulse' : 'opacity-70'}"></span>
@@ -134,11 +62,7 @@
             {#if scheduled.length > 1}<span class="shrink-0">+{scheduled.length - 1}</span>{/if}
           </span>
         {/if}
-        <ChevronUp
-          size={12}
-          class="shrink-0 transition-transform {active.length || (scheduled.length && schedOnly) ? '' : 'ml-auto'} {open ? 'rotate-180' : ''}"
-        />
-      </button>
+      </div>
     </div>
   </div>
 {/if}
