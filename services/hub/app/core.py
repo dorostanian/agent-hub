@@ -29,8 +29,9 @@ PIN_COUNT = 12
 # CHECK_COUNT items (every status)
 CHECK_MAX = 200
 CHECK_COUNT = 100
-# an item's status: open; done (ticked); dismissed (put aside by the user, restorable);
-# working (the user tapped Work on this, the assistant got a message and ticks it when done)
+# an item's status: open; done (ticked by the assistant, hidden in the app); dismissed (put
+# aside by the user, restorable); working (the user tapped Work on this, the assistant got a
+# message and ticks it when done; it cannot be dismissed)
 # the bold title an assistant message starts with (after an emoji): `📋 <b>Update</b> ...`
 HEADING = re.compile(r"^[^\w<]*<b>(.*?)</b>", re.S | re.I)
 
@@ -516,7 +517,8 @@ def edit_checks(
     status: str | None,
 ) -> dict:
     """Give items a new status (done ticks, open unticks or restores, dismissed puts aside)
-    and/or a new text (None leaves it)."""
+    and/or a new text (None leaves it). An item in progress cannot be dismissed (409): the
+    assistant finishes it with done."""
     items = [own_check(s, t, cid) for cid in ids]
     if text is not None:
         text = check_text(text)
@@ -524,6 +526,14 @@ def edit_checks(
             raise HTTPException(400, "empty checklist item; delete it instead")
         if len(text) > CHECK_MAX:
             raise HTTPException(400, f"a checklist item has at most {CHECK_MAX} chars")
+    if status == "dismissed":
+        for c in items:
+            if c.status == "working":
+                raise HTTPException(
+                    409,
+                    f"checklist item c{c.id} is in progress and cannot be dismissed; "
+                    "the assistant finishes it with hub-checklist done",
+                )
     for c in items:
         if text is not None:
             c.text = text

@@ -946,6 +946,12 @@ def test_checklist_work_on_this(client, app):
     client.put(f"{url}/{deploy}", json={"status": "open"})
     ctx = client.get(f"{N}/threads/{t['id']}/context", params={"limit": 0}).json()
     assert ctx["checklist"] == ["Deploy"] and ctx["working"] == ["Fix SSE reconnect", "Bump"]
+    # an item in progress cannot be dismissed (by the user or the assistant), it stays working
+    for base in (url, f"{N}/threads/{t['id']}/checklist"):
+        r = client.put(f"{base}/{fix}", json={"status": "dismissed"})
+        assert r.status_code == 409 and "in progress" in r.json()["detail"]
+    r = client.put(f"{url}/{fix}", json={"text": "Fix SSE reconnect on iOS"}).json()
+    assert r["checklist"][0]["status"] == "working"
     # the assistant ticks it when finished
     r = client.put(f"{N}/threads/{t['id']}/checklist/{fix}", json={"status": "done"}).json()
     assert r["checklist"][0]["status"] == "done" and r["checklist"][0]["done_at"]

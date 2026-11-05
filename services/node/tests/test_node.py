@@ -2768,6 +2768,9 @@ def test_hub_checklist():
     assert hc.run(hc.parse(["done", "t5", "c3", "c4"])) == [f"t5 Hub: c3 c4 done {left}"]
     assert hc.run(hc.parse(["undo", "t5", "c4"])) == [f"t5 Hub: c4 open again {left}"]
     assert hc.run(hc.parse(["dismiss", "t5", "c4"])) == [f"t5 Hub: c4 dismissed {left}"]
+    # an item in progress cannot be dismissed: a clear error, nothing sent
+    with pytest.raises(SystemExit, match=r"c5 in progress .* hub-checklist done t5 c5"):
+        hc.run(hc.parse(["dismiss", "t5", "c4", "c5"]))
     assert hc.run(hc.parse(["restore", "t5", "c4"])) == [f"t5 Hub: c4 restored {left}"]
     assert hc.run(hc.parse(["rm", "t5", "c4"])) == [f"t5 Hub: c4 removed {left}"]
     assert hc.run(hc.parse(["clear-dismissed", "t5"])) == [
@@ -2779,7 +2782,9 @@ def test_hub_checklist():
         ("/threads/5/checklist/3", {"status": "done"}),
         ("/threads/5/checklist/4", {"status": "done"}),
         ("/threads/5/checklist/4", {"status": "open"}),
+        ("/threads", None),
         ("/threads/5/checklist/4", {"status": "dismissed"}),
+        ("/threads", None),
         ("/threads/5/checklist/4", {"status": "open"}),
         ("/threads/5/checklist/4/delete", {}),
         ("/threads/5/checklist/clear-dismissed", {}),

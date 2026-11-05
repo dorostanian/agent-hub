@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { ChevronDown, Circle, CircleCheck, EyeOff, ListChecks, PanelRightClose, Play, Plus, RotateCcw, Trash2, Undo2, X } from '@lucide/svelte';
+  import { ChevronDown, Dot, EyeOff, ListChecks, PanelRightClose, Play, Plus, RotateCcw, Trash2, X } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, store, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
   import { checklistOf, checkText } from '../lib/checklist';
   import type { ChecklistItem, ChecklistStatus } from '../lib/types';
 
   // a thread's checklist: the remaining work (kept by the assistant with hub-checklist, and by
-  // the user here). Desktop: a collapsible panel right of the chat; phones: a sheet from the right
+  // the user here). Desktop: a collapsible panel right of the chat; phones: a sheet from the right.
+  // An open item has two actions, Work on this and Dismiss; one in progress has none (the
+  // assistant ticks it done, and done items do not show here)
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
@@ -16,13 +18,11 @@
   const list = $derived({ ...all, open: all.open.filter((c) => !leaving.includes(c.id)) });
 
   let text = $state('');
-  let showDone = $state(false);
   let showDismissed = $state(false);
   let busy = $state(false);
   const tid = $derived(thread?.id);
   $effect(() => {
     void tid;
-    showDone = false;
     showDismissed = false;
     text = '';
   });
@@ -39,7 +39,6 @@
     if (await addChecks(host.name, thread.id, [t])) text = '';
     busy = false;
   }
-  const toggle = (c: ChecklistItem) => host && thread && editCheck(host.name, thread.id, c.id, { status: c.status === 'done' ? 'open' : 'done' });
   const setStatus = (c: ChecklistItem, status: ChecklistStatus) => host && thread && editCheck(host.name, thread.id, c.id, { status });
   const remove = (c: ChecklistItem) => host && thread && deleteCheck(host.name, thread.id, c.id);
   const clear = () => host && thread && clearDismissed(host.name, thread.id);
@@ -55,13 +54,11 @@
   const dismiss = (c: ChecklistItem) => leave(c, async () => setStatus(c, 'dismissed'));
 
   type Act = { icon: Component<{ size?: number; strokeWidth?: number }>; label: string; run: (c: ChecklistItem) => unknown; danger?: boolean };
-  const acts: Record<ChecklistStatus, Act[]> = {
+  const acts: Partial<Record<ChecklistStatus, Act[]>> = {
     open: [
       { icon: Play, label: 'Work on this', run: work },
       { icon: EyeOff, label: 'Dismiss', run: dismiss },
     ],
-    working: [{ icon: Undo2, label: 'Back to open', run: (c) => setStatus(c, 'open') }],
-    done: [{ icon: X, label: 'Remove', run: remove, danger: true }],
     dismissed: [
       { icon: RotateCcw, label: 'Restore', run: (c) => setStatus(c, 'open') },
       { icon: Trash2, label: 'Delete', run: remove, danger: true },
@@ -70,21 +67,15 @@
 </script>
 
 {#snippet row(c: ChecklistItem)}
-  {@const done = c.status === 'done'}
   <li class="group flex items-start gap-1.5 rounded-md px-1.5 py-1 hover:bg-line/30" data-check={c.status}>
     {#if c.status === 'dismissed'}
       <EyeOff size={14} strokeWidth={1.75} class="mt-px shrink-0 text-mute/50" />
+    {:else if c.status === 'working'}
+      <Play size={14} strokeWidth={1.75} class="mt-px shrink-0 text-accent/70" />
     {:else}
-      <button
-        class="mt-px shrink-0 rounded-full {done ? 'text-accent' : c.status === 'working' ? 'text-accent/70 hover:text-accent' : 'text-mute/70 hover:text-accent'}"
-        onclick={() => toggle(c)}
-        title={done ? 'Open again' : 'Mark done'}
-        aria-label={done ? `Open again: ${c.text}` : `Mark done: ${c.text}`}
-      >
-        {#if done}<CircleCheck size={14} strokeWidth={1.75} />{:else}<Circle size={14} strokeWidth={1.75} />{/if}
-      </button>
+      <Dot size={14} strokeWidth={3} class="mt-px shrink-0 text-mute/70" />
     {/if}
-    <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {done ? 'text-mute line-through decoration-mute/50' : c.status === 'dismissed' ? 'text-mute' : ''}">{c.text}</span>
+    <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {c.status === 'dismissed' ? 'text-mute' : ''}">{c.text}</span>
     <span class="-my-0.5 flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
       {#each acts[c.status] ?? [] as a (a.label)}
         <button
@@ -117,7 +108,7 @@
     <div class="min-w-0 flex-1">
       <div class="text-[12.5px] font-semibold">Checklist</div>
       <div class="truncate text-[10.5px] text-mute">
-        {list.open.length} open{list.working.length ? ` · ${list.working.length} in progress` : ''}{list.done.length ? ` · ${list.done.length} done` : ''} · {thread?.title}
+        {list.open.length} open{list.working.length ? ` · ${list.working.length} in progress` : ''} · {thread?.title}
       </div>
     </div>
     <button class="rounded-md p-1 text-mute hover:bg-line/50" onclick={close} title={sheet ? 'Close' : 'Collapse checklist'} aria-label={sheet ? 'Close checklist' : 'Collapse checklist'}>
@@ -139,9 +130,6 @@
       <ul class="mt-1 space-y-0.5">
         {#each list.working as c (c.id)}{@render row(c)}{/each}
       </ul>
-    {/if}
-    {#if list.done.length}
-      {@render folded(list.done, 'done', showDone, () => (showDone = !showDone))}
     {/if}
     {#if list.dismissed.length}
       {@render folded(list.dismissed, 'dismissed', showDismissed, () => (showDismissed = !showDismissed))}

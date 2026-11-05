@@ -2,7 +2,8 @@
 """Keep a thread's checklist: the remaining work (tickets to do, fixes, next steps) the user
 sees in the thread's side panel. Not for decisions the user must make (those go in Needs you).
 An item is open [ ], in progress [>] (the user tapped Work on this), done [x] or dismissed [-]
-(put aside by the user).
+(put aside by the user). The app shows open and in progress items only; an item in progress
+cannot be dismissed, finish it with done.
 
   hub-checklist list [t<id>] [--all]               open and in progress items of the thread
                                                    (with --all also done and dismissed); no
@@ -13,7 +14,8 @@ An item is open [ ], in progress [>] (the user tapped Work on this), done [x] or
                                                    the same text is kept once
   hub-checklist done t<id> c<id> [c<id> ...]       tick items off (work finished)
   hub-checklist undo t<id> c<id> [c<id> ...]       open them again
-  hub-checklist dismiss t<id> c<id> [c<id> ...]    put items aside (restorable)
+  hub-checklist dismiss t<id> c<id> [c<id> ...]    put items aside (restorable; not one in
+                                                   progress)
   hub-checklist restore t<id> c<id> [c<id> ...]    open dismissed items again
   hub-checklist clear-dismissed t<id>              delete every dismissed item of the thread
   hub-checklist edit t<id> c<id> "<text>"          reword an item
@@ -89,9 +91,7 @@ def items(t: dict, everything: bool) -> list[str]:
     lines = [item_line(c) for c in rows if shown(c, everything)]
     if not everything:
         hidden = [
-            f"{n} {s}"
-            for s in ("done", "dismissed")
-            if (n := sum(status(c) == s for c in rows))
+            f"{n} {s}" for s in ("done", "dismissed") if (n := sum(status(c) == s for c in rows))
         ]
         if hidden:
             lines.append(f"({', '.join(hidden)}: hub-checklist list t{t['id']} --all)")
@@ -121,6 +121,19 @@ def list_items(a: argparse.Namespace) -> list[str]:
     return out or ["(no open items)"]
 
 
+def refuse_working(tid: int, ids: list[int]) -> None:
+    """An item in progress (the user tapped Work on this) cannot be dismissed; the hub says
+    409 too, this names it clearly first."""
+    t = next((t for t in get("/threads") if t["id"] == tid), None)
+    working = [c["id"] for c in (t or {}).get("checklist") or [] if status(c) == "working"]
+    if busy := [cid for cid in ids if cid in working]:
+        names = " ".join(f"c{i}" for i in busy)
+        raise SystemExit(
+            f"hub-checklist: {names} in progress (the user tapped Work on this), cannot be "
+            f"dismissed; finish it with hub-checklist done t{tid} {names}"
+        )
+
+
 def run(a: argparse.Namespace) -> list[str]:
     if a.cmd == "list":
         return list_items(a)
@@ -144,6 +157,8 @@ def run(a: argparse.Namespace) -> list[str]:
     if a.cmd == "clear-dismissed":
         t = post(f"{base}/clear-dismissed", {})
         return [f"t{t['id']} {t['title']}: dismissed items deleted ({open_count(t)})"]
+    if a.cmd == "dismiss":
+        refuse_working(a.thread, a.ids)
     t = None
     for cid in a.ids:
         if a.cmd == "rm":
