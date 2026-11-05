@@ -143,6 +143,10 @@ class ThreadIn(BaseModel):
     ids: list[int] = []
 
 
+class TitleIn(BaseModel):
+    title: str
+
+
 class IdsIn(BaseModel):
     ids: list[int]
 
@@ -1571,6 +1575,10 @@ class Node:
         @api.post("/threads/{tid}/messages")
         async def thread_assign(tid: int, body: IdsIn):
             return await forward("POST", f"/threads/{tid}/messages", body)
+
+        @api.post("/threads/{tid}")
+        async def thread_rename(tid: int, body: TitleIn):
+            return await forward("PUT", f"/threads/{tid}", body)
 
         @api.post("/threads/{tid}/merge")
         async def thread_merge(tid: int, body: MergeIn):

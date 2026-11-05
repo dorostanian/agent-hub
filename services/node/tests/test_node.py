@@ -2260,12 +2260,14 @@ def test_local_api_threads(tmp_path):
     api.post("/threads", json={"title": "Car lease", "ids": [1, 2]})
     api.post("/threads/5/messages", json={"ids": [7]})
     api.post("/threads/5/merge", json={"into": 9})
+    api.post("/threads/5", json={"title": "Car"})
     assert seen == [
         ("GET", "/api/nodes/n1/threads", "", None),
         ("GET", "/api/nodes/n1/threads/unsorted", "after=40&limit=50", None),
         ("POST", "/api/nodes/n1/threads", "", {"title": "Car lease", "ids": [1, 2]}),
         ("POST", "/api/nodes/n1/threads/5/messages", "", {"ids": [7]}),
         ("POST", "/api/nodes/n1/threads/5/merge", "", {"into": 9}),
+        ("PUT", "/api/nodes/n1/threads/5", "", {"title": "Car"}),
     ]
     seen.clear()
     api.get("/threads/5/context", params={"limit": 0})
@@ -2480,6 +2482,19 @@ def test_hub_thread_note(monkeypatch):
     ]
     with pytest.raises(SystemExit, match="601 chars"):
         ht.run(ht.parse(["note", "t5", "x" * 601]))
+
+
+def test_hub_thread_rename():
+    ht = load_script("hub-thread")
+    a = ht.parse(["rename", "#t5", "Car lease"])
+    assert (a.cmd, a.thread, a.title) == ("rename", 5, "Car lease")
+    for bad in (["rename", "t5"], ["rename", "Car", "Bike"]):
+        with pytest.raises(SystemExit):
+            ht.parse(bad)
+    calls = []
+    ht.post = lambda path, body: calls.append((path, body)) or {"id": 5, "title": "Car lease"}
+    assert ht.run(ht.parse(["rename", "t5", "Car lease"])) == ["t5 renamed to Car lease"]
+    assert calls == [("/threads/5", {"title": "Car lease"})]
 
 
 def test_hub_thread_pin(monkeypatch):

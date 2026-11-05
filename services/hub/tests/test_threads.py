@@ -354,6 +354,37 @@ def test_node_merges_threads(client):
     )
 
 
+def test_node_renames_a_thread(client, app):
+    setup(client)
+    tax, car = new_thread(client, "Tax return"), new_thread(client, "Car lease")
+    m = send(client, "q", thread_id=tax["id"])
+    client.post(f"{N}/threads/{tax['id']}/pins", json={"text": "VAT due"})
+    q = app.state.broker.subscribe()
+    r = client.put(f"{N}/threads/{tax['id']}", json={"title": "  Tax\n 2026 [nl] "})
+    assert r.status_code == 200
+    assert (r.json()["id"], r.json()["title"], r.json()["count"]) == (tax["id"], "Tax 2026 (nl)", 1)
+    assert any(e == "threads" for e, _ in drain(q))
+    # the same thread: its messages and pins stay
+    ctx = client.get(f"{N}/threads/{tax['id']}/context").json()
+    assert [x["id"] for x in ctx["messages"]] == [m["id"]] and ctx["pins"][0]["text"] == "VAT due"
+    url = f"{N}/threads/{tax['id']}"
+    assert client.put(url, json={"title": "tax 2026 (NL)"}).status_code == 200
+    assert client.put(url, json={"title": "CAR LEASE"}).status_code == 409
+    assert client.put(url, json={"title": " "}).status_code == 422
+    assert client.put(url, json={"title": "x" * 201}).status_code == 422
+    assert client.put(f"{N}/threads/999", json={"title": "x"}).status_code == 404
+    # a scheduled job's fixed thread keeps its title
+    for title in ("Morning brief", "Check-in", "update", "Mail-watch"):
+        job = new_thread(client, title)
+        r = client.put(f"{N}/threads/{job['id']}", json={"title": "Other"})
+        assert r.status_code == 409 and "scheduled job" in r.json()["detail"]
+    assert client.put(f"{N}/threads/{car['id']}", json={"title": "Updates"}).status_code == 200
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    assert client.put(f"{N}/threads/{theirs['id']}", json={"title": "x"}).status_code == 404
+    assert client.get("/api/hosts/other/threads").json()[0]["title"] == "Theirs"
+
+
 def test_node_threads_assign_and_unsorted(client):
     setup(client)
     a = send(client, "<b>first</b>\n  line")

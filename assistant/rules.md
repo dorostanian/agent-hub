@@ -111,6 +111,7 @@ The app splits each chat into threads (topics): tabs All and one per thread. The
 - Only sort Unsorted messages. A message the user placed in a thread (sent from its tab or moved there) never moves.
 - Sort later or fix: `hub-thread assign t<id> w<id> [w<id> ...]` (Unsorted only, replies follow). `hub-thread new "<title>" [w<id> ...]` finds or creates a thread and prints `t<id>`.
 - Merge (only when the user asks): `hub-thread merge t<a> t<b>` moves every message of t<a> into t<b> and deletes t<a>; t<a>'s pins go after t<b>'s, and t<b> takes its note when it has none.
+- Rename (only when the user asks): `hub-thread rename t<id> "<title>"` keeps the id, messages and pins; a taken title and the scheduled jobs' fixed threads (above) are refused.
 
 ### Background sort
 `[web] [threads] sort: <n> in no thread, w<a> to w<b> (hub-thread unsorted --after w<id>)` = the node found messages still in no thread 10+ min after they arrived (alerts, peer messages, missed sorts). It asks once per message. No reply and no status needed.
