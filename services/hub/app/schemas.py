@@ -111,7 +111,8 @@ class PinEditIn(BaseModel):
 
 class CheckAddIn(BaseModel):
     """New checklist items (one short line each), optionally from message `message_id`. Limits:
-    CHECK_MAX and CHECK_COUNT in core."""
+    CHECK_MAX and CHECK_COUNT (not counting done items) in core; an add keeps only the newest
+    CHECK_DONE_KEEP done items."""
 
     texts: list[str] = Field(min_length=1, max_length=20)
     message_id: int | None = None

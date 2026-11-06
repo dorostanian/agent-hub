@@ -34,9 +34,10 @@ PIN_MAX = 1000
 PIN_TITLE_MAX = 80
 PIN_COUNT = 12
 # a thread's checklist: each item at most CHECK_MAX characters (one short line), at most
-# CHECK_COUNT items (every status)
+# CHECK_COUNT items not counting done ones; an add keeps only the newest CHECK_DONE_KEEP done
 CHECK_MAX = 200
 CHECK_COUNT = 100
+CHECK_DONE_KEEP = 50
 # an item's status: open; done (ticked by the assistant, hidden in the app); dismissed (put
 # aside by the user, restorable); working (the user tapped Work on this, the assistant got a
 # message and ticks it when done; it cannot be dismissed)
@@ -494,7 +495,8 @@ def add_checks(
 ) -> dict:
     """New open items at the end of the checklist. A text the thread already has open, in
     progress or dismissed (ignoring case and spacing) is skipped, so adding the same to-do
-    twice keeps one and a dismissed one does not come back."""
+    twice keeps one and a dismissed one does not come back. Done items do not count toward
+    CHECK_COUNT; the oldest of them go so that only the newest CHECK_DONE_KEEP stay."""
     items = thread_checklist(s, t)
     open_texts = {c.text.casefold() for c in items if c.status != "done"}
     new = []
@@ -507,10 +509,16 @@ def add_checks(
         if text.casefold() not in open_texts:
             open_texts.add(text.casefold())
             new.append(text)
-    if len(items) + len(new) > CHECK_COUNT:
+    done = [c for c in items if c.status == "done"]
+    if len(items) - len(done) + len(new) > CHECK_COUNT:
         raise HTTPException(
-            400, f"a checklist holds at most {CHECK_COUNT} items; remove done or dismissed ones"
+            400,
+            f"a checklist holds at most {CHECK_COUNT} open, in progress or dismissed items; "
+            "tick, remove or clear some",
         )
+    done.sort(key=lambda c: (c.done_at or c.created_at, c.id), reverse=True)
+    for c in done[CHECK_DONE_KEEP:]:
+        s.delete(c)
     at = now()
     for text in new:
         s.add(

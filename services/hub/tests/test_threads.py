@@ -976,6 +976,46 @@ def test_migration_adds_the_checklist_table(tmp_path):
         ).fetchall()
 
 
+def fill_checklist(client, url, n):
+    ids = []
+    for start in range(0, n, 20):
+        texts = [f"item {i}" for i in range(start, min(start + 20, n))]
+        ids += [c["id"] for c in client.post(url, json={"texts": texts}).json()["checklist"]]
+    return ids[-n:]
+
+
+def test_checklist_cap_skips_done_and_prunes_old_done(client):
+    setup(client)
+    t = new_thread(client, "Probatio")
+    url = f"{N}/threads/{t['id']}/checklist"
+    ids = fill_checklist(client, url, 100)
+    for cid in ids:
+        client.put(f"{url}/{cid}", json={"status": "done"})
+    # 100 done items do not block an add; only the newest 50 done stay
+    r = client.post(url, json={"texts": ["New one"]})
+    assert r.status_code == 200
+    items = r.json()["checklist"]
+    assert [c["id"] for c in items if c["status"] == "done"] == ids[50:]
+    assert [c["text"] for c in items if c["status"] == "open"] == ["New one"]
+    assert len(items) == 51
+
+
+def test_checklist_cap_still_rejects_100_not_done(client):
+    setup(client)
+    t = new_thread(client, "Full")
+    url = f"{N}/threads/{t['id']}/checklist"
+    ids = fill_checklist(client, url, 100)
+    client.put(f"{url}/{ids[0]}", json={"status": "dismissed"})
+    client.put(f"{url}/{ids[1]}", json={"status": "working"})
+    r = client.post(url, json={"texts": ["One more"]})
+    assert r.status_code == 400
+    assert "at most 100 open, in progress or dismissed items" in r.text
+    # ticking one makes room
+    client.put(f"{url}/{ids[2]}", json={"status": "done"})
+    assert client.post(url, json={"texts": ["One more"]}).status_code == 200
+    assert client.post(url, json={"texts": ["Another"]}).status_code == 400
+
+
 def test_checklist_dismiss_restore_and_clear(client):
     setup(client)
     t = new_thread(client, "Hub")
