@@ -73,8 +73,9 @@ def pin_line(n: int, pin: dict, limit: int = PIN_RECAP) -> str:
 
 
 def context_lines(ctx: dict, today: date | None = None) -> list[str]:
-    """`pin 1 (Title): ...` per pin, `note: ...`, `todo: a; b` (open checklist items), `doing:
-    a; b` (items the user asked to work on, not ticked yet), then
+    """`pin 1 (Title): ...` per pin, `note: ...`, `todo: c12 a; c15 b` (open checklist items,
+    each `c<id> text` from the hub), `doing: c16 a` (items the user asked to work on, not ticked
+    yet), then
     `me|you hh:mm: text` per message, oldest first (me = the user, you = the assistant). The
     oldest messages are left out while the lines exceed CONTEXT_CHARS."""
     note = [pin_line(i, p) for i, p in enumerate(ctx.get("pins") or [], 1)]

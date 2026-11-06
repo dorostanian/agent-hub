@@ -5,7 +5,9 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -611,15 +613,117 @@ def test_hub_notify_shows_the_threads_open_checklist():
     notify = load_script("hub-notify")
     assert notify.checklist_hint({"id": 5, "thread_id": 4, "checklist": []}) == ""
     assert notify.checklist_hint({"id": 5, "thread_id": None}) == ""
+    now = datetime(2026, 11, 6, 12, 0, tzinfo=UTC)
     items = [
-        {"id": 27, "text": "Fix tablet header", "status": "open"},
+        {
+            "id": 27,
+            "text": "Fix tablet header",
+            "status": "open",
+            "created_at": "2026-11-03T10:00:00Z",
+        },
         {"id": 30, "text": "Ship comment box", "status": "working"},
+        {"id": 31, "text": "Old one", "status": "done"},
     ]
-    hint = notify.checklist_hint({"id": 5, "thread_id": 4, "checklist": items})
-    assert hint.splitlines() == [
+    m = {"id": 5, "thread_id": 4, "checklist": items}
+    # after a result: every open and in progress item, with how to tick and add
+    assert notify.checklist_hint(m, full=True).splitlines() == [
         "t4 checklist: [ ] c27 Fix tablet header; [>] c30 Ship comment box",
-        'finished? hub-checklist done t4 c<id>; new follow-up? hub-checklist add t4 "..."',
+        'finished? hub-checklist done t4 c<id>; new follow-up? hub-checklist add t4 "..." '
+        '(or hub-notify --done c<id> --add "..." with the reply)',
     ]
+    # else one line: counts, the oldest item's age, the newest 3 (texts cut to 50)
+    assert notify.checklist_hint(m, now=now) == (
+        "t4 checklist: 1 open, 1 doing; oldest c27 3d; newest: c30 Ship comment box; "
+        "c27 Fix tablet header"
+    )
+    many = [
+        {
+            "id": i,
+            "text": f"{i} " + "x" * 120,
+            "status": "open",
+            "created_at": "2026-11-06T11:20:00Z",
+        }
+        for i in range(1, 40)
+    ]
+    line = notify.checklist_hint({"thread_id": 4, "checklist": many}, now=now)
+    assert line.startswith("t4 checklist: 39 open, 0 doing; oldest c1 40m; newest: c39 39 xxx")
+    assert len(line) <= notify.HINT_MAX and line.count("…") == 3 and "c36" not in line
+    assert [notify.age(at, now) for at in ("2026-11-06T09:00:00Z", "", None)] == ["3h", "", ""]
+
+
+def test_hub_notify_full_checklist_only_after_a_result():
+    notify = load_script("hub-notify")
+    assert notify.is_result({"html": "✅ <b>Deployed</b>"})
+    assert notify.is_result({"html": "  <b>✅ Done</b>"})
+    assert notify.is_result({"html": "Pick one", "action": True})
+    assert not notify.is_result({"html": "🛠 <b>Progress</b>\n• tests run, deploy next"})
+
+
+def test_hub_notify_checklist_flags():
+    notify = load_script("hub-notify")
+    body = notify.parse(
+        [
+            "✅ done",
+            "w3",
+            "--done",
+            "c12,c15",
+            "--done",
+            "#c12",
+            "--add",
+            " Deploy\n hub ",
+            "--add",
+            "Pay",
+        ]
+    )
+    assert (body["tick"], body["add"]) == ([12, 15], ["Deploy hub", "Pay"])
+    assert "tick" not in notify.parse(["x"]) and "add" not in notify.parse(["x"])
+    for bad in (["x", "--done", "w12"], ["x", "--done", "12"], ["x", "--add", " "]):
+        with pytest.raises(SystemExit):
+            notify.parse(bad)
+    with pytest.raises(SystemExit):
+        notify.parse(["x", "--add", "y" * 201])
+
+
+def test_hub_notify_ticks_and_adds_in_the_messages_thread(monkeypatch, capsys):
+    notify = load_script("hub-notify")
+    calls = []
+    item = {"status": "open", "created_at": "2026-11-06T11:00:00Z"}
+    after = [
+        {**item, "id": 12, "text": "Fix CI", "status": "done"},
+        {**item, "id": 15, "text": "Ship it"},
+        {**item, "id": 20, "text": "Deploy hub"},
+    ]
+
+    def post(path, body, timeout=30):
+        calls.append((path, body))
+        if path == "/notify":
+            return {"id": 9, "thread_id": 4, "checklist": [{**item, "id": 12, "text": "Fix CI"}]}
+        if path == "/threads/4/checklist/99":
+            sys.exit('agent-hub: 404 {"detail":"no such item"}')
+        return {"id": 4, "title": "Hub", "checklist": after}
+
+    monkeypatch.setattr(notify, "post", post)
+    argv = ["🛠 tests pass, deploy next", "w3", "--done", "c12,c99", "--add", "Deploy hub"]
+    assert notify.main(argv) == 0
+    assert calls == [
+        ("/notify", {"html": "🛠 tests pass, deploy next", "voice": False, "reply_to": 3}),
+        ("/threads/4/checklist/12", {"status": "done"}),
+        ("/threads/4/checklist/99", {"status": "done"}),
+        ("/threads/4/checklist", {"texts": ["Deploy hub"], "message_id": 9}),
+    ]
+    out, err = capsys.readouterr()
+    assert out == "9\n"
+    report, hint = err.splitlines()
+    assert report == (
+        "t4 checklist: done c12, added c20 Deploy hub, "
+        'FAILED c99 (404 {"detail":"no such item"}) (message sent)'
+    )
+    # the hint shows the list after the changes, one line on a progress relay
+    assert hint.startswith("t4 checklist: 2 open, 0 doing; oldest c15")
+    # `--done w<id>` on its own still closes asks
+    calls.clear()
+    assert notify.main(["--done", "w7", "8"]) == 0
+    assert calls == [("/done", {"id": 7}), ("/done", {"id": 8})]
 
 
 def test_hub_notify_refuses_plain_approval_requests(capsys):
@@ -2365,10 +2469,11 @@ def test_context_lines():
         "note: next: pay",
         f"you {local(at)}: done",
     ]
-    todo = {"note": "n", "checklist": ["Fix CI", "Deploy\n hub"], "messages": []}
-    assert context_lines(todo, today) == ["note: n", "todo: Fix CI; Deploy ↵ hub"]
-    doing = {"checklist": [], "working": ["Fix SSE"], "messages": []}
-    assert context_lines(doing, today) == ["doing: Fix SSE"]
+    # the hub sends each item as `c<id> text`, so the assistant can tick it
+    todo = {"note": "n", "checklist": ["c3 Fix CI", "c4 Deploy\n hub"], "messages": []}
+    assert context_lines(todo, today) == ["note: n", "todo: c3 Fix CI; c4 Deploy ↵ hub"]
+    doing = {"checklist": [], "working": ["c7 Fix SSE"], "messages": []}
+    assert context_lines(doing, today) == ["doing: c7 Fix SSE"]
     # over the limit: the oldest messages go, the note stays
     many = [{"direction": "in", "created_at": at, "text": f"{i} " + "x" * 200} for i in range(9)]
     lines = context_lines({"note": "n" * 600, "messages": many}, today)

@@ -877,9 +877,14 @@ def test_node_checklist_add_tick_edit_delete(client, app):
     # a done item does not block adding it again
     r = client.post(url, json={"texts": ["File the VAT return"]}).json()
     assert len(r["checklist"]) == 4
-    # the recap carries the open items
+    # the recap carries the open items, each with its id
     ctx = client.get(f"{N}/threads/{tax['id']}/context", params={"limit": 0}).json()
-    assert ctx["checklist"] == ["Ask the bank", "Pay", "File the VAT return"]
+    ids = [c["id"] for c in r["checklist"]]
+    assert ctx["checklist"] == [
+        f"c{ids[1]} Ask the bank",
+        f"c{ids[2]} Pay",
+        f"c{ids[3]} File the VAT return",
+    ]
     r = client.put(f"{url}/{first}", json={"done": False, "text": "File VAT Q3"}).json()
     assert (r["checklist"][0]["text"], r["checklist"][0]["done"]) == ("File VAT Q3", False)
     assert r["checklist"][0]["done_at"] is None
@@ -912,9 +917,10 @@ def test_notify_returns_the_threads_open_checklist(client):
     r = notify(client, thread=t["id"])
     assert r["thread_id"] == t["id"]
     assert r["checklist"] == [
-        {"id": a["id"], "text": "File VAT", "status": "open"},
-        {"id": b["id"], "text": "Ask the bank", "status": "working"},
+        {"id": a["id"], "text": "File VAT", "status": "open", "created_at": a["created_at"]},
+        {"id": b["id"], "text": "Ask the bank", "status": "working", "created_at": b["created_at"]},
     ]
+    assert a["created_at"].endswith("Z")
     # a reply follows its message into the thread, and so does the checklist
     assert notify(client, reply_to=r["id"])["checklist"] == r["checklist"]
     # a message in no thread has none
@@ -1100,7 +1106,8 @@ def test_checklist_work_on_this(client, app):
     # the recap carries the ones in progress apart from the open ones
     client.put(f"{url}/{deploy}", json={"status": "open"})
     ctx = client.get(f"{N}/threads/{t['id']}/context", params={"limit": 0}).json()
-    assert ctx["checklist"] == ["Deploy"] and ctx["working"] == ["Fix SSE reconnect", "Bump"]
+    assert ctx["checklist"] == [f"c{deploy} Deploy"]
+    assert ctx["working"] == [f"c{fix} Fix SSE reconnect", f"c{bump} Bump"]
     # an item in progress cannot be dismissed (by the user or the assistant), it stays working
     for base in (url, f"{N}/threads/{t['id']}/checklist"):
         r = client.put(f"{base}/{fix}", json={"status": "dismissed"})

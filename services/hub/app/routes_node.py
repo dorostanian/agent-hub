@@ -398,7 +398,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
     # the thread's open and in progress checklist items: hub-notify shows them after the reply,
     # so the assistant ticks what the reply finished and adds new follow-ups
     checks = [
-        {"id": c.id, "text": c.text, "status": c.status}
+        {"id": c.id, "text": c.text, "status": c.status, "created_at": iso(c.created_at)}
         for c in thread_checklist(s, thread)
         if c.status in ("open", "working")
     ]
@@ -631,9 +631,10 @@ async def node_context(
         "summary": t.summary,
         "summary_at": iso(t.summary_at),
         "pins": pins,
-        # the open checklist items and the ones in progress (Work on this), oldest first
-        "checklist": [c.text for c in items if c.status == "open"],
-        "working": [c.text for c in items if c.status == "working"],
+        # the open checklist items and the ones in progress (Work on this), oldest first, each
+        # `c<id> text` so the assistant can tick it (also on older nodes)
+        "checklist": [f"c{c.id} {c.text}" for c in items if c.status == "open"],
+        "working": [f"c{c.id} {c.text}" for c in items if c.status == "working"],
         # older nodes read one pin
         "pin": "\n".join(p["text"] for p in pins),
         "pin_by": pins[0]["by"] if pins else "",

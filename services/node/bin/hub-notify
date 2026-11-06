@@ -4,10 +4,14 @@
   hub-notify "<html>" [reply_to] ["A|B;C"] [--form '<json>'] [--select "a|b|c" [--multi]]
              [--items '<json>'] [--voice] [--action [--due "<ISO datetime>"]]
              [--thread t<id>|"<title>"] [--file PATH ...]
+             [--done c<id>[,c<id>...]] [--add "<text>" ...]
   hub-notify --done w<id> [w<id> ...]
 
-html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id
-(on stderr also the thread's open checklist items, to tick or extend in the same step).
+html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints the message id;
+on stderr the thread's checklist: one line with the counts, the oldest and the newest items,
+or every open item after a result (text starting with ✅, or --action).
+--done c12,c15: tick those items of the message's thread after the post (repeatable).
+--add "<text>": add an open item to the message's thread, from this message (repeatable).
 HTML: b, i, u, s, code, pre, blockquote, a, table/tr/th/td (td class "best", "l") and colored
 highlights: <span class="good|bad|warn|info"> colors text, <mark class="..."> tints the
 background (plain <mark> is amber), the same classes color a cell. Other tags, classes and
@@ -44,6 +48,11 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import msg_id, post, text_arg, thread_id  # noqa: E402
 
+CHECK_MAX = 200
+HINT_MAX = 400
+HINT_TEXT = 50
+CHECK_ID = re.compile(r"#?c(\d+)", re.I)
+
 
 def items_arg(value: str) -> list[dict]:
     try:
@@ -70,6 +79,25 @@ def file_arg(value: str) -> str:
     if not os.path.isfile(path):
         raise argparse.ArgumentTypeError(f"--file: no such file: {value}")
     return path
+
+
+def checks_arg(value: str) -> list[int]:
+    ids = [v for v in re.split(r"[,\s]+", value.strip()) if v]
+    if not ids or not all(CHECK_ID.fullmatch(v) for v in ids):
+        raise argparse.ArgumentTypeError(
+            f"--done takes checklist ids like c12,c15: {value} "
+            "(to close an ask: hub-notify --done w<id> on its own)"
+        )
+    return [int(CHECK_ID.fullmatch(v).group(1)) for v in ids]
+
+
+def add_arg(value: str) -> str:
+    text = " ".join(value.split())
+    if not text:
+        raise argparse.ArgumentTypeError("--add: empty item")
+    if len(text) > CHECK_MAX:
+        raise argparse.ArgumentTypeError(f"--add: {len(text)} chars, max {CHECK_MAX}")
+    return text
 
 
 def valid_item(item) -> bool:
@@ -141,6 +169,19 @@ def parse(argv: list[str]) -> dict:
     p.add_argument(
         "--file", type=file_arg, action="append", help="attach a file (repeatable, max 25 MB)"
     )
+    p.add_argument(
+        "--done",
+        dest="tick",
+        type=checks_arg,
+        action="append",
+        help="tick checklist items of the message's thread: c12,c15 (repeatable)",
+    )
+    p.add_argument(
+        "--add",
+        type=add_arg,
+        action="append",
+        help="add a checklist item to the message's thread (repeatable)",
+    )
     a = p.parse_args(argv)
     if a.due and not a.action:
         p.error("--due needs --action")
@@ -193,37 +234,125 @@ def parse(argv: list[str]) -> dict:
             body["thread_title"] = a.thread.strip()
     if a.file:
         body["files"] = a.file
+    # checklist changes: hub-notify applies them after the post, not part of the message
+    if a.tick:
+        body["tick"] = list(dict.fromkeys(cid for ids in a.tick for cid in ids))
+    if a.add:
+        body["add"] = list(dict.fromkeys(a.add))
     return body
 
 
-def checklist_hint(m: dict) -> str:
-    """The thread's open [ ] and in progress [>] checklist items after a reply, so the same step
-    ticks what the reply finished and adds new follow-ups. Empty when the thread has none."""
-    items = m.get("checklist") or []
+def is_result(body: dict) -> bool:
+    """A result reply (✅ first, or an --action) gets the full checklist; a progress relay only
+    the one-line count."""
+    text = htmllib.unescape(plain_text(body.get("html", ""))).lstrip()
+    return bool(body.get("action")) or text.startswith("✅")
+
+
+def age(at: str | None, now: datetime | None = None) -> str:
+    """`5m`, `3h` or `2d` since a hub UTC time; empty when unknown."""
+    try:
+        t = datetime.fromisoformat((at or "").replace("Z", "+00:00"))
+        secs = ((now or datetime.now(t.tzinfo)) - t).total_seconds()
+    except (ValueError, TypeError):
+        return ""
+    if secs < 3600:
+        return f"{max(0, int(secs // 60))}m"
+    if secs < 48 * 3600:
+        return f"{int(secs // 3600)}h"
+    return f"{int(secs // 86400)}d"
+
+
+def cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
+def checklist_hint(m: dict, full: bool = False, now: datetime | None = None) -> str:
+    """The thread's open [ ] and in progress [>] checklist items after a reply. Short: counts,
+    the oldest item's age and the 3 newest (max HINT_MAX chars); full (after a result): every
+    item with the commands to tick and add. Empty when the thread has none."""
+    items = [c for c in m.get("checklist") or [] if c.get("status") in ("open", "working")]
     if not items:
         return ""
     tid = m.get("thread_id")
-    marks = " ".join(
-        f"[{'>' if c['status'] == 'working' else ' '}] c{c['id']} {c['text']};" for c in items
+    if full:
+        marks = " ".join(
+            f"[{'>' if c['status'] == 'working' else ' '}] c{c['id']} {c['text']};" for c in items
+        )
+        return (
+            f"t{tid} checklist: {marks.rstrip(';')}\n"
+            f"finished? hub-checklist done t{tid} c<id>; "
+            f'new follow-up? hub-checklist add t{tid} "..." '
+            '(or hub-notify --done c<id> --add "..." with the reply)'
+        )
+    doing = sum(c["status"] == "working" for c in items)
+    oldest = min(items, key=lambda c: c["id"])
+    since = age(oldest.get("created_at"), now)
+    newest = sorted(items, key=lambda c: c["id"], reverse=True)[:3]
+    line = (
+        f"t{tid} checklist: {len(items) - doing} open, {doing} doing; "
+        f"oldest c{oldest['id']}{' ' + since if since else ''}; newest: "
+        + "; ".join(f"c{c['id']} {cut(' '.join(c['text'].split()), HINT_TEXT)}" for c in newest)
     )
-    return (
-        f"t{tid} checklist: {marks.rstrip(';')}\n"
-        f"finished? hub-checklist done t{tid} c<id>; "
-        f'new follow-up? hub-checklist add t{tid} "..."'
-    )
+    return cut(line, HINT_MAX)
+
+
+def apply_checklist(m: dict, tick: list[int], add: list[str]) -> tuple[str, list[dict]]:
+    """Tick and add items in the thread the message landed in, right after the post. Returns
+    the short report and the thread's checklist afterwards (the post's one if nothing ran)."""
+    tid = m.get("thread_id")
+    if tid is None:
+        return "checklist: the message has no thread, nothing ticked or added", []
+    base = f"/threads/{tid}/checklist"
+    t, done, failed = None, [], []
+    for cid in tick:
+        try:
+            t = post(f"{base}/{cid}", {"status": "done"})
+            done.append(f"c{cid}")
+        except SystemExit as e:
+            failed.append(f"c{cid} ({str(e.code).removeprefix('agent-hub: ')[:80]})")
+    added = []
+    if add:
+        try:
+            t = post(base, {"texts": add, "message_id": m["id"]})
+            wanted = {x.casefold() for x in add}
+            added = [
+                f"c{c['id']} {cut(c['text'], HINT_TEXT)}"
+                for c in t["checklist"]
+                if c.get("status") != "done" and c["text"].casefold() in wanted
+            ]
+        except SystemExit as e:
+            failed.append(f"add ({str(e.code).removeprefix('agent-hub: ')[:80]})")
+    parts = [f"done {' '.join(done)}"] if done else []
+    parts += [f"added {'; '.join(added)}"] if added else []
+    # the message is out either way: fix a failed one with hub-checklist, never resend
+    parts += [f"FAILED {', '.join(failed)} (message sent)"] if failed else []
+    checks = t["checklist"] if t else m.get("checklist") or []
+    return f"t{tid} checklist: {', '.join(parts)}", checks
+
+
+def main(argv: list[str]) -> int:
+    # `--done w<id>` on its own closes asks; `--done c<id>` belongs to a message
+    if argv[:1] == ["--done"] and not any(CHECK_ID.match(v) for v in argv[1:]):
+        if len(argv) < 2:
+            sys.exit("usage: hub-notify --done w<id> [w<id> ...]")
+        for value in argv[1:]:
+            post("/done", {"id": msg_id(value)})
+        return 0
+    body = parse(argv)
+    tick, add = body.pop("tick", []), body.pop("add", [])
+    # uploads can take a while on a slow link
+    m = post("/notify", body, timeout=300 if body.get("files") else 30)
+    print(m["id"], flush=True)
+    # on stderr: scripts read the id from stdout
+    if tick or add:
+        report, checks = apply_checklist(m, tick, add)
+        print(report, file=sys.stderr)
+        m = {**m, "checklist": checks}
+    if hint := checklist_hint(m, full=is_result(body)):
+        print(hint, file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--done"]:
-        if len(sys.argv) < 3:
-            sys.exit("usage: hub-notify --done w<id> [w<id> ...]")
-        for value in sys.argv[2:]:
-            post("/done", {"id": msg_id(value)})
-        sys.exit(0)
-    body = parse(sys.argv[1:])
-    # uploads can take a while on a slow link
-    m = post("/notify", body, timeout=300 if body.get("files") else 30)
-    print(m["id"])
-    # on stderr: scripts read the id from stdout
-    if hint := checklist_hint(m):
-        print(hint, file=sys.stderr)
+    sys.exit(main(sys.argv[1:]))
