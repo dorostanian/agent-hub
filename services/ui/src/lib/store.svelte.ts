@@ -42,6 +42,8 @@ export const store = $state({
   hasMore: {} as Record<string, boolean>,
   // a tab's first page is on its way (no empty-state text meanwhile)
   loading: {} as Record<string, boolean>,
+  // an older page is on its way (a spinner in place of Load older)
+  older: {} as Record<string, boolean>,
   threads: {} as Record<string, Thread[]>,
   // open tab per host, kept per device; read it with viewOf()
   view: {} as Record<string, View>,
@@ -230,7 +232,8 @@ export async function loadMessages(name: string, older = false) {
   const view = viewOf(name);
   const list = store.messages[name];
   const before = older && list?.length ? list.find((m) => m.id > 0)?.id : undefined;
-  if (!older) store.loading[name] = true;
+  if (older) store.older[name] = true;
+  else store.loading[name] = true;
   try {
     const rows = await api.messages(name, before, view);
     // another tab was opened meanwhile: its own load fills the list
@@ -240,7 +243,8 @@ export async function loadMessages(name: string, older = false) {
     maxSeen = Math.max(maxSeen, ...rows.map((m) => m.id));
     markReadSoon();
   } finally {
-    if (viewOf(name) === view) store.loading[name] = false;
+    if (older) store.older[name] = false;
+    else if (viewOf(name) === view) store.loading[name] = false;
   }
 }
 
@@ -673,6 +677,7 @@ export function stop() {
     messages: {},
     hasMore: {},
     loading: {},
+    older: {},
     threads: {},
     replyTo: null,
     connected: false,

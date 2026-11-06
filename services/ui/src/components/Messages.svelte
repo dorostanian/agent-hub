@@ -7,6 +7,7 @@
   import { awayFromBottom } from '../lib/util';
   import { loadMessages, store, threadTitle, viewOf } from '../lib/store.svelte';
   import Bubble from './Bubble.svelte';
+  import Spinner from './Spinner.svelte';
   import StatusCard from './StatusCard.svelte';
 
   const list = $derived(store.current ? (store.messages[store.current] ?? []) : []);
@@ -56,7 +57,9 @@
   <div bind:this={el} onscroll={onScroll} class="scroll-thin min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none">
     <StatusCard />
     <div class="mx-auto w-full max-w-3xl space-y-2.5 px-3 py-4 md:px-6">
-      {#if store.current && store.hasMore[store.current]}
+      {#if store.current && store.older[store.current]}
+        <div class="flex h-[26px] items-center justify-center"><Spinner size={16} /></div>
+      {:else if store.current && store.hasMore[store.current]}
         <div class="text-center">
           <button class="rounded-full border border-line px-3 py-1 text-[11px] text-mute hover:text-ink" onclick={older}>Load older</button>
         </div>
@@ -64,7 +67,9 @@
       {#each list as m (m.id)}
         <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
       {:else}
-        {#if store.current && !store.loading[store.current]}
+        {#if store.current && store.loading[store.current]}
+          <div class="flex justify-center pt-16"><Spinner /></div>
+        {:else if store.current}
           <p class="pt-16 text-center text-[12px] text-mute">
             {#if typeof view === 'number'}
               No messages in {threadTitle(store.current, view) ?? 'this thread'} yet. What you send here lands in this thread.
