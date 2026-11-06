@@ -24,6 +24,7 @@
   import { auth, checkAuth, watch401 } from './lib/auth.svelte';
   import { PanelLeftOpen } from '@lucide/svelte';
   import { goHistory, inboxView, init, interrupt, select, setView, sidebarHosts, start, stop, store, toggleSidebar } from './lib/store.svelte';
+  import { bootDone, hideBoot } from './lib/boot';
   import { historyKey } from './lib/history';
   import { isSidebarShortcut } from './lib/sidebar';
   import { isInboxShortcut } from './lib/threads';
@@ -33,6 +34,12 @@
     init();
     checkAuth();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+    // a hub that never answers: the app's own "Connecting to the hub…" takes over
+    setTimeout(hideBoot, 8000);
+  });
+
+  $effect(() => {
+    if (bootDone(auth.state, store.ready)) hideBoot();
   });
 
   // PIN lock: data only while this device is unlocked; locking drops it again

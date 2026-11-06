@@ -44,6 +44,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Shortcut commands per assistant: `/` menu, pinned chips, Cmd/Ctrl+K palette, editable in the UI and written back to each laptop's commands file
 - Web Push notifications per device and per host: event types, mute, quiet hours, app badge; bell icon per assistant in the sidebar to silence it on every device
 - PWA: add to Home Screen on iOS and Android
+- Page load spinner: a small centered spinner (after 150 ms, so fast loads do not flash it) until the first threads and messages are in
 
 ## Architecture
 

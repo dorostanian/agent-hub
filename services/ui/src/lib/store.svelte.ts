@@ -49,6 +49,7 @@ export const store = $state({
   seen: {} as Record<string, Record<number, number>>,
   replyTo: null as Msg | null,
   connected: false,
+  ready: false, // the first hosts, threads and messages are in (the page load spinner goes)
   me: null as { login: string | null; name: string | null } | null,
   sidebar: false,
   sidebarHidden: loadSidebarHidden(), // desktop sidebar collapsed (phones use the drawer)
@@ -564,15 +565,19 @@ function connect() {
     api.hidden().then((h) => (store.hidden = h)).catch(() => {});
     api.requests().then((r) => (store.requests = r)).catch(() => {});
     loadMenuPrefs();
-    const hosts = await api.hosts();
-    store.hosts = hosts;
-    store.messages = {};
-    store.threads = {};
-    if (!store.current || !hosts.some((h) => h.name === store.current)) {
-      store.current = hosts[0]?.name ?? null;
+    try {
+      const hosts = await api.hosts();
+      store.hosts = hosts;
+      store.messages = {};
+      store.threads = {};
+      if (!store.current || !hosts.some((h) => h.name === store.current)) {
+        store.current = hosts[0]?.name ?? null;
+      }
+      if (store.current) loadThreads(store.current).catch(() => {});
+      if (store.current) await loadMessages(store.current);
+    } finally {
+      store.ready = true;
     }
-    if (store.current) loadThreads(store.current).catch(() => {});
-    if (store.current) await loadMessages(store.current);
     reportPresence();
     resyncPush().catch(() => {});
     checkBuild();
