@@ -1,4 +1,5 @@
 import asyncio
+import html
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -18,6 +19,10 @@ TITLE_MAX = 60
 # every message is in a named thread (2026-11-05, the app has no All tab): one with no topic yet
 # lands in the host's Inbox, a normal thread the assistant sorts from (like no thread before)
 INBOX = "Inbox"
+# the Inbox's note that the assistant sorted a message of the user into a thread (move_notice),
+# and how much of the message it quotes
+NOTICE = "notice"
+NOTICE_SNIPPET = 80
 # threads listed to the assistant with an unsorted message, and their title length there
 SORT_THREADS = 10
 SORT_TITLE = 30
@@ -742,6 +747,46 @@ def move_message(s: Session, m: Message, thread_id: int) -> list[Message]:
         moved += replies
         ids = [r.id for r in replies]
     return moved
+
+
+def move_notice(
+    request: Request,
+    s: Session,
+    h: Host,
+    thread: Thread,
+    moved: list[Message],
+    reply: Message | None = None,
+) -> Message | None:
+    """When the assistant sorts the user's own messages out of the Inbox (hub-notify --thread,
+    hub-thread assign/apply), a notice stays in the Inbox: which thread they went to and where
+    the response is (`reply`, else the reply that moved along, else the moved message itself).
+    Kind "notice": never sorted, never delivered. None when no message of the user moved."""
+    mine = [x for x in moved if x.direction == "in" and x.kind not in ("peer", NOTICE)]
+    if not mine or is_inbox(thread):
+        return None
+    first = mine[0]
+    ids = {x.id for x in mine}
+    reply = reply or next((x for x in moved if x.direction == "out" and x.reply_to in ids), None)
+    where = f"reply #w{reply.id}" if reply else f"#w{first.id}"
+    snippet = clip(" ".join((plain(first.html) or first.text).split()), NOTICE_SNIPPET)
+    more = f" (+{len(mine) - 1} more)" if len(mine) > 1 else ""
+    text = (
+        f"Moved to t{thread.id} <b>{html.escape(thread.title)}</b> · {where}\n"
+        f"<i>“{html.escape(snippet or first.kind)}”</i>{more}"
+    )
+    n = Message(
+        host_id=h.id,
+        direction="out",
+        kind=NOTICE,
+        text=text,
+        html=render(text),
+        reactions=[],
+        created_at=now(),
+        thread_id=inbox(request, s, h).id,
+    )
+    s.add(n)
+    s.flush()
+    return n
 
 
 def thread_context(s: Session, h: Host, thread: Thread, sort: bool) -> dict:

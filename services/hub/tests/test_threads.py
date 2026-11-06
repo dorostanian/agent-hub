@@ -196,9 +196,58 @@ def test_notify_sorts_the_unsorted_message_it_answers(client, app):
     # the question, its reply chain (the button and its answer) and the new reply
     assert moved == {asked["id"], tap_q["id"], tap["id"], m["id"]}
     [threads] = [d for e, d in events if e == "threads"]
-    assert threads["threads"][0]["count"] == 4
+    assert next(t for t in threads["threads"] if t["id"] == car)["count"] == 4
     later = notify(client, "done", reply_to=tap["id"])
     assert later["thread_id"] == car
+
+
+def test_inbox_move_leaves_a_notice(client, app, monkeypatch):
+    setup(client)
+    pushes = []
+    monkeypatch.setattr(app.state.pusher, "notify", lambda *a: pushes.append(a))
+    asked = send(client, "renew the <car> lease?")
+    box = asked["thread_id"]
+    q = app.state.broker.subscribe()
+    m = notify(client, "on it", reply_to=asked["id"], thread_title="Car lease")
+    car = m["thread_id"]
+    [notice] = [d for e, d in drain(q) if e == "message" and d["kind"] == "notice"]
+    assert notice["thread_id"] == box and notice["direction"] == "out"
+    assert notice["reply_to"] is None
+    assert notice["text"] == (
+        f"Moved to t{car} <b>Car lease</b> · reply #w{m['id']}\n"
+        "<i>“renew the &lt;car&gt; lease?”</i>"
+    )
+    # the reply's push names the thread; no second push for the notice
+    assert [p[2] for p in pushes] == ["test-node · Car lease"]
+    # a later reply in the thread, a reply in the Inbox and an alert's move leave no notice
+    notify(client, "done", reply_to=asked["id"])
+    alert = notify(client, "disk full")
+    notify(client, "x", reply_to=alert["id"], thread_title="Disk")
+    # the background sort (hub-thread apply): one notice per thread, with a push
+    a = send(client, "first")
+    b = notify(client, "reply", reply_to=a["id"])
+    c = send(client, "second")
+    pushes.clear()
+    r = client.post(f"{N}/threads", json={"title": "Car lease", "ids": [a["id"], c["id"]]})
+    assert r.json()["moved"] == [a["id"], b["id"], c["id"]]
+    msgs = client.get(f"{H}/messages", params={"thread": box}).json()
+    notices = [x for x in msgs if x["kind"] == "notice"]
+    assert len(notices) == 2
+    assert notices[1]["text"] == (
+        f"Moved to t{car} <b>Car lease</b> · reply #w{b['id']}\n<i>“first”</i> (+1 more)"
+    )
+    [push] = pushes
+    assert push[:3] == ("test-node", "message", "test-node: moved to Car lease")
+    assert push[4] == a["id"]
+    # notices are never sorted: not listed as unsorted, skipped by assign
+    assert client.get(f"{N}/threads/unsorted").json() == []
+    r = client.post(f"{N}/threads/{car}/messages", json={"ids": [notices[0]["id"]]})
+    assert r.json() == {"moved": [], "skipped": [notices[0]["id"]]}
+    # the user's own move in the app leaves none
+    d = send(client, "third")
+    client.put(f"/api/messages/{d['id']}/thread", json={"thread_id": car})
+    msgs = client.get(f"{H}/messages", params={"thread": box}).json()
+    assert len([x for x in msgs if x["kind"] == "notice"]) == 2
 
 
 def test_notify_never_moves_a_placed_message(client):
@@ -444,11 +493,11 @@ def test_node_threads_assign_and_unsorted(client):
     assert client.post(f"{N}/threads", json={"title": "hub WORK"}).json()["id"] == hub["id"]
     assert client.get(f"{N}/threads/unsorted").json() == []
     listed = client.get(f"{N}/threads").json()
-    # "placed" is the latest message
+    # each move left a notice in the Inbox (the latest message); notices are never unsorted
     assert [(t["title"], t["count"]) for t in listed] == [
+        ("Inbox", 2),
         ("Tax return", 1),
         ("Hub work", 3),
-        ("Inbox", 0),
     ]
     bad = client.post(f"{N}/threads/999/messages", json={"ids": [a["id"]]})
     assert bad.status_code == 404

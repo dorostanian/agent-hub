@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bell, Bot, Check, ChevronUp, Clock, Copy, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Clock, Copy, CornerDownRight, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
@@ -154,6 +154,14 @@
         <span class="min-w-0 truncate">{peerPreview(m)}</span>
         <span class="shrink-0 text-[10px] opacity-80">{m.action ? relTime(m.created_at, store.minute) : clock(m.created_at)}</span>
       </button>
+    {:else if m.kind === 'notice'}
+      <!-- the hub's note that the assistant sorted a message of the user out of the Inbox: the
+           thread and the reply are refs, a tap opens them -->
+      <div class="flex max-w-full min-w-0 items-start gap-1.5 rounded-lg bg-line/25 px-2.5 py-1 text-[11.5px] text-mute" data-notice>
+        <CornerDownRight size={12} class="mt-0.5 shrink-0 text-accent/70" />
+        <div class="rich min-w-0" use:enhance={refOpts(m.host)}>{@html body}</div>
+        <span class="mt-px shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
+      </div>
     {:else}
     <div
       role="presentation"

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from . import auth
 from .core import (
     INBOX,
+    NOTICE,
     add_checks,
     add_pin,
     clear_checks,
@@ -37,6 +38,7 @@ from .core import (
     item_key,
     merge_thread,
     move_message,
+    move_notice,
     msg_json,
     now,
     order_pins,
@@ -370,19 +372,26 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         thread_id=thread.id,
     )
     s.add(m)
+    s.flush()
+    # the user's message left the Inbox: a notice there names the thread and this reply
+    notice = move_notice(request, s, h, thread, moved, m)
     s.commit()
-    for x in moved:
+    for x in [*moved, m, *([notice] if notice else [])]:
         publish_msg(request, x, h)
-    publish_msg(request, m, h)
     if new_thread or moved:
         publish_threads(request, s, h)
     publish_host(request, s, h)
     question = bool(m.action or m.buttons or m.form or m.select or m.items)
     body_text = push_text(m.html) or "New message"
+    # the reply's push is the notice's too: its title names the thread it moved to
     request.app.state.pusher.notify(
         h.name,
         "question" if question else "message",
-        f"{h.name}: waiting on you" if question else h.name,
+        (
+            f"{h.name}: waiting on you"
+            if question
+            else f"{h.name} · {thread.title}" if notice else h.name
+        ),
         body_text,
         m.id,
     )
@@ -410,14 +419,20 @@ def assign(request: Request, s: Session, h, thread: Thread, ids: list[int]) -> d
     skipped = []
     for mid in ids:
         m = s.get(Message, mid)
-        if m and m.host_id == h.id and m.thread_id != thread.id and in_inbox(s, m):
+        ok = m and m.host_id == h.id and m.kind != NOTICE and m.thread_id != thread.id
+        if ok and in_inbox(s, m):
             moved += move_message(s, m, thread.id)
         elif not (m and m in moved):
             skipped.append(mid)
+    # the user's messages left the Inbox: a notice there says where they went, with a push
+    notice = move_notice(request, s, h, thread, moved)
     s.commit()
-    for m in moved:
+    for m in [*moved, *([notice] if notice else [])]:
         publish_msg(request, m, h)
     publish_threads(request, s, h)
+    if notice:  # a tap opens the moved message in its thread
+        title, body = f"{h.name}: moved to {thread.title}", push_text(notice.html)
+        request.app.state.pusher.notify(h.name, "message", title, body, moved[0].id)
     return {"moved": [m.id for m in moved], "skipped": skipped}
 
 
@@ -646,7 +661,9 @@ async def unsorted(name: str, after: int = 0, limit: int = 200, s: Session = Dep
     tray = Message.thread_id.is_(None)
     if box:
         tray = or_(tray, Message.thread_id == box.id)
-    q = select(Message).where(Message.host_id == h.id, tray, Message.id > after)
+    q = select(Message).where(
+        Message.host_id == h.id, tray, Message.kind != NOTICE, Message.id > after
+    )
     rows = s.scalars(q.order_by(Message.id).limit(max(1, min(limit, 500))))
     return [
         {
