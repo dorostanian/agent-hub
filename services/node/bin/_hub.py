@@ -32,6 +32,7 @@ WORKER_REFUSED = {
     "/status": "hub-status",
     "/react": "hub-react",
     "/done": "hub-notify --done",
+    "/root": "hub-root",
 }
 
 

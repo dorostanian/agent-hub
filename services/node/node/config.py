@@ -61,6 +61,8 @@ class Config:
     account_state: Path | None = None
     # hub-work jobs (jobs.json, logs, results); None: off (tests)
     work_dir: Path | None = None
+    # the root helper's socket (hub-root), when one is installed on this host
+    root_socket: Path | None = None
 
 
 def load() -> Config:
@@ -138,4 +140,5 @@ def load() -> Config:
         ),
         account_state=ROOT / "data" / "account.json",
         work_dir=Path(os.path.expanduser(work)),
+        root_socket=Path(os.getenv("ROOT_HELPER_SOCKET", "/var/run/agent-hub-root.sock")),
     )

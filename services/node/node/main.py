@@ -37,6 +37,7 @@ from . import (
     knowledge,
     providers,
     restart,
+    root_helper,
     sysstat,
     tmux,
     work,
@@ -198,6 +199,12 @@ class PinEditIn(BaseModel):
     title: str | None = None
 
 
+class RootIn(BaseModel):
+    action: str
+    reason: str = ""
+    reply_to: int | None = None
+
+
 class CheckAddIn(BaseModel):
     texts: list[str]
     message_id: int | None = None
@@ -312,6 +319,8 @@ class Node:
         self.last_state = ""
         # hub-work jobs (opencode run processes), off without a work dir
         self.work = work.Jobs(cfg.work_dir, self.job_context) if cfg.work_dir else None
+        # root helper answers handled this run (the hub resends unacked ones on reconnect)
+        self.root_seen: set[int] = set()
 
     def spawn(self, coro) -> asyncio.Task:
         task = asyncio.create_task(coro)
@@ -943,8 +952,67 @@ class Node:
             self.spawn(self.knowledge_change(p.get("req")))
         elif cmd == "connector":
             self.spawn(self.toggle_connector(p.get("name"), p.get("enabled"), p.get("req")))
+        elif cmd == "root":
+            self.spawn(self.root_answer(p))
         else:
             log.warning("unknown command %s", cmd)
+
+    # root helper (hub-root): allowlisted root commands, each approved in the app
+
+    async def root_call(self, request: dict) -> dict:
+        """One request to the root helper on this host; 503 when none is installed."""
+        sock = self.cfg.root_socket
+        if not sock or not sock.exists():
+            raise HTTPException(503, f"no root helper on this host ({sock} missing)")
+        try:
+            return await asyncio.to_thread(root_helper.call, request, str(sock))
+        except (OSError, ValueError) as e:
+            raise HTTPException(503, f"root helper not reachable: {e}") from None
+
+    async def root_ask(self, body: RootIn) -> dict:
+        """Ask the user to approve one allowlisted action; the label and argv come from the
+        helper, so the app shows what it will run."""
+        listing = await self.root_call({"op": "list"})
+        action = next((a for a in listing.get("actions", []) if a["name"] == body.action), None)
+        if not action:
+            names = ", ".join(a["name"] for a in listing.get("actions", [])) or "none"
+            raise HTTPException(404, f"{body.action} is not in the allowlist (allowed: {names})")
+        ask = {"action": body.action, "label": action["label"], "argv": action["argv"]}
+        r = await self.client.post(
+            "/root", json={**ask, "reason": body.reason, "reply_to": body.reply_to}
+        )
+        if r.is_error:
+            raise HTTPException(r.status_code, r.text)
+        return r.json()
+
+    async def root_answer(self, p: dict) -> None:
+        """The user's answer: approved runs it through the helper and reports the result; every
+        answer is typed into the session as `[root r<id> <state>] ...`."""
+        rid, action, state = p.get("id"), p.get("action"), p.get("state")
+        if rid in self.root_seen:  # sent again after a reconnect: the helper used it already
+            return
+        self.root_seen.add(rid)
+        head = f"[root r{rid} {action}]" + (f" [re #w{p['reply_to']}]" if p.get("reply_to") else "")
+        if state != "approved" or not p.get("token"):
+            line = f"{head} {state} by the user" if state == "denied" else f"{head} {state}"
+        else:
+            try:
+                out = await self.root_call({"op": "run", "token": p["token"]})
+            except HTTPException as e:
+                out = {"ok": False, "error": e.detail}
+            body = {"exit": out.get("exit"), "output": out.get("output", ""), "error": None}
+            if not out.get("ok"):
+                body["error"] = str(out.get("error"))[:500]
+            await self.report("post", f"/root/{rid}/result", json=body)
+            if body["error"]:
+                line = f"{head} refused: {body['error']}"
+            else:
+                path = self.cfg.photo_dir.parent / "long" / f"r{rid}-output.txt"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body["output"])
+                tail = one_line(body["output"])[-300:]
+                line = f"{head} exit {body['exit']}: {tail} (full: {path})"
+        self.spawn(self.send({"id": p.get("reply_to"), "delivery": None}, line))
 
     async def apply_codex_settings(self, main, agents_level, models) -> None:
         directory = self.cfg.assistant_dir
@@ -1651,6 +1719,14 @@ class Node:
         @api.post("/threads/{tid}/checklist/{cid}/delete")
         async def thread_check_delete(tid: int, cid: int):
             return await forward("DELETE", f"/threads/{tid}/checklist/{cid}")
+
+        @api.get("/root")
+        async def root_list():
+            return await self.root_call({"op": "list"})
+
+        @api.post("/root")
+        async def root_ask(body: RootIn):
+            return await self.root_ask(body)
 
         def jobs() -> work.Jobs:
             if not self.work:

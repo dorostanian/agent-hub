@@ -46,6 +46,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - PWA: add to Home Screen on iOS and Android
 - Page load spinner: a small centered spinner (after 150 ms, so fast loads do not flash it) until the first threads and messages are in
 - Thread load spinner: the same spinner in the message area while a thread's (or the Inbox's) messages or an older page load
+- Root helper: an assistant runs allowlisted commands as root on its host, each one only after you approve it in the app with the PIN; no root password is stored or sent ([Root helper](#root-helper))
 
 ## Architecture
 
@@ -74,7 +75,7 @@ flowchart LR
 ```
 services/
   hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
-  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-checklist, hub-knowledge, hub-work, stt-default, tts-default, statusline-usage, setup-account-b)
+  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-checklist, hub-knowledge, hub-work, hub-root, stt-default, tts-default, statusline-usage, setup-account-b)
   ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
 deploy/  launchd templates for the node and Caddy, caddy/ for the hub's own domain
 ```
@@ -156,6 +157,20 @@ API: `GET /api/hosts/{name}/settings/secrets`, `PUT /api/hosts/{name}/settings/s
 
 Docker alternative: `docker compose up -d --build` (binds 127.0.0.1:8790, data in the `hub-data` volume).
 
+### Root helper
+
+For admin work on a host nobody can reach in person, without a root password in chat: a small root daemon on the host (`services/node/node/root_helper.py`, standard library only, Python 3.9+) runs only the exact commands in its allowlist, and only with an approval the hub signed after you said yes in the app.
+
+1. Install once per host, with sudo, from the repo: Settings, Agent-hub, Devices, Root helper shows the command with the hub's public key filled in: `task root-helper:install -- --key <key>` (`deploy/root-helper.sh install`; `--host` defaults to `NODE_NAME`, `--user` to the sudo user). It copies the helper to `/usr/local/lib/agent-hub-root` (root only, 0700) and runs it from there, never from the repo, as the launchd daemon `com.agent-hub.root-helper` (log `/var/log/agent-hub-root.log`) or the systemd service `agent-hub-root`. Run it again after an update of the helper; the allowlist is kept.
+2. Allow commands as root in `/usr/local/lib/agent-hub-root/config.json`: `"actions": {"restart-tailscale": {"label": "Restart tailscaled", "argv": ["/bin/launchctl", "kickstart", "-k", "system/com.tailscale.tailscaled"], "timeout": 60}}`. Exact argv with an absolute path; no arguments are added, no shell, a fixed `PATH`, cwd `/`, no stdin, output capped at 8000 chars, timeout at most 30 min. Read on every request, so an edit needs no restart. It starts empty.
+3. The assistant asks with `hub-root run <action> --reason "..." --reply-to w<id>` (`hub-root list` shows the allowlist). The node takes the label and argv from the helper and posts the request to the hub; every unlocked device shows a card (host, label, the exact command, reason) and gets a push. At most 3 wait per host; unanswered ones expire after 10 min.
+4. Approve needs the PIN (wrong PINs count toward the PIN lockout); Deny does not. The hub then signs `{v, id, host, action, argv, nonce, exp}` (expires in 5 min) with its Ed25519 key (`root_signing.pem` in the hub data dir, made on first start, never leaves the hub) and queues it to the node, which hands it to the helper over `/var/run/agent-hub-root.sock` (owned by the node's user, mode 0600; `ROOT_HELPER_SOCKET`).
+5. The helper runs it only when the signature is the hub's, the host is its own, the action is in its allowlist with exactly that argv, it has not expired and its nonce was never used (kept in `used.json`). The node reports the result to the hub and types `[web] [root r<id> <action>] exit 0: <output tail> (full: data/long/r<id>-output.txt)` into the session (or `refused: ...`, `denied by the user`, `expired`).
+
+Nothing the assistant can write makes the helper run a command: it holds no key that signs, and the approve route needs an unlocked browser session (node tokens never reach it). Turn it off: deny, or `task root-helper:uninstall` on the host (`deploy/root-helper.sh uninstall`: stops it, removes the daemon and the folder); deleting `root_signing.pem` on the hub voids every installed helper at once (each needs the new key). hub-work jobs cannot use `hub-root`.
+
+API: `POST /api/nodes/{name}/root` (`{"action", "label", "argv", "reason", "reply_to"}`), `POST /api/nodes/{name}/root/{id}/result` (`{"exit", "output", "error"}`); the app: `GET /api/root/requests`, `POST /api/root/requests/{id}/approve` (`{"pin"}`), `POST /api/root/requests/{id}/deny`, `GET /api/root/key`; SSE `root_requests` `{"requests"}`; the node gets the `root` command `{"id", "state", "action", "token"?, "reply_to"?}`.
+
 ### Own domain (optional)
 
 The hub can also answer at its own name, for example `https://agent.neuroship.nl`, still reachable only from the tailnet:
@@ -214,6 +229,7 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `ACCOUNT_B_DIR` | `~/.claude-b` | Config dir of the backup account used after a usage limit ([Backup account](#backup-account)); empty: off |
 | `OPENCODE_BIN` | `opencode` (on the session's PATH) | opencode for [hub-work](#hub-work) jobs and the main session lookup on restart |
 | `WORK_DIR` | `ASSISTANT_STATE_DIR/work` | [hub-work](#hub-work) jobs (`jobs.json`), their event logs and results |
+| `ROOT_HELPER_SOCKET` | `/var/run/agent-hub-root.sock` | The [root helper](#root-helper)'s socket, for `hub-root` |
 | `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do). The spawning prompt is the newest typed message, also one taken into a busy turn (`queued_command`); in a turn started by a subagent's notice or message it is the newest one not starting with `[scheduled]` |
 
 ### Plan usage
@@ -473,6 +489,8 @@ Add this to the assistant's instructions (next to any Telegram rules):
   such line; `default`: leave `model` out. No reply.
 - `[scheduled] <job> [model <alias>] [effort <level>]`: the job's subagent spawn uses that model and
   effort instead of the agents ones; a missing tag keeps the agents setting.
+- Root: never ask for a root password. `hub-root run <action> --reason "..." --reply-to w<id>` asks the user
+  to approve an allowlisted command (`hub-root list`); the answer arrives as `[web] [root r<id> <action>] ...`.
 - When both Telegram and the web app are in use, send updates to both (notify.sh and hub-notify).
 ```
 

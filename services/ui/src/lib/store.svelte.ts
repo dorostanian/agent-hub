@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, type RootRequest } from './api';
 import { auth, checkAuth, type AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
@@ -71,6 +71,7 @@ export const store = $state({
   hidden: [] as string[], // hosts left out of the sidebar on every device
   showHidden: false, // sidebar lists the hidden hosts too
   requests: [] as AccessRequest[], // new devices and nodes waiting for approval
+  rootRequests: [] as RootRequest[], // root helper commands waiting for a yes with the PIN
   dark: typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 });
 
@@ -568,6 +569,7 @@ function connect() {
     api.mutes().then((m) => (store.muted = m)).catch(() => {});
     api.hidden().then((h) => (store.hidden = h)).catch(() => {});
     api.requests().then((r) => (store.requests = r)).catch(() => {});
+    api.rootRequests().then((r) => (store.rootRequests = r)).catch(() => {});
     loadMenuPrefs();
     try {
       const hosts = await api.hosts();
@@ -595,6 +597,7 @@ function connect() {
   };
   src.addEventListener('mutes', (e) => (store.muted = JSON.parse((e as MessageEvent).data).hosts));
   src.addEventListener('hidden', (e) => (store.hidden = JSON.parse((e as MessageEvent).data).hosts));
+  src.addEventListener('root_requests', (e) => (store.rootRequests = JSON.parse((e as MessageEvent).data).requests));
   src.addEventListener('device_requests', (e) => (store.requests = JSON.parse((e as MessageEvent).data).requests));
   src.addEventListener('links', (e) => (store.links = JSON.parse((e as MessageEvent).data).links));
   src.addEventListener('msgmenu', (e) => setMenuPrefs(JSON.parse((e as MessageEvent).data)));

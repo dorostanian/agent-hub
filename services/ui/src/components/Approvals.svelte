@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { Check, Laptop, Server, ShieldAlert, Smartphone, X } from '@lucide/svelte';
-  import { api } from '../lib/api';
+  import { Check, KeyRound, Laptop, Server, ShieldAlert, Smartphone, X } from '@lucide/svelte';
+  import { api, type RootRequest } from '../lib/api';
   import type { AccessRequest } from '../lib/auth.svelte';
+  import { argvText } from '../lib/roothelper';
   import { store, toast } from '../lib/store.svelte';
   import { elapsed, ts } from '../lib/util';
 
@@ -12,6 +13,25 @@
 
   const mobile = (name: string) => /iPhone|Android|iPad/.test(name);
   const ago = (iso: string) => (store.now - ts(iso) < 60_000 ? 'just now' : `${elapsed(iso, store.now).split(' ')[0]} ago`);
+
+  // root helper: an allowlisted command the assistant asked to run as root; Approve needs the PIN
+  const root = $derived(store.rootRequests.filter((r) => r.status === 'pending' && ts(r.expires_at) > store.now));
+  let pins = $state<Record<number, string>>({});
+  let rootBusy = $state<number | null>(null);
+
+  async function answerRoot(r: RootRequest, verdict: 'approve' | 'deny') {
+    rootBusy = r.id;
+    try {
+      if (verdict === 'approve') await api.approveRoot(r.id, pins[r.id] ?? '');
+      else await api.denyRoot(r.id);
+      store.rootRequests = store.rootRequests.filter((x) => x.id !== r.id);
+      toast(verdict === 'approve' ? `${r.label} approved on ${r.host}` : `${r.label} denied`);
+    } catch (e) {
+      toast(/ 403 /.test(String(e)) ? 'Wrong PIN' : String(e));
+      pins[r.id] = '';
+    }
+    rootBusy = null;
+  }
 
   async function answer(r: AccessRequest, verdict: 'approve' | 'deny') {
     busy = r.id;
@@ -26,7 +46,7 @@
   }
 </script>
 
-{#if live.length}
+{#if live.length || root.length}
   <div class="safe-top-gap-sm pointer-events-none fixed inset-x-0 top-0 z-[55] flex flex-col items-center gap-2 px-3">
     {#each live as r (r.id)}
       <div
@@ -64,6 +84,50 @@
             <Check size={13} /> Approve
           </button>
         </div>
+      </div>
+    {/each}
+    {#each root as r (r.id)}
+      <div
+        class="pointer-events-auto w-full max-w-sm rounded-xl border border-danger/40 bg-panel p-3 shadow-lg"
+        role="alertdialog"
+        aria-label="Root request r{r.id}"
+      >
+        <div class="flex items-center gap-1.5 text-[11px] font-medium text-danger">
+          <KeyRound size={13} />
+          {r.host} asks to run as root
+          <span class="ml-auto font-mono font-normal text-mute">r{r.id}</span>
+        </div>
+        <div class="mt-2 text-[12.5px] font-medium">{r.label}</div>
+        <code class="mt-1 block rounded-md bg-line/40 px-2 py-1 font-mono text-[11px] break-all">{argvText(r.argv)}</code>
+        {#if r.reason}<div class="mt-1 text-[11px] text-mute">{r.reason}</div>{/if}
+        <div class="mt-0.5 text-[10.5px] text-mute">{ago(r.created_at)} · allowlisted on the host, runs once</div>
+        <form class="mt-2.5 grid grid-cols-[1fr_auto_auto] gap-2" onsubmit={(e) => (e.preventDefault(), answerRoot(r, 'approve'))}>
+          <input
+            class="min-w-0 rounded-lg border border-line bg-raised px-2 py-1.5 text-center font-mono text-[12px] tracking-widest"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            maxlength="4"
+            placeholder="PIN"
+            aria-label="PIN to approve r{r.id}"
+            bind:value={pins[r.id]}
+          />
+          <button
+            type="button"
+            class="flex items-center justify-center gap-1 rounded-lg border border-line px-2 py-1.5 text-[12px] text-danger hover:bg-line/40 disabled:opacity-40"
+            disabled={rootBusy === r.id}
+            onclick={() => answerRoot(r, 'deny')}
+          >
+            <X size={13} /> Deny
+          </button>
+          <button
+            type="submit"
+            class="flex items-center justify-center gap-1 rounded-lg bg-accent px-2 py-1.5 text-[12px] text-panel disabled:opacity-40"
+            disabled={rootBusy === r.id || !/^[0-9]{4}$/.test(pins[r.id] ?? '')}
+          >
+            <Check size={13} /> Approve
+          </button>
+        </form>
       </div>
     {/each}
   </div>

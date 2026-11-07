@@ -20,6 +20,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 const h = (name: string) => `/api/hosts/${encodeURIComponent(name)}`;
 
+// root helper: an allowlisted command the assistant asked to run as root (approve needs the PIN)
+export type RootRequest = { id: number; host: string; action: string; label: string; argv: string[]; reason: string; status: string; created_at: string; expires_at: string };
 export type TrustedDevice = { id: number; name: string; created_at: string; last_seen: string; current: boolean };
 export type NodeAccess = { name: string; id: number | null; enrolled_at: string | null; last_seen: string | null };
 // a message found by search: its assistant, its thread (null: none) and the text around the match
@@ -29,6 +31,10 @@ export const api = {
   // device approval (PIN lock); revoking a device ends its sessions
   requests: () => req<AccessRequest[]>('GET', '/api/auth/requests'),
   answerRequest: (id: number, verdict: 'approve' | 'deny') => req<AccessRequest>('POST', `/api/auth/requests/${id}/${verdict}`),
+  rootRequests: () => req<RootRequest[]>('GET', '/api/root/requests'),
+  approveRoot: (id: number, pin: string) => req<RootRequest>('POST', `/api/root/requests/${id}/approve`, { pin }),
+  denyRoot: (id: number) => req<RootRequest>('POST', `/api/root/requests/${id}/deny`),
+  rootKey: () => req<{ key: string }>('GET', '/api/root/key'),
   devices: () => req<TrustedDevice[]>('GET', '/api/auth/devices'),
   revokeDevice: (id: number) => req<{ signed_out: number }>('DELETE', `/api/auth/devices/${id}`),
   nodes: () => req<{ required: boolean; nodes: NodeAccess[] }>('GET', '/api/auth/nodes'),

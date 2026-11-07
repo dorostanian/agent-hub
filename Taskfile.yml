@@ -55,6 +55,14 @@ tasks:
     desc: Pull the latest, sync and test the node, restart its launchd job if node code changed
     cmd: deploy/update-node.sh
 
+  root-helper:install:
+    desc: Install the root helper on this host with sudo (allowlisted root commands, each approved in the app; `-- --key <key>` from Settings, Devices)
+    cmd: sudo deploy/root-helper.sh install {{.CLI_ARGS}}
+
+  root-helper:uninstall:
+    desc: Remove the root helper from this host (sudo)
+    cmd: sudo deploy/root-helper.sh uninstall
+
   account-b:setup:
     desc: Set up the backup account (~/.claude-b) on this host, then print the one login step
     cmd: services/node/bin/setup-account-b

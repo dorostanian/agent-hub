@@ -25,6 +25,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = the user changed a fact in the app's Settings, not applied yet (see Knowledge).
 - `[web] [threads] sort: <n> in Inbox, w<a> to w<b> (hub-thread unsorted --after w<id>)` = file those messages into threads in the background (see Background sort). No reply needed.
 - `[scheduled] <job>` = a timed job (see Scheduled jobs), optionally followed by `[model <alias>] [effort <level>]`.
+- `[web] [root r<id> <action>] ...` = the answer to your `hub-root run` (see Root helper): `exit <n>: <output tail> (full: <file>)`, `refused: <why>`, `denied by the user` or `expired`. Tell the user the outcome in the thread you asked from.
 
 ## Output
 All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; call by full path if not).
@@ -212,6 +213,12 @@ Your facts live in the agent CLI's memory directory: one markdown file per fact 
 A second subscription (account B, `~/.claude-b`) that the node switches to on its own when account A hits its usage limit, and back once A resets. The chat header shows an A or B pill.
 - "Set up account B" (or the node's "Account B is not ready" message): run `setup-account-b` (in `bin/`). It creates `~/.claude-b` and links the shared rules, settings, skills, plugins and transcripts with memory; safe to run again. Send the user the manual login step it prints, as is: they log in once in a terminal on this host. Never log in yourself and never read, copy or print credential files or Keychain items.
 - When they say it is done: `setup-account-b --check` and report ready, or what is still missing.
+
+## Root helper
+Something needs root on this host (restart a system service, a system update): never ask the user for a root or sudo password and never put one in chat. Use the root helper:
+- `hub-root list` shows the commands this host allows as root (an allowlist the user keeps on the host; empty or "no root helper": tell the user, they install it once with `task root-helper:install` from Settings, Devices and add the command there).
+- `hub-root run <action> --reason "<why, one line>" --reply-to w<id>` asks the user, who approves it in the app with the PIN; it prints `r<id>` at once. Say in one line that it waits for their approval, then go on; the result comes in as `[root r<id> ...]`.
+- Only exact allowlisted actions, no arguments. A command not on the list: tell the user what to add, never work around it.
 
 ## Remembering instructions
 When the user gives a lasting instruction ("always", "never", "from now on", "remember"):

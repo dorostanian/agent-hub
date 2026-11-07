@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Run an allowlisted command as root on this host, after the user approves it in the app.
+
+  hub-root list                                     the actions this host's root helper allows
+  hub-root run <action> [--reason "<why>"] [--reply-to w<id>]
+                                                    ask the user; prints r<id> at once
+
+The root helper (deploy/root-helper/install.sh, installed once with sudo) runs only the exact
+commands in its root-owned allowlist, no arguments, no shell. The user approves each request
+with the PIN in the app; the answer comes into the session as `[root r<id> <action>] ...`:
+`exit <n>: <output tail> (full: <file>)`, `refused: <why>`, `denied by the user` or `expired`
+(no answer in 10 min). Never ask for a root password instead.
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import get, msg_id, post  # noqa: E402
+
+p = argparse.ArgumentParser(prog="hub-root", description=__doc__.splitlines()[0])
+sub = p.add_subparsers(dest="cmd", required=True)
+sub.add_parser("list")
+run = sub.add_parser("run")
+run.add_argument("action")
+run.add_argument("--reason", default="")
+run.add_argument("--reply-to", type=msg_id)
+args = p.parse_args()
+
+if args.cmd == "list":
+    out = get("/root")
+    for a in out.get("actions", []):
+        print(f"{a['name']}\t{a['label']}\t{' '.join(a['argv'])}")
+    if not out.get("actions"):
+        print(f"no actions allowed on {out.get('host')} (the allowlist is empty)", file=sys.stderr)
+else:
+    r = post("/root", {"action": args.action, "reason": args.reason, "reply_to": args.reply_to})
+    print(f"r{r['id']}")
+    print("waiting for the user's answer in the app (10 min)", file=sys.stderr)

@@ -267,3 +267,27 @@ class HostSecret(Base):
     value: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class RootRequest(Base):
+    """A command from a host's root helper allowlist the assistant asked to run as root, waiting
+    for the user's yes in the app (with the PIN). Approved, the hub signs it for that host's
+    helper; the signing key never leaves the hub."""
+
+    __tablename__ = "root_requests"
+    # ids are never reused: a stale Approve must not hit a newer request
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id"), index=True)
+    action: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(200))
+    argv: Mapped[list] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    reply_to: Mapped[int | None] = mapped_column()
+    # pending | approved | denied | expired | done | failed
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # {"exit", "output", "error"} from the helper
+    result: Mapped[dict | None] = mapped_column(JSON)

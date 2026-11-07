@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { Bell, BellOff, Laptop, LoaderCircle, MonitorSmartphone, Plus, Send, Server, Smartphone, Trash2 } from '@lucide/svelte';
+  import { Bell, BellOff, Copy, KeyRound, Laptop, LoaderCircle, MonitorSmartphone, Plus, Send, Server, Smartphone, Trash2 } from '@lucide/svelte';
   import { api, type NodeAccess, type TrustedDevice } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { deviceId, disablePush, enablePush, pushSupported } from '../lib/push';
   import { store, toast } from '../lib/store.svelte';
-  import { clock } from '../lib/util';
+  import { installCommand } from '../lib/roothelper';
+  import { clock, copy } from '../lib/util';
   import { uaShort } from '../lib/ua';
   import JoinNode from './JoinNode.svelte';
 
@@ -20,6 +21,14 @@
   let testing = $state(false);
   let pushResult = $state<{ ok: boolean; text: string } | null>(null);
   const pushOn = $derived(pushDevices.some((d) => d.device_id === deviceId));
+
+  // root helper: the hub's public key, in the install command for a host
+  let rootKey = $state('');
+  api.rootKey().then((r) => (rootKey = r.key)).catch(() => {});
+
+  async function copyInstall() {
+    if (await copy(installCommand(rootKey))) toast('Copied');
+  }
 
   async function loadPush() {
     pushDevices = await api.pushDevices().catch(() => []);
@@ -194,6 +203,24 @@
       <div class="px-2.5 py-2 text-[11px] text-mute">No nodes yet.</div>
     {/each}
   </div>
+
+  {#if rootKey}
+    <div class="mt-4 mb-2">
+      <div class="flex items-center gap-1.5 text-[12.5px] font-medium"><KeyRound size={13} class="text-accent" /> Root helper</div>
+      <div class="text-[11px] text-mute">
+        Lets an assistant run allowlisted commands as root, each after you approve it here with the PIN. Install once on the host, in the agent-hub folder:
+      </div>
+    </div>
+    <div class="flex items-start gap-2 rounded-lg border border-line bg-raised px-2.5 py-2">
+      <code class="min-w-0 flex-1 font-mono text-[11px] break-all">{installCommand(rootKey)}</code>
+      <button class="shrink-0 rounded-md p-1 text-mute hover:bg-line/50 hover:text-accent" title="Copy" aria-label="Copy install command" onclick={copyInstall}>
+        <Copy size={13} />
+      </button>
+    </div>
+    <div class="mt-1 text-[10.5px] text-mute">
+      Add commands as root in /usr/local/lib/agent-hub-root/config.json. Remove with task root-helper:uninstall.
+    </div>
+  {/if}
 </div>
 
 {#if joining}<JoinNode onclose={() => (joining = false)} />{/if}
