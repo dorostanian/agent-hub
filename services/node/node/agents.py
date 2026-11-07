@@ -11,6 +11,8 @@ from .effort import last_used
 TAIL_BYTES = 64 * 1024
 _cache: dict[Path, tuple[tuple[float, int], dict]] = {}
 SCHEDULED_PROMPT = re.compile(r"^(?:\[web\] )?(?:\[#w\d+\] )?\[scheduled\]")
+# long typed messages arrive wrapped as `<pasted_content id=..>...</pasted_content ...>`
+PASTED = re.compile(r"<pasted_content[^>]*>\s*(.*?)\s*</pasted_content[^>]*>", re.S)
 AGENT_CALL = re.compile(rb'"name":\s*"Agent"')
 USER_LINE = re.compile(rb'"type":\s*"user"')
 # background shells: Bash calls, their "running in background" results, stop calls, the
@@ -104,6 +106,7 @@ class SessionIndex:
                 self.shell_results(e, content)
                 content = " ".join(c.get("text", "") for c in content if c.get("type") == "text")
             text = (content or "").strip() if isinstance(content, str) else ""
+            text = PASTED.sub(r"\1", text).strip()
             if text and not text.startswith("<"):
                 self.last_prompt = text[:300]
             elif "<task-notification>" in text:

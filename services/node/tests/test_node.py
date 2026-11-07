@@ -872,6 +872,25 @@ def test_scan_classifies_scheduled_agents(tmp_path):
     assert index.last_prompt == "[scheduled] check-in"
 
 
+def test_pasted_prompt_counts_as_last_prompt():
+    """A long typed message arrives wrapped in <pasted_content>; it must replace the old
+    [scheduled] prompt, so the agents it spawns count as work."""
+    index = agents.SessionIndex()
+    pasted = "<pasted_content id=1>\n[web] [#w20] fix the hub bug\n</pasted_content id=1>"
+    for row in (
+        master_line("prompt", text="[scheduled] check-in"),
+        master_line("agent", id="t-sched"),
+        master_line("prompt", text=pasted),
+        master_line("agent", id="t-pasted"),
+        master_line("prompt", text="refactor the api"),
+        master_line("agent", id="t-plain"),
+    ):
+        index.feed(row)
+    kinds = {k: "scheduled" if agents.is_scheduled(v) else "work" for k, v in index.spawned.items()}
+    assert kinds == {"t-sched": "scheduled", "t-pasted": "work", "t-plain": "work"}
+    assert index.spawned["t-pasted"] == "[web] [#w20] fix the hub bug"
+
+
 def test_is_scheduled():
     assert agents.is_scheduled("[scheduled] check-in")
     assert agents.is_scheduled("[web] [#w4] [scheduled] mail-watch")
