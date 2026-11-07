@@ -15,6 +15,10 @@ SCHEDULED_PROMPT = re.compile(r"^(?:\[web\] )?(?:\[#w\d+\] )?\[scheduled\]")
 PASTED = re.compile(r"<pasted_content[^>]*>\s*(.*?)\s*</pasted_content[^>]*>", re.S)
 AGENT_CALL = re.compile(rb'"name":\s*"Agent"')
 USER_LINE = re.compile(rb'"type":\s*"user"')
+# a message typed while the master was busy and then taken into its running turn (the
+# `enqueue` line comes earlier, while the old turn may still spawn agents, so it is not used)
+QUEUED = re.compile(rb'"type":\s*"queued_command"')
+NOTICE_TAGS = ("<task-notification", "<agent-message")
 # background shells: Bash calls, their "running in background" results, stop calls, the
 # end notices, and the list of still-running tasks the CLI writes after each compaction
 SHELL_CALL = re.compile(rb'"name":\s*"(?:Bash|TaskStop|KillShell|KillBash)"')
@@ -61,6 +65,10 @@ class SessionIndex:
         self.path: Path | None = None
         self.offset = 0
         self.last_prompt = ""
+        # the newest prompt that is not [scheduled], and whether the master's current turn was
+        # started by a notice (a subagent's end or message), not by a prompt
+        self.work_prompt = ""
+        self.notice_turn = False
         self.spawned: dict[str, str] = {}
         # background shells by task id: running until an end notice or a stop call
         self.shells: dict[str, dict] = {}
@@ -96,7 +104,7 @@ class SessionIndex:
         if b'"tool_result"' in line:
             # only results that started a background shell or answer a stop call
             return bool(SHELL_RESULT.search(line)) or any(k.encode() in line for k in self.stops)
-        return bool(USER_LINE.search(line) or SHELL_EVENT.search(line))
+        return bool(USER_LINE.search(line) or SHELL_EVENT.search(line) or QUEUED.search(line))
 
     def feed(self, e: dict) -> None:
         content = (e.get("message") or {}).get("content")
@@ -106,10 +114,7 @@ class SessionIndex:
                 self.shell_results(e, content)
                 content = " ".join(c.get("text", "") for c in content if c.get("type") == "text")
             text = (content or "").strip() if isinstance(content, str) else ""
-            text = PASTED.sub(r"\1", text).strip()
-            if text and not text.startswith("<"):
-                self.last_prompt = text[:300]
-            elif "<task-notification>" in text:
+            if not self.prompt(text, turn=True) and "<task-notification>" in text:
                 self.shell_notices(text, e.get("timestamp"))
         elif kind == "assistant" and isinstance(content, list):
             for c in content:
@@ -117,7 +122,10 @@ class SessionIndex:
                     continue
                 name, inp = c.get("name"), c.get("input") or {}
                 if name == "Agent":
-                    self.spawned[c["id"]] = self.last_prompt
+                    # a notice turn's spawns follow up on work, not on an older [scheduled]
+                    # prompt; the description pattern still applies
+                    prompt = self.work_prompt if self.notice_turn else self.last_prompt
+                    self.spawned[c["id"]] = prompt
                 elif name == "Bash":
                     self.bash_calls[c["id"]] = {**inp, "at": e.get("timestamp")}
                     if len(self.bash_calls) > RECENT_BASH:
@@ -129,7 +137,10 @@ class SessionIndex:
         elif kind == "attachment":
             a = e.get("attachment") or {}
             if a.get("type") == "queued_command":
-                self.shell_notices(_text(a.get("prompt")), e.get("timestamp"))
+                # a message typed while the master was busy, taken into the running turn
+                text = _text(a.get("prompt")).strip()
+                if not self.prompt(text, turn=False):
+                    self.shell_notices(text, e.get("timestamp"))
             elif a.get("type") == "task_status":
                 self.shell_status(a)
         elif kind == "system" and e.get("subtype") == "compact_boundary":
@@ -138,6 +149,22 @@ class SessionIndex:
             for s in self.shells.values():
                 if s["running"]:
                     s.update(running=False, status="gone", ended_at=e.get("timestamp"))
+
+    def prompt(self, text: str, turn: bool) -> bool:
+        """Remember a human prompt (unwrapping <pasted_content>); False for anything else.
+        A notice that starts a turn (`turn`) marks it as a notice turn."""
+        text = PASTED.sub(r"\1", text).strip()
+        if not text:
+            return False
+        if text.startswith("<"):
+            if turn and text.startswith(NOTICE_TAGS):
+                self.notice_turn = True
+            return False
+        self.last_prompt = text[:300]
+        self.notice_turn = False
+        if not SCHEDULED_PROMPT.match(self.last_prompt):
+            self.work_prompt = self.last_prompt
+        return True
 
     # background shells
 

@@ -214,7 +214,7 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `ACCOUNT_B_DIR` | `~/.claude-b` | Config dir of the backup account used after a usage limit ([Backup account](#backup-account)); empty: off |
 | `OPENCODE_BIN` | `opencode` (on the session's PATH) | opencode for [hub-work](#hub-work) jobs and the main session lookup on restart |
 | `WORK_DIR` | `ASSISTANT_STATE_DIR/work` | [hub-work](#hub-work) jobs (`jobs.json`), their event logs and results |
-| `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do) |
+| `SCHEDULED_AGENT_PATTERN` | `(?i)mail-?watch\|check-?in\|morning brief\|/update` | Regex on the spawning prompt or agent description that marks a subagent as a scheduled job (prompts starting with `[scheduled]` always do). The spawning prompt is the newest typed message, also one taken into a busy turn (`queued_command`); in a turn started by a subagent's notice or message it is the newest one not starting with `[scheduled]` |
 
 ### Plan usage
 

@@ -891,6 +891,85 @@ def test_pasted_prompt_counts_as_last_prompt():
     assert index.spawned["t-pasted"] == "[web] [#w20] fix the hub bug"
 
 
+def queued(text: str) -> dict:
+    return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text}}
+
+
+def test_queued_prompt_counts_as_last_prompt(tmp_path):
+    """A message typed while the master is busy is taken into the running turn as a
+    queued_command attachment; its spawns must not inherit the older prompt. Notices queued the
+    same way are no prompts, and the earlier enqueue line does not move the prompt yet."""
+    pasted = "<pasted_content id=2>\n[web] [#w31] fix the feed\n</pasted_content id=2>"
+    notice = (
+        "<task-notification><task-id>b1</task-id><status>completed</status></task-notification>"
+    )
+    path = tmp_path / "sess.jsonl"
+    path.write_text(
+        jl(
+            master_line("prompt", text="[scheduled] mail-watch"),
+            {"type": "queue-operation", "operation": "enqueue", "content": "[web] [#w30] add x"},
+            master_line("agent", id="t-sched"),
+            queued("[web] [#w30] add x"),
+            master_line("agent", id="t-queued"),
+            queued('<agent-message from="a1">\nprogress\n</agent-message>'),
+            queued(notice),
+            master_line("agent", id="t-after-notice"),
+            queued(pasted),
+            master_line("agent", id="t-pasted"),
+        )
+    )
+    index = agents.SessionIndex()
+    index.update(path)
+    assert index.spawned == {
+        "t-sched": "[scheduled] mail-watch",
+        "t-queued": "[web] [#w30] add x",
+        "t-after-notice": "[web] [#w30] add x",
+        "t-pasted": "[web] [#w31] fix the feed",
+    }
+    assert index.notices.keys() == {"b1"}
+
+
+def test_notice_turn_spawns_keep_the_last_work_prompt():
+    """A turn started by a subagent's end or message follows up on work: its spawns take the
+    newest non-scheduled prompt, not a [scheduled] one that came in between. Notices taken into
+    a running turn (queued_command) keep that turn's prompt."""
+    pat = re.compile(agents.DEFAULT_SCHEDULED_PATTERN)
+    notice = (
+        "<task-notification><task-id>a9</task-id><status>completed</status></task-notification>"
+    )
+    index = agents.SessionIndex()
+    for row in (
+        master_line("prompt", text="[web] [#w40] build the chart"),
+        master_line("agent", id="t-work"),
+        master_line("prompt", text="[scheduled] check-in"),
+        master_line("agent", id="t-sched"),
+        queued(notice),
+        master_line("agent", id="t-sched-2"),
+        master_line("prompt", text=notice),
+        master_line("agent", id="t-followup"),
+        master_line("prompt", text='<agent-message from="a2">\nstarted\n</agent-message>'),
+        master_line("agent", id="t-followup-2"),
+        master_line("prompt", text="[scheduled] mail-watch"),
+        master_line("agent", id="t-mail"),
+    ):
+        index.feed(row)
+    kinds = {
+        k: "scheduled" if agents.is_scheduled(v, "", pat) else "work"
+        for k, v in index.spawned.items()
+    }
+    assert kinds == {
+        "t-work": "work",
+        "t-sched": "scheduled",
+        "t-sched-2": "scheduled",
+        "t-followup": "work",
+        "t-followup-2": "work",
+        "t-mail": "scheduled",
+    }
+    assert index.spawned["t-followup"] == "[web] [#w40] build the chart"
+    # the description still makes a notice turn's spawn scheduled
+    assert agents.is_scheduled(index.spawned["t-followup"], "Mail-watch follow-up", pat)
+
+
 def test_is_scheduled():
     assert agents.is_scheduled("[scheduled] check-in")
     assert agents.is_scheduled("[web] [#w4] [scheduled] mail-watch")
