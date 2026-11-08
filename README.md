@@ -47,6 +47,7 @@ Access is limited to your Tailscale tailnet, and the web app is locked with a 4-
 - Page load spinner: a small centered spinner (after 150 ms, so fast loads do not flash it) until the first threads and messages are in
 - Thread load spinner: the same spinner in the message area while a thread's (or the Inbox's) messages or an older page load
 - Root helper: an assistant runs allowlisted commands as root on its host, each one only after you approve it in the app with the PIN; no root password is stored or sent ([Root helper](#root-helper))
+- One-time secret links: when the assistant needs a credential it cannot fetch on its host, it sends a link; you type the value in a masked box in the browser, it is stored encrypted and taken once by the assistant's command, never shown in the chat ([One-time secret links](#one-time-secret-links))
 
 ## Architecture
 
@@ -75,7 +76,7 @@ flowchart LR
 ```
 services/
   hub/   FastAPI, SQLAlchemy + Alembic (SQLite), serves the built UI, Web Push
-  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-checklist, hub-knowledge, hub-work, hub-root, stt-default, tts-default, statusline-usage, setup-account-b)
+  node/  daemon per laptop + bin/ scripts (hub-notify, hub-react, hub-status, hub-thread, hub-checklist, hub-knowledge, hub-work, hub-root, hub-secret, stt-default, tts-default, statusline-usage, setup-account-b)
   ui/    Svelte 5 + Tailwind 4 + Vite, builds into services/hub/static
 deploy/  launchd templates for the node and Caddy, caddy/ for the hub's own domain
 ```
@@ -136,6 +137,8 @@ Open `https://<hub-machine>.<tailnet>.ts.net:8447`. Data (SQLite, audio, VAPID k
 | `HUB_ENV_FILE` | `services/hub/.env` | The env file the hub loads and reads secrets from |
 | `GEMINI_API_KEY` | unset | Gemini TTS for read aloud and spoken replies; set it with `task secrets:sync` |
 | `GEMINI_TTS_MODEL` | `gemini-2.5-pro-preview-tts` | Gemini speech model |
+| `HUB_PUBLIC_URL` | `https://` and the first plain non-local name in `HUB_ALLOWED_HOSTS`, else the URL the node called | Base URL of the [one-time secret links](#one-time-secret-links) |
+| `SECRET_DROP_KEY` | `secret_drop.key` in the data dir (made on first start, mode 0600) | Key that encrypts values sent through secret links (urlsafe base64 of 32 bytes) |
 
 ### Secrets (1Password)
 
@@ -170,6 +173,20 @@ For admin work on a host nobody can reach in person, without a root password in 
 Nothing the assistant can write makes the helper run a command: it holds no key that signs, and the approve route needs an unlocked browser session (node tokens never reach it). Turn it off: deny, or `task root-helper:uninstall` on the host (`deploy/root-helper.sh uninstall`: stops it, removes the daemon and the folder); deleting `root_signing.pem` on the hub voids every installed helper at once (each needs the new key). hub-work jobs cannot use `hub-root`.
 
 API: `POST /api/nodes/{name}/root` (`{"action", "label", "argv", "reason", "reply_to"}`), `POST /api/nodes/{name}/root/{id}/result` (`{"exit", "output", "error"}`); the app: `GET /api/root/requests`, `POST /api/root/requests/{id}/approve` (`{"pin"}`), `POST /api/root/requests/{id}/deny`, `GET /api/root/key`; SSE `root_requests` `{"requests"}`; the node gets the `root` command `{"id", "state", "action", "token"?, "reply_to"?}`.
+
+### One-time secret links
+
+For a credential the assistant cannot fetch on its host (no 1Password item, no CLI login): it sends you a link, you type the value in the browser, and the value never enters the chat, the messages or deliveries tables, logs, tmux panes or the model transcript.
+
+1. The assistant runs `hub-secret request <name> [--note "what for"] [--ttl 15m] [--thread t<id>]`, which prints only the link (`https://<hub>/drop/<token>`), and sends it to you. The token is 32 random bytes; the hub keeps only its SHA-256 (`secret_drops`, migration 0030). Names are env var style (`github_token` becomes `GITHUB_TOKEN`); a new request for a name voids its older link. At most 10 open links per host; the link closes after `--ttl` (default 15 min, max 24 h).
+2. The page needs no app session, only the token, and sits behind the same Host and tailnet checks as the app (Caddy `tailscale_auth` or `tailscale serve`). It shows the name, the note and a masked input with autofill off; headers `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, a strict CSP, no scripts. Submitting works once: the link is dead afterwards (also after expiry or for a wrong token, all with the same "not valid" page). Each client IP gets 30 page requests per 10 min.
+3. The value is stored encrypted with AES-GCM (key `SECRET_DROP_KEY`, else `secret_drop.key` in the data dir, bound to the row id). The thread (or the Inbox) gets a notice "🔑 Secret NAME received", and the node types `[web] [secret NAME] received (t<id>): continue with hub-secret use NAME -- <cmd>` into the session (`[secret NAME] expired` when the link closed unused).
+4. The assistant uses it without seeing it: `hub-secret use <name> [--keep] -- <cmd...>` runs the command with `HUB_SECRET_<NAME>` in its environment and replaces the value with `***` in its output (exit code of the command); `hub-secret file <name> --path <p> [--keep]` writes it to a 0600 file and prints the path. Both take it once and wipe it on the hub, unless `--keep` (it then stays until 24 h after the submit). `hub-secret status <name>` shows pending, filled, used or expired. No command prints the value.
+5. Cleanup (every 20 s and on every call): open links past their expiry become expired, values older than 24 h are wiped, finished rows older than a day are deleted. The access log shows `/drop/<redacted>`.
+
+Separate from [Per-assistant secrets](#per-assistant-secrets) (`host_secrets`, unchanged) and the [Root helper](#root-helper): never send a root password through a secret link, use `hub-root`.
+
+API (node token): `POST /api/nodes/{name}/secrets` (`{"name", "note", "ttl", "thread_id"}`, returns the row with `url`), `GET /api/nodes/{name}/secrets/{NAME}`, `POST /api/nodes/{name}/secrets/{NAME}/take` (`{"keep"}`, returns `{"name", "value"}`: 409 not filled yet, 410 wiped). Public: `GET` and `POST /drop/{token}` (form field `value`). The node gets the `secret` command `{"name", "state", "thread_id"}`.
 
 ### Own domain (optional)
 

@@ -1,6 +1,16 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -291,3 +301,27 @@ class RootRequest(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime)
     # {"exit", "output", "error"} from the helper
     result: Mapped[dict | None] = mapped_column(JSON)
+
+
+class SecretDrop(Base):
+    """A one-time secret link (hub-secret request): the user types a credential into the hub's
+    /drop/<token> page and the assistant takes it once (hub-secret use). Only the token's
+    SHA-256 and the value encrypted with the hub's drop key (AES-GCM) are stored."""
+
+    __tablename__ = "secret_drops"
+    __table_args__ = {"sqlite_autoincrement": True}
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("hosts.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(64))  # env var style: GITHUB_TOKEN
+    note: Mapped[str] = mapped_column(Text, default="")
+    thread_id: Mapped[int | None] = mapped_column()
+    # pending | filled | used | expired
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime)  # the link, while pending
+    filled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # nonce + AES-GCM ciphertext; None once used (without --keep), expired or wiped
+    ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)

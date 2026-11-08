@@ -205,6 +205,26 @@ class RootIn(BaseModel):
     reply_to: int | None = None
 
 
+def secret_line(p: dict) -> str:
+    """The hub's word on a secret link (never the value): `[secret NAME] received ...`."""
+    name, state = str(p.get("name")), str(p.get("state"))
+    where = f" (t{p['thread_id']})" if p.get("thread_id") else ""
+    if state == "received":
+        return f"[secret {name}] received{where}: continue with hub-secret use {name} -- <cmd>"
+    return f"[secret {name}] {state}{where}: the link closed unused; hub-secret request again"
+
+
+class SecretAskIn(BaseModel):
+    name: str
+    note: str = ""
+    ttl: int = 15
+    thread_id: int | None = None
+
+
+class SecretTakeIn(BaseModel):
+    keep: bool = False
+
+
 class CheckAddIn(BaseModel):
     texts: list[str]
     message_id: int | None = None
@@ -954,6 +974,8 @@ class Node:
             self.spawn(self.toggle_connector(p.get("name"), p.get("enabled"), p.get("req")))
         elif cmd == "root":
             self.spawn(self.root_answer(p))
+        elif cmd == "secret":
+            self.spawn(self.send({"id": None, "delivery": None}, secret_line(p)))
         else:
             log.warning("unknown command %s", cmd)
 
@@ -1727,6 +1749,19 @@ class Node:
         @api.post("/root")
         async def root_ask(body: RootIn):
             return await self.root_ask(body)
+
+        # hub-secret: one-time secret links; the value only ever goes back to the script
+        @api.post("/secrets")
+        async def secret_ask(body: SecretAskIn):
+            return await forward("POST", "/secrets", body)
+
+        @api.get("/secrets/{sname}")
+        async def secret_status(sname: str):
+            return await fetch(f"/secrets/{quote(sname)}")
+
+        @api.post("/secrets/{sname}/take")
+        async def secret_take(sname: str, body: SecretTakeIn):
+            return await forward("POST", f"/secrets/{quote(sname)}/take", body)
 
         def jobs() -> work.Jobs:
             if not self.work:

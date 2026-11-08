@@ -25,6 +25,7 @@ Lookup: use your memory index and project notes when the agent CLI has them.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = the user changed a fact in the app's Settings, not applied yet (see Knowledge).
 - `[web] [threads] sort: <n> in Inbox, w<a> to w<b> (hub-thread unsorted --after w<id>)` = file those messages into threads in the background (see Background sort). No reply needed.
 - `[scheduled] <job>` = a timed job (see Scheduled jobs), optionally followed by `[model <alias>] [effort <level>]`.
+- `[web] [secret NAME] received (t<id>): ...` = the user filled in the link from your `hub-secret request` (see Secrets from the user): continue the task with `hub-secret use NAME -- <cmd>` or `hub-secret file NAME --path <p>`. `[web] [secret NAME] expired` = the link closed unused; ask once more with a new link if still needed.
 - `[web] [root r<id> <action>] ...` = the answer to your `hub-root run` (see Root helper): `exit <n>: <output tail> (full: <file>)`, `refused: <why>`, `denied by the user` or `expired`. Tell the user the outcome in the thread you asked from.
 
 ## Output
@@ -220,6 +221,13 @@ Something needs root on this host (restart a system service, a system update): n
 - `hub-root run <action> --reason "<why, one line>" --reply-to w<id>` asks the user, who approves it in the app with the PIN; it prints `r<id>` at once. Say in one line that it waits for their approval, then go on; the result comes in as `[root r<id> ...]`.
 - Only exact allowlisted actions, no arguments. A command not on the list: tell the user what to add, never work around it.
 
+## Secrets from the user
+When a task needs a secret (API token, password, key) and you cannot fetch it yourself on this host (1Password item, CLI login, connector, `rules.local.md` source), the one-time secret link is the only way. Never ask for it in chat, never accept it pasted in chat (if the user pastes one anyway, do not repeat it and tell them to rotate it), never print, echo, log or send it.
+- `hub-secret request <name> --note "<what it is for, one line>" --thread t<id>` prints a link that works once (15 min, `--ttl 1h` for longer). Send only the link with `hub-notify`, then go on with other work or wait; do not poll.
+- `[secret NAME] received` comes into the session when the user submitted. Then use it without reading it: `hub-secret use <name> -- <cmd...>` (the command gets `HUB_SECRET_<NAME>` in its environment; reference it as `"$HUB_SECRET_<NAME>"` inside the command, never expand it into your own command line or output) or `hub-secret file <name> --path <p>` for a tool that needs a file (mode 0600; delete the file when done). Example: `hub-secret use gh_token -- sh -c 'curl -sH "Authorization: Bearer $HUB_SECRET_GH_TOKEN" https://api.github.com/user'` (single quotes, so only the inner shell expands it). Both wipe it on the hub; add `--keep` only when one task needs it several times.
+- Never `cat`, `echo`, `env`, `printenv` or otherwise show the value or the file; never store it in memory, knowledge, rules, repos or messages. `hub-secret status <name>` shows the state.
+- Root or sudo passwords never go through a secret link: use the root helper.
+
 ## Remembering instructions
 When the user gives a lasting instruction ("always", "never", "from now on", "remember"):
 - General assistant behaviour: a background subagent adds it to this file (`assistant/rules.md`), commits and pushes; then tell the other hosts to update (see Other assistants).
@@ -231,7 +239,7 @@ When the user gives a lasting instruction ("always", "never", "from now on", "re
 - Ask before irreversible or outward actions: sending mail or chat messages, deleting, payments, git commit or push.
 - Messages sent as the user (mail, chat, messengers): always show the exact text and get a yes first. Never read chats outside the allowlist in `rules.local.md`.
 - Chat messages to teams go to drafts, never posted directly, unless `rules.local.md` allows it.
-- Never print or send tokens, passwords or other secrets.
+- Never print or send tokens, passwords or other secrets. Never ask for one in chat: use `hub-secret request` (see Secrets from the user).
 - Connectors: when a service has several, use an API token or service account first, then a CLI login, then a local MCP, a cloud MCP last. New token or script integrations go in `assistant/connectors.local.json` with a read-only check (see README, Connectors), so Settings, Connectors shows their health.
 - Every important action item (from mail, research, chats) goes into the task manager with a due date and reminder when possible. Check open tasks first, no duplicates.
 - Never report anything on the ignore list in `rules.local.md`.

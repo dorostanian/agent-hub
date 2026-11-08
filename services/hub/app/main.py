@@ -14,7 +14,15 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
-from . import routes_auth, routes_node, routes_push, routes_root, routes_settings, routes_ui
+from . import (
+    routes_auth,
+    routes_node,
+    routes_push,
+    routes_root,
+    routes_secrets,
+    routes_settings,
+    routes_ui,
+)
 from .auth import PinLock, is_https
 from .core import Broker, host_json
 from .hostinfo import MemoryCache
@@ -90,6 +98,7 @@ async def watchdog(app: FastAPI, every: float = 20) -> None:
         await asyncio.sleep(every)
         with app.state.Session() as s:
             routes_root.expire(app, s)
+            routes_secrets.sweep(app, s)
             for h in s.scalars(select(Host)):
                 info = host_json(s, app.state.broker, h)
                 was = last.get(h.name)
@@ -138,6 +147,10 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.state.speech = Speech(data)
     app.state.pusher = Pusher(app, data)
     app.state.root_key = routes_root.load_key(data)
+    # one-time secret links: the value's encryption key, and the public page's rate limit
+    app.state.drop_key = routes_secrets.load_key(data)
+    app.state.drop_limit = routes_secrets.RateLimit()
+    routes_secrets.install_log_filter()
     app.state.pin_attempts = asyncio.Lock()  # one PIN check at a time, hub-wide
     # off (grace): nodes without an approved token still get in, so they can enroll first
     app.state.require_node_token = os.getenv("HUB_REQUIRE_NODE_TOKEN", "").lower() in (
@@ -153,6 +166,8 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.include_router(routes_settings.router)
     app.include_router(routes_root.node_router)
     app.include_router(routes_root.router)
+    app.include_router(routes_secrets.node_router)
+    app.include_router(routes_secrets.router)
     app.mount("/media", MediaFiles(directory=data / "media"), name="media")
 
     @app.get("/healthz")
