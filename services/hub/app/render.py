@@ -53,6 +53,20 @@ CELL = re.compile(r"</t[dh]>", re.I)
 PRE_PART = re.compile(r"(<pre\b.*?</pre>)", re.S | re.I)
 PIPE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 NUMBER = re.compile(r"^[~≈<>±+\-−$€£]*\s*[\d.,]+\s*[%kKmMbBx×hds]?$|^[-–—]$|^$")
+# an agent's "a\nb" in a double-quoted shell argument arrives as a backslash and an n, not a
+# line break; code (<pre>, <code>, backticks) keeps it, since there it may be meant literally
+CODE_PART = re.compile(r"(<pre\b.*?</pre>|<code\b.*?</code>|```.*?```|`[^`\n]*`)", re.S | re.I)
+ESCAPED_NL = re.compile(r"(?<!\\)\\n")
+
+
+def real_newlines(text: str) -> str:
+    """Literal "\\n" outside code as a real line break."""
+    if "\\n" not in text:
+        return text
+    parts = CODE_PART.split(text)
+    for k in range(0, len(parts), 2):
+        parts[k] = ESCAPED_NL.sub("\n", parts[k])
+    return "".join(parts)
 
 
 def markdownish(text: str) -> str:

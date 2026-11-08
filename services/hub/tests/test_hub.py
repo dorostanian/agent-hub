@@ -466,6 +466,20 @@ def test_render_turns_lists_into_bullet_lines():
     assert " ".join(plain(blocks).split()) == "t b q x 1"
 
 
+def test_literal_backslash_n_from_an_agent_is_a_line_break(client):
+    from app.render import real_newlines
+
+    # w12582: "<b>Cause</b>\\nThe ...\\n• x" in a double-quoted shell argument showed "\\n"
+    client.post(f"{N}/register", json={})
+    m = client.post(f"{N}/messages", json={"html": "🔎 <b>Cause</b>\\nThe x.\\n• y"}).json()
+    assert m["html"] == "🔎 <b>Cause</b>\nThe x.\n• y"
+    client.put(f"{N}/status", json={"html": "<b>Working on</b>\\n• x"})
+    assert client.get("/api/hosts").json()[0]["status_html"] == "<b>Working on</b>\n• x"
+    # code keeps it, and an escaped backslash stays as is
+    code = "<code>a\\nb</code> <pre>c\\nd</pre> `e\\nf` g\\\\nh"
+    assert real_newlines(code) == code
+
+
 def test_read_receipts_delivered_on_ack_then_seen(client, app):
     client.post(f"{N}/register", json={})
     sent = client.post("/api/hosts/test-node/messages", json={"text": "hi"}).json()

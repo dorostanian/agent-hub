@@ -1,10 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
+
+from .render import real_newlines
 
 # a thread summary (2 to 4 sentences), at most
 SUMMARY_MAX = 800
+# text an assistant sends: a literal "\\n" (from a double-quoted shell argument) is a line break
+AgentText = Annotated[str, AfterValidator(real_newlines)]
 # the user's comment on Work on this (a checklist item), at most
 CHECK_COMMENT_MAX = 500
 # a typed reply to a "Waiting on you" item or an item inside a message, at most
@@ -460,7 +464,7 @@ class MessageMenuIn(BaseModel):
 
 class PeerIn(BaseModel):
     to: str = Field(min_length=1, max_length=100)
-    text: str = Field(min_length=1, max_length=8000)
+    text: AgentText = Field(min_length=1, max_length=8000)
     reply_to: int | None = None
 
 
@@ -485,7 +489,7 @@ class MessageItem(BaseModel):
 
 
 class NotifyIn(BaseModel):
-    html: str = ""
+    html: AgentText = ""
     reply_to: int | None = None
     buttons: list[list[str]] | None = None
     form: dict | None = None
@@ -524,7 +528,7 @@ class WaitingItem(BaseModel):
 
 
 class StatusIn(BaseModel):
-    html: str = ""
+    html: AgentText = ""
     waiting: list[WaitingItem] | None = Field(None, max_length=20)
 
 
