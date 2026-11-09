@@ -125,6 +125,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again, or set them per 
 - No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
 - Independent pieces run as parallel subagents and go all the way to merged and deployed, within what the user approved; a blocker or human step is asked one at a time with buttons and holds only its own piece.
 - Batches are ranked first: several unrelated items get one ranked order (what first, why, effort) with "Order is good" / "Change order" buttons, and work starts only after the user signs off the order.
+- Checklist sweep: on session start and after every compaction, `hub-checklist list` across all threads; items 2+ days old (marked `(4d)`) are checked against git, PRs, the thread and tasks, then ticked, removed, merged or reworded. UI- or hub-only pushes need no peer node:update.
 - Goal check: verify the user's goal was met (the result, not just the steps), report it, and ask follow-ups with buttons if unmet or unclear; on long silent work, check in once it looks done or stalled.
 - Subagents are read only: no sending, paying, deleting, committing or pushing.
 - Subagents never message the user: they send their result to the main session, which formats it into one readable reply and posts it.

@@ -3041,3 +3041,39 @@ def test_hub_checklist():
     ]
     with pytest.raises(SystemExit, match="201 chars"):
         hc.run(hc.parse(["add", "t5", "x" * 201]))
+
+
+def test_hub_checklist_list_marks_old_items():
+    """An open or in progress item 2+ days old shows its age, and list ends with a note to
+    check those; done, dismissed and newer items carry no mark."""
+    hc = load_script("hub-checklist")
+    now = datetime(2026, 11, 9, 12, 0, tzinfo=UTC)
+    items = [
+        {"id": 3, "text": "Fix CI", "status": "open", "created_at": "2026-11-05T11:00:00Z"},
+        {"id": 4, "text": "Old", "status": "done", "created_at": "2026-11-01T11:00:00Z"},
+        {"id": 5, "text": "Bump", "status": "working", "created_at": "2026-11-07T11:59:00Z"},
+        {"id": 6, "text": "New", "status": "open", "created_at": "2026-11-08T12:00:00Z"},
+        {"id": 7, "text": "Older hub", "status": "open"},
+    ]
+    hc.get = lambda path: [{"id": 5, "title": "Hub", "checklist": items}]
+    note = (
+        "(2 items 2+ days old: check each is still owed; tick finished, rm obsolete, "
+        "merge duplicates, edit to the current state)"
+    )
+    assert hc.run(hc.parse(["list", "t5"]), now) == [
+        "c3 [ ] Fix CI (4d)",
+        "c5 [>] Bump (2d)",
+        "c6 [ ] New",
+        "c7 [ ] Older hub",
+        "(1 done: hub-checklist list t5 --all)",
+        note,
+    ]
+    assert hc.run(hc.parse(["list"]), now) == [
+        "t5 Hub",
+        "  c3 [ ] Fix CI (4d)",
+        "  c5 [>] Bump (2d)",
+        "  c6 [ ] New",
+        "  c7 [ ] Older hub",
+        note,
+    ]
+    assert "c4 [x] Old" in hc.run(hc.parse(["list", "t5", "--all"]), now)

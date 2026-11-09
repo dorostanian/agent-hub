@@ -7,7 +7,10 @@ and in progress items only; an item in progress cannot be dismissed, finish it w
 
   hub-checklist list [t<id>] [--all]               open and in progress items of the thread
                                                    (with --all also done and dismissed); no
-                                                   thread: every thread with such items
+                                                   thread: every thread with such items; an
+                                                   open or in progress item 2+ days old ends
+                                                   with its age, e.g. (4d): check it is still
+                                                   owed
   hub-checklist add t<id> "<text>" ["<text>" ...] [--from w<id>]
                                                    add open items (one short line each, max
                                                    200 chars, aim for ~80); an open item with
@@ -26,11 +29,14 @@ and in progress items only; an item in progress cannot be dismissed, finish it w
 import argparse
 import os
 import sys
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import get, msg_id, post, thread_id  # noqa: E402
 
 CHECK_MAX = 200
+# an open or in progress item this many days old shows its age in list: likely stale
+STALE_DAYS = 2
 MARKS = {"open": " ", "working": ">", "done": "x", "dismissed": "-"}
 # the status each command gives
 STATUS = {
@@ -95,20 +101,44 @@ def shown(c: dict, everything: bool) -> bool:
     return everything or status(c) in ("open", "working")
 
 
-def item_line(c: dict) -> str:
-    return f"c{c['id']} [{MARKS.get(status(c), '?')}] {c['text']}"
+def days_old(c: dict, now: datetime | None = None) -> int:
+    """Whole days since the item was added (hub UTC time); 0 when unknown."""
+    try:
+        t = datetime.fromisoformat((c.get("created_at") or "").replace("Z", "+00:00"))
+        return max(0, int(((now or datetime.now(t.tzinfo)) - t).total_seconds() // 86400))
+    except (ValueError, TypeError):
+        return 0
 
 
-def items(t: dict, everything: bool) -> list[str]:
+def stale(c: dict, now: datetime | None = None) -> bool:
+    return status(c) in ("open", "working") and days_old(c, now) >= STALE_DAYS
+
+
+def item_line(c: dict, now: datetime | None = None) -> str:
+    line = f"c{c['id']} [{MARKS.get(status(c), '?')}] {c['text']}"
+    return line + (f" ({days_old(c, now)}d)" if stale(c, now) else "")
+
+
+def stale_note(rows: list[dict], now: datetime | None = None) -> list[str]:
+    n = sum(stale(c, now) for c in rows)
+    if not n:
+        return []
+    return [
+        f"({n} item{'s' if n > 1 else ''} {STALE_DAYS}+ days old: check each is still owed; "
+        "tick finished, rm obsolete, merge duplicates, edit to the current state)"
+    ]
+
+
+def items(t: dict, everything: bool, now: datetime | None = None) -> list[str]:
     rows = t.get("checklist") or []
-    lines = [item_line(c) for c in rows if shown(c, everything)]
+    lines = [item_line(c, now) for c in rows if shown(c, everything)]
     if not everything:
         hidden = [
             f"{n} {s}" for s in ("done", "dismissed") if (n := sum(status(c) == s for c in rows))
         ]
         if hidden:
             lines.append(f"({', '.join(hidden)}: hub-checklist list t{t['id']} --all)")
-    return lines
+    return lines + stale_note(rows, now)
 
 
 def open_count(t: dict) -> str:
@@ -118,20 +148,21 @@ def open_count(t: dict) -> str:
     return f"{left} open" + (f", {working} in progress" if working else "")
 
 
-def list_items(a: argparse.Namespace) -> list[str]:
+def list_items(a: argparse.Namespace, now: datetime | None = None) -> list[str]:
     threads = get("/threads")
     if a.thread is not None:
         t = next((t for t in threads if t["id"] == a.thread), None)
         if t is None:
             raise SystemExit(f"hub-checklist: no thread t{a.thread}")
-        return items(t, a.all) or ["(no items)"]
-    out = []
+        return items(t, a.all, now) or ["(no items)"]
+    out, every = [], []
     for t in threads:
         rows = [c for c in t.get("checklist") or [] if shown(c, a.all)]
         if rows:
             out.append(f"t{t['id']} {t['title']}")
-            out += ["  " + item_line(c) for c in rows]
-    return out or ["(no open items)"]
+            out += ["  " + item_line(c, now) for c in rows]
+            every += rows
+    return out + stale_note(every, now) if out else ["(no open items)"]
 
 
 def refuse_working(tid: int, ids: list[int]) -> None:
@@ -147,9 +178,9 @@ def refuse_working(tid: int, ids: list[int]) -> None:
         )
 
 
-def run(a: argparse.Namespace) -> list[str]:
+def run(a: argparse.Namespace, now: datetime | None = None) -> list[str]:
     if a.cmd == "list":
-        return list_items(a)
+        return list_items(a, now)
     base = f"/threads/{a.thread}/checklist"
     if a.cmd == "add":
         texts = [" ".join(x.split()) for x in a.texts]
