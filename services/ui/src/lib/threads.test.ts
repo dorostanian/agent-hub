@@ -28,14 +28,15 @@ test('viewQuery: nothing for All, the id for a thread', () => {
   assert.equal(viewQuery(12), '&thread=12');
 });
 
-test('sortThreads: most messages first, then latest activity, newer id breaks ties, input untouched', () => {
+test('sortThreads: latest activity first, newer id breaks ties, input untouched', () => {
   const a = thread({ id: 1, last_at: '2026-10-29T09:00:00Z' });
   const b = thread({ id: 2, last_at: '2026-10-30T08:00:00Z' });
   const c = thread({ id: 4, last_at: '2026-10-29T09:00:00Z' });
   const d = thread({ id: 5, count: 9, last_at: '2026-10-28T09:00:00Z' });
-  const list = [a, b, c, d];
-  assert.deepEqual(sortThreads(list).map((t) => t.id), [5, 2, 4, 1]);
-  assert.deepEqual(list.map((t) => t.id), [1, 2, 4, 5]);
+  const e = thread({ id: 6, last_at: '2026-10-29T10:00:00+01:00' }); // = 09:00Z, other offset
+  const list = [a, b, c, d, e];
+  assert.deepEqual(sortThreads(list).map((t) => t.id), [2, 6, 4, 1, 5]);
+  assert.deepEqual(list.map((t) => t.id), [1, 2, 4, 5, 6]);
 });
 
 test('cleanTitle: one line, brackets become parentheses, at most 60 characters', () => {

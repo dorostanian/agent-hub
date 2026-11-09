@@ -46,14 +46,13 @@ export function inboxFirst<T extends Pick<Thread, 'inbox'>>(threads: T[]): T[] {
   return [...threads.filter((t) => t.inbox), ...threads.filter((t) => !t.inbox)];
 }
 
-/** Most messages first; ties go to latest activity (an empty thread counts from its creation). */
+/** Latest activity first (an empty thread counts from its creation); the newer thread breaks ties. */
 export function sortThreads(threads: Thread[]): Thread[] {
-  return [...threads].sort(
-    (a, b) => b.count - a.count || (b.last_at || b.created_at).localeCompare(a.last_at || a.created_at) || b.id - a.id,
-  );
+  const at = (t: Thread) => new Date(t.last_at || t.created_at).getTime();
+  return [...threads].sort((a, b) => at(b) - at(a) || b.id - a.id);
 }
 
-/** Strip order: threads with unseen assistant messages first, each group keeps its order (most messages first). */
+/** Strip order: threads with unseen assistant messages first, each group keeps its order (latest activity first). */
 export function unreadFirst(threads: Thread[], isNew: (t: Thread) => boolean): Thread[] {
   return [...threads.filter(isNew), ...threads.filter((t) => !isNew(t))];
 }

@@ -2,13 +2,14 @@
   import { Inbox, Merge, Plus, Trash2 } from '@lucide/svelte';
   import { currentHost, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
   import { hasNew, inboxFirst, mergeTargets, unreadFirst } from '../lib/threads';
-  import { longpress } from '../lib/util';
+  import { ago, longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
   import DeleteThread from './DeleteThread.svelte';
   import MergeThreads from './MergeThreads.svelte';
 
-  // Inbox · threads (unread first, then most messages) · +; a dot marks unseen assistant messages;
-  // messages with no topic yet sit in the Inbox until the assistant files them
+  // Inbox · threads (unread first, then latest activity) · +; a dot marks unseen assistant messages;
+  // messages with no topic yet sit in the Inbox until the assistant files them; desktop tabs show
+  // how long ago each thread changed (refreshed once a minute)
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const seen = $derived(host ? seenOf(host.name) : {});
@@ -93,6 +94,7 @@
   const tab = (on: boolean) =>
     'flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] select-none ' +
     (on ? 'border-accent/40 bg-accent-soft text-ink' : 'border-line/70 text-mute hover:bg-line/40 hover:text-ink');
+  const full = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const box =
     'w-36 shrink-0 rounded-full border border-accent/50 bg-raised px-2.5 py-0.5 text-[16px] outline-none md:text-[11px]';
 </script>
@@ -127,10 +129,11 @@
           onclick={() => open(t.id)}
           ondblclick={() => edit(t)}
           use:longpress={() => edit(t)}
-          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'}${t.inbox ? ', the ones with no topic yet' : ''} (double-click or hold to ${t.inbox ? '' : 'rename, '}merge or delete)`}
+          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'}${t.inbox ? ', the ones with no topic yet' : ''} · updated ${full(t.last_at)} (double-click or hold to ${t.inbox ? '' : 'rename, '}merge or delete)`}
         >
           {#if t.inbox}<Inbox size={11} class="shrink-0" />{/if}
           <span class="max-w-[160px] truncate">{t.title}</span>
+          <span class="hidden shrink-0 text-[10px] text-mute/70 tabular-nums md:inline">{ago(t.last_at, store.minute)}</span>
           {#if view !== t.id && hasNew(t, seen[t.id], host.last_read_id)}
             <span class="size-1.5 shrink-0 rounded-full bg-danger" aria-label="new messages"></span>
           {/if}

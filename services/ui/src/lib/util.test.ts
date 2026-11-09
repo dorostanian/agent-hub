@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { awayFromBottom, fileSize, JUMP_PX, relTime, swipeOffset } from './util.ts';
+import { ago, awayFromBottom, fileSize, JUMP_PX, relTime, swipeOffset } from './util.ts';
 
 test('swipeOffset follows the finger, ignores left swipes, resists past the max', () => {
   assert.equal(swipeOffset(-30), 0);
@@ -36,4 +36,16 @@ test('relTime: just now, min, hours, days, then a short date (year only if anoth
   assert.equal(relTime(at(2026, 9, 30, 12, 0), now), '5 days ago');
   assert.equal(relTime(at(2026, 9, 20, 21, 4), now), '20 Oct');
   assert.equal(relTime(at(2025, 11, 3, 21, 4), now), '3 Dec 2025');
+});
+
+test('ago: now, m, h, d, then a short date (year only if another year)', () => {
+  const now = new Date(2026, 10, 4, 16, 30).getTime();
+  const at = (y: number, mo: number, d: number, h: number, mi: number, sec = 0) => new Date(y, mo, d, h, mi, sec).toISOString();
+  assert.equal(ago(at(2026, 10, 4, 16, 29, 30), now), 'now');
+  assert.equal(ago(at(2026, 10, 4, 16, 31), now), 'now'); // clock skew: never negative
+  assert.equal(ago(at(2026, 10, 4, 16, 27), now), '3m');
+  assert.equal(ago(at(2026, 10, 4, 14, 0), now), '2h');
+  assert.equal(ago(at(2026, 10, 1, 16, 0), now), '3d');
+  assert.equal(ago(at(2026, 9, 20, 21, 4), now), '20 Oct');
+  assert.equal(ago(at(2025, 11, 3, 21, 4), now), '3 Dec 2025');
 });

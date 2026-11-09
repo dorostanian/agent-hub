@@ -44,6 +44,19 @@ export function relTime(iso: string, now: number): string {
   return d.toLocaleDateString(['en-GB'], { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
 }
 
+/** Compact age for thread tabs: "now", "5m", "2h", "3d", then a short date ("3 Nov", "3 Nov 2025"
+ * in another year) from 7 days on. */
+export function ago(iso: string, now: number): string {
+  const d = new Date(iso);
+  const s = Math.max(0, Math.floor((now - d.getTime()) / 1000));
+  if (s < 60) return 'now';
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`;
+  const year = d.getFullYear() !== new Date(now).getFullYear();
+  return d.toLocaleDateString(['en-GB'], { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
+}
+
 /** Text of message HTML for previews and copy; block edges become line breaks, unlike textContent. */
 export function plain(html: string): string {
   return htmlText(html);
