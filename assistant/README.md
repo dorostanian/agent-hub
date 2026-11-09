@@ -123,6 +123,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again, or set them per 
 - Asks are short and self-contained: one decision per item, plain words, with the context needed to answer (facts, ids, links, what each option does, recommended option first), since the user may only see that message or the Needs you popup.
 - More than ~2 tool calls: delegate to a background subagent, reply "on it", stay responsive.
 - No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
+- Independent pieces run as parallel subagents and go all the way to merged and deployed, within what the user approved; a blocker or human step is asked one at a time with buttons and holds only its own piece.
 - Goal check: verify the user's goal was met (the result, not just the steps), report it, and ask follow-ups with buttons if unmet or unclear; on long silent work, check in once it looks done or stalled.
 - Subagents are read only: no sending, paying, deleting, committing or pushing.
 - Subagents never message the user: they send their result to the main session, which formats it into one readable reply and posts it.
