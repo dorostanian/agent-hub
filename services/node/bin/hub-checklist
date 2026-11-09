@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Keep a thread's checklist: the remaining work (tickets to do, fixes, next steps) the user
 sees in the thread's side panel. Not for decisions the user must make (those go in Needs you).
-An item is open [ ], in progress [>] (the user tapped Work on this), done [x] or dismissed [-]
-(put aside by the user). The app shows open and in progress items only; an item in progress
-cannot be dismissed, finish it with done.
+An item is open [ ], in progress [>] (being worked on: the user tapped Work on this, or the
+assistant started it), done [x] or dismissed [-] (put aside by the user). The app shows open
+and in progress items only; an item in progress cannot be dismissed, finish it with done.
 
   hub-checklist list [t<id>] [--all]               open and in progress items of the thread
                                                    (with --all also done and dismissed); no
@@ -12,6 +12,7 @@ cannot be dismissed, finish it with done.
                                                    add open items (one short line each, max
                                                    200 chars, aim for ~80); an open item with
                                                    the same text is kept once
+  hub-checklist doing t<id> c<id> [c<id> ...]      mark items in progress (work started)
   hub-checklist done t<id> c<id> [c<id> ...]       tick items off (work finished)
   hub-checklist undo t<id> c<id> [c<id> ...]       open them again
   hub-checklist dismiss t<id> c<id> [c<id> ...]    put items aside (restorable; not one in
@@ -32,8 +33,20 @@ from _hub import get, msg_id, post, thread_id  # noqa: E402
 CHECK_MAX = 200
 MARKS = {"open": " ", "working": ">", "done": "x", "dismissed": "-"}
 # the status each command gives
-STATUS = {"done": "done", "undo": "open", "dismiss": "dismissed", "restore": "open"}
-VERBS = {"done": "done", "undo": "open again", "dismiss": "dismissed", "restore": "restored"}
+STATUS = {
+    "doing": "working",
+    "done": "done",
+    "undo": "open",
+    "dismiss": "dismissed",
+    "restore": "open",
+}
+VERBS = {
+    "doing": "in progress",
+    "done": "done",
+    "undo": "open again",
+    "dismiss": "dismissed",
+    "restore": "restored",
+}
 
 
 def thread_arg(value: str) -> int:
@@ -60,7 +73,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     add.add_argument("thread", type=thread_arg)
     add.add_argument("texts", nargs="+")
     add.add_argument("--from", dest="source", type=msg_id, help="the message it came from")
-    for cmd in ("done", "undo", "dismiss", "restore", "rm"):
+    for cmd in ("doing", "done", "undo", "dismiss", "restore", "rm"):
         c = sub.add_parser(cmd)
         c.add_argument("thread", type=thread_arg)
         c.add_argument("ids", type=item_arg, nargs="+")

@@ -677,6 +677,11 @@ def test_hub_notify_checklist_flags():
     )
     assert (body["tick"], body["add"]) == ([12, 15], ["Deploy hub", "Pay"])
     assert "tick" not in notify.parse(["x"]) and "add" not in notify.parse(["x"])
+    # --doing: c-ids go in progress, any other text is a new item in progress
+    body = notify.parse(["x", "--doing", "c3, c4", "--doing", " Fix\n CI ", "--doing", "#c3"])
+    assert body["doing"] == [3, 4, "Fix CI"] and "doing" not in notify.parse(["x"])
+    with pytest.raises(SystemExit):
+        notify.parse(["x", "--doing", " "])
     for bad in (["x", "--done", "w12"], ["x", "--done", "12"], ["x", "--add", " "]):
         with pytest.raises(SystemExit):
             notify.parse(bad)
@@ -720,6 +725,19 @@ def test_hub_notify_ticks_and_adds_in_the_messages_thread(monkeypatch, capsys):
     )
     # the hint shows the list after the changes, one line on a progress relay
     assert hint.startswith("t4 checklist: 2 open, 0 doing; oldest c15")
+    # --doing: ids and new texts go in progress after the adds, in one call with the post
+    calls.clear()
+    after[2]["status"] = "working"
+    argv = ["🛠 started", "w3", "--doing", "c15", "--doing", "Deploy hub", "--add", "Pay"]
+    assert notify.main(argv) == 0
+    assert calls[1:] == [
+        ("/threads/4/checklist", {"texts": ["Pay", "Deploy hub"], "message_id": 9}),
+        ("/threads/4/checklist/15", {"status": "working"}),
+        ("/threads/4/checklist/20", {"status": "working"}),
+    ]
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "t4 checklist: added c20 Deploy hub, doing c15 c20"
+    )
     # `--done w<id>` on its own still closes asks
     calls.clear()
     assert notify.main(["--done", "w7", "8"]) == 0
@@ -3006,6 +3024,7 @@ def test_hub_checklist():
         f"t5 Hub: dismissed items deleted {left}"
     ]
     assert hc.run(hc.parse(["edit", "t5", "c3", "Fix CI on main"])) == ["t5 Hub: c3 edited"]
+    assert hc.run(hc.parse(["doing", "t5", "c3"])) == [f"t5 Hub: c3 in progress {left}"]
     assert calls == [
         ("/threads/5/checklist", {"texts": ["fix CI"], "message_id": None}),
         ("/threads/5/checklist/3", {"status": "done"}),
@@ -3018,6 +3037,7 @@ def test_hub_checklist():
         ("/threads/5/checklist/4/delete", {}),
         ("/threads/5/checklist/clear-dismissed", {}),
         ("/threads/5/checklist/3", {"text": "Fix CI on main"}),
+        ("/threads/5/checklist/3", {"status": "working"}),
     ]
     with pytest.raises(SystemExit, match="201 chars"):
         hc.run(hc.parse(["add", "t5", "x" * 201]))
