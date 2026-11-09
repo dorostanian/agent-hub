@@ -1,7 +1,8 @@
 /** Message HTML laid out for reading: every line its own block, "1. " / "2) " / "• " / "- " lines
  * as list rows with a hanging indent, a gap for blank lines, room between list items (more when
  * they run long) and break points after "/" "." "_" in long inline code. <pre>, <table> and
- * <blockquote> stay as they are; one right under a list item belongs to that item. */
+ * <blockquote> stay as they are; one right under a list item belongs to that item. A table gets a
+ * scroll box of its own (see `scrollBox`). */
 
 type Row = { t: 'blank' } | { t: 'line' | 'block'; html: string };
 type Item = {
@@ -24,12 +25,20 @@ const TOKEN = /<(\/?)([a-z][\w-]*)\b[^>]*>|[^<]+|</gi;
 const MARK = /^([ \t]*)((?:<(?:b|strong|i|em|u)\b[^>]*>)*)\s*([•◦▪·*–-]|\d{1,3}[.)])\s+(?=\S)/;
 const BOLD_LINE = /^([^<]{0,12})<(b|strong)>((?:(?!<\/\2>)[\s\S])*)<\/\2>\s*$/;
 const CODE = /<code\b([^>]*)>([^<]*)<\/code>/g;
+const CELL = /(<t([dh])\b[^>]*>)([\s\S]*?)(<\/t\2>)/gi;
 /** a list item longer than this likely wraps, so its list gets more room between items */
 const LONG = 90;
 const LEAD_MAX = 60;
 
 const text = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&[#\w]+;/g, '_');
 const visible = (html: string) => text(html).trim() !== '';
+
+/** A table scrolls sideways as a whole inside its own box; each cell's content sits in a span whose
+ * max-width caps the column, so long text wraps instead of widening the table (and its sticky
+ * label column) past the bubble. */
+function scrollBox(name: string, html: string): string {
+  return name === 'table' ? `<div class="tbl">${html.replace(CELL, '$1<span class="c">$3</span>$4')}</div>` : html;
+}
 
 /** Lines (split on newlines and <br>, inline tags closed and reopened across the split) and blocks. */
 function rows(html: string): Row[] {
@@ -53,7 +62,7 @@ function rows(html: string): Row[] {
       block += tok;
       if (name === inBlock) depth += slash ? -1 : 1;
       if (!depth) {
-        out.push({ t: 'block', html: block });
+        out.push({ t: 'block', html: scrollBox(inBlock, block) });
         afterBlock = true;
       }
     } else if (!name) {
@@ -76,7 +85,7 @@ function rows(html: string): Row[] {
       line += tok;
     }
   }
-  if (depth) out.push({ t: 'block', html: block });
+  if (depth) out.push({ t: 'block', html: scrollBox(inBlock, block) });
   if (visible(line)) out.push({ t: 'line', html: line });
   return out;
 }
@@ -155,7 +164,7 @@ export function layout(html: string): string {
   return list
     .map((it, i) => {
       const cls = [it.kind === 'block' ? '' : it.kind, space(list, i), it.lead ? 'lead' : ''].filter(Boolean).join(' ');
-      if (it.kind === 'block') return cls ? it.html.replace(/^<([a-z]+)/i, `<$1 class="${cls}"`) : it.html;
+      if (it.kind === 'block') return cls ? it.html.replace(/^<([a-z]+)( class=")?/i, (_, tag, has) => `<${tag} class="${cls}${has ? ' ' : '"'}`) : it.html;
       if (it.kind === 'ln') return `<div class="${cls}">${it.html}</div>`;
       const style = `--mk:${it.mk}ch${it.level ? `;--lv:${it.level}` : ''}`;
       return `<div class="${cls}" style="${style}"><span class="mk">${it.mark} </span>${it.html}</div>`;

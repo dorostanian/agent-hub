@@ -96,17 +96,29 @@ test('pre, table and blockquote stay whole, newlines inside are kept', () => {
   const q = '<blockquote>quoted\ntext</blockquote>';
   assert.equal(layout(`${q}\nreply`), `${q}<div class="ln">reply</div>`);
   const t = '<table><tr><td>1</td></tr></table>';
-  assert.equal(layout(`x${t}y`), `<div class="ln">x</div>${t}<div class="ln">y</div>`);
+  const box = '<div class="tbl"><table><tr><td><span class="c">1</span></td></tr></table></div>';
+  assert.equal(layout(`x${t}y`), `<div class="ln">x</div>${box}<div class="ln">y</div>`);
 });
 
-test('a table from a markdown pipe table (hub render) stays one block with its classes', () => {
+test('a table from a markdown pipe table (hub render) stays one block with its classes, in a scroll box', () => {
   const t =
     '<table><thead><tr><th>Setup</th><th>PnL</th><th class="l">Note</th></tr></thead>' +
     '<tbody><tr><td>E alone</td><td>71.0k</td><td class="l good">best</td></tr></tbody></table>';
-  assert.equal(layout(`📊 <b>Runs</b>${t}next`), `<div class="ln">📊 <b>Runs</b></div>${t.replace('<table>', '<table class="s2">')}<div class="ln">next</div>`);
-  assert.equal(layout(`a\n\n${t}`), `<div class="ln">a</div>${t.replace('<table>', '<table class="s3">')}`);
+  const box =
+    '<div class="tbl"><table><thead><tr><th><span class="c">Setup</span></th><th><span class="c">PnL</span></th><th class="l"><span class="c">Note</span></th></tr></thead>' +
+    '<tbody><tr><td><span class="c">E alone</span></td><td><span class="c">71.0k</span></td><td class="l good"><span class="c">best</span></td></tr></tbody></table></div>';
+  assert.equal(layout(`📊 <b>Runs</b>${t}next`), `<div class="ln">📊 <b>Runs</b></div>${box.replace('class="tbl"', 'class="s2 tbl"')}<div class="ln">next</div>`);
+  assert.equal(layout(`a\n\n${t}`), `<div class="ln">a</div>${box.replace('class="tbl"', 'class="s3 tbl"')}`);
   const out = layout(`1. Results:\n${t}\n2. Next`);
-  assert.ok(out.includes(`<span class="mk">1. </span>Results:${t}</div>`));
+  assert.ok(out.includes(`<span class="mk">1. </span>Results:${box}</div>`));
+});
+
+test('a table cell with inline tags and a line break keeps them inside its span', () => {
+  const t = '<table><tr><td class="l"><a href="https://x">query-service#35</a> fix: long\ntitle</td><td></td></tr></table>';
+  assert.equal(
+    layout(t),
+    '<div class="tbl"><table><tr><td class="l"><span class="c"><a href="https://x">query-service#35</a> fix: long\ntitle</span></td><td><span class="c"></span></td></tr></table></div>',
+  );
 });
 
 test('nested blockquotes stay one block', () => {
