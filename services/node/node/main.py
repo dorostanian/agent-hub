@@ -217,6 +217,12 @@ def secret_line(p: dict) -> str:
     name, state = str(p.get("name")), str(p.get("state"))
     where = f" (t{p['thread_id']})" if p.get("thread_id") else ""
     if state == "received":
+        if fields := p.get("fields"):
+            names = ", ".join(map(str, fields))
+            return (
+                f"[secret {name}] received{where}: fields {names}; continue with "
+                f"hub-secret use {name} -- <cmd> (each field is its own env var)"
+            )
         return f"[secret {name}] received{where}: continue with hub-secret use {name} -- <cmd>"
     return f"[secret {name}] {state}{where}: the link closed unused; hub-secret request again"
 
@@ -226,6 +232,7 @@ class SecretAskIn(BaseModel):
     note: str = ""
     ttl: int = 15
     thread_id: int | None = None
+    fields: list[str] | None = None
 
 
 class SecretTakeIn(BaseModel):

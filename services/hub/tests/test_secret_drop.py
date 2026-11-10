@@ -176,3 +176,74 @@ def test_db_rows_hold_no_plaintext(app, node, browser):
     dump = "\n".join(con.iterdump())
     con.close()
     assert VALUE not in dump
+
+
+# named fields (hub-secret request NAME --fields A,B)
+
+ID_VALUE, KEY_VALUE = "client-id-value-1234", "client-secret-value-5678"
+
+
+def test_fields_page_has_one_masked_input_per_field_with_an_eye(node, browser):
+    out, path = ask(node, name="acme", fields=["CLIENT_ID", "CLIENT_SECRET"])
+    assert out["fields"] == ["CLIENT_ID", "CLIENT_SECRET"]
+    page = browser.get(path)
+    assert page.text.count('type="password"') == 2
+    assert "<code>CLIENT_ID</code> =" in page.text and 'name="CLIENT_SECRET"' in page.text
+    assert page.text.count('class="eye"') == 2
+    csp = page.headers["content-security-policy"]
+    assert f"script-src 'sha256-{routes_secrets.SCRIPT_HASH}'" in csp
+    assert f"<script>{routes_secrets.SCRIPT}</script>" in page.text
+
+
+def test_single_value_page_also_has_the_eye(node, browser):
+    _, path = ask(node)
+    page = browser.get(path)
+    assert 'name="value"' in page.text and page.text.count('class="eye"') == 1
+
+
+def test_fields_submit_needs_every_field(app, node, browser):
+    _, path = ask(node, name="acme", fields=["CLIENT_ID", "CLIENT_SECRET"])
+    r = browser.post(path, data={"CLIENT_ID": ID_VALUE, "CLIENT_SECRET": ""})
+    assert r.status_code == 200 and "missing: CLIENT_SECRET" in r.text
+    assert ID_VALUE not in r.text
+    assert browser.get(path).status_code == 200  # still open
+    with app.state.Session() as s:
+        assert s.query(SecretDrop).one().ciphertext is None
+
+
+def test_fields_take_returns_them_once_and_nothing_leaks(app, node, browser):
+    _, path = ask(node, name="acme", fields=["CLIENT_ID", "CLIENT_SECRET"])
+    r = browser.post(path, data={"CLIENT_ID": ID_VALUE, "CLIENT_SECRET": KEY_VALUE})
+    assert r.status_code == 200 and "Received" in r.text
+    assert ID_VALUE not in r.text and KEY_VALUE not in r.text
+    st = node.get("/api/nodes/lap/secrets/ACME").json()
+    assert st["status"] == "filled" and st["fields"] == ["CLIENT_ID", "CLIENT_SECRET"]
+    assert ID_VALUE not in repr(st) and KEY_VALUE not in repr(st)
+    with app.state.Session() as s:
+        m = s.query(Message).one()
+        assert "CLIENT_ID" in m.text and "CLIENT_SECRET" in m.text
+        assert ID_VALUE not in m.text + m.html and KEY_VALUE not in m.text + m.html
+        payload = s.query(Delivery).all()[-1].payload
+        assert payload["fields"] == ["CLIENT_ID", "CLIENT_SECRET"]
+        assert payload["state"] == "received" and KEY_VALUE not in repr(payload)
+    blob = everything(app)
+    assert ID_VALUE.encode() not in blob and KEY_VALUE.encode() not in blob
+    take = node.post("/api/nodes/lap/secrets/ACME/take", json={})
+    assert take.json() == {
+        "name": "ACME",
+        "fields": {"CLIENT_ID": ID_VALUE, "CLIENT_SECRET": KEY_VALUE},
+    }
+    assert node.post("/api/nodes/lap/secrets/ACME/take", json={}).status_code == 410
+
+
+@pytest.mark.parametrize(
+    "fields", [["client_id"], ["1X"], ["A-B"], ["A", "A"], [f"F{i}" for i in range(21)]]
+)
+def test_bad_field_names_refused(node, fields):
+    r = node.post("/api/nodes/lap/secrets", json={"name": "ACME", "fields": fields})
+    assert r.status_code == 422
+
+
+def test_no_fields_is_a_single_value(node):
+    out, _ = ask(node, fields=[])
+    assert out["fields"] is None

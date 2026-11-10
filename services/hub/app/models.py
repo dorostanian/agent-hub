@@ -323,5 +323,8 @@ class SecretDrop(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)  # the link, while pending
     filled_at: Mapped[datetime | None] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime)
-    # nonce + AES-GCM ciphertext; None once used (without --keep), expired or wiped
+    # field names (`--fields A,B`) for a secret with several named values; None = one value
+    fields: Mapped[list | None] = mapped_column(JSON)
+    # nonce + AES-GCM ciphertext (the value, or a JSON object of the fields); None once used
+    # (without --keep), expired or wiped
     ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)

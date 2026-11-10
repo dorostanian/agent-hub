@@ -9,7 +9,9 @@ The page needs no app session, only the token, and is behind the same Host and t
 the app (Guard, Caddy tailscale_auth or tailscale serve)."""
 
 import base64
+import hashlib
 import html
+import json
 import logging
 import os
 import re
@@ -20,7 +22,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -39,6 +41,7 @@ node_router = APIRouter(prefix="/api/nodes/{name}/secrets")
 router = APIRouter()
 
 NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+FIELDS_MAX = 20  # named fields per link
 TTL_DEFAULT, TTL_MAX = 15, 24 * 60  # minutes the link stays open
 KEEP_FOR = timedelta(hours=24)  # a filled value is wiped this long after the submit
 PENDING_MAX = 10  # open links per host
@@ -110,6 +113,7 @@ def drop_json(d: SecretDrop) -> dict:
         "name": d.name,
         "note": d.note,
         "status": d.status,
+        "fields": d.fields,
         "thread_id": d.thread_id,
         "created_at": iso(d.created_at),
         "expires_at": iso(d.expires_at),
@@ -123,6 +127,8 @@ def tell(app, s: Session, d: SecretDrop, state: str) -> None:
     """`[secret NAME] <state>` for the assistant (never the value)."""
     h = s.get(Host, d.host_id)
     payload = {"cmd": "secret", "name": d.name, "state": state, "thread_id": d.thread_id}
+    if d.fields:
+        payload["fields"] = d.fields
     s.add(Delivery(host_id=h.id, payload=payload, created_at=now()))
     s.commit()
     app.state.broker.wake(h.name)
@@ -184,6 +190,20 @@ def check_name(name: str) -> str:
     return name
 
 
+def check_fields(fields: list[str] | None) -> list[str] | None:
+    """Field names as given (A_B, not a_b), distinct, at most FIELDS_MAX; none = one value."""
+    if not fields:
+        return None
+    if len(fields) > FIELDS_MAX:
+        raise HTTPException(422, f"at most {FIELDS_MAX} fields")
+    for f in fields:
+        if not NAME.match(f):
+            raise HTTPException(422, f"field {f!r}: env var style, e.g. CLIENT_ID")
+    if len(set(fields)) != len(fields):
+        raise HTTPException(422, "field names must be distinct")
+    return fields
+
+
 # node routes (hub-secret)
 
 
@@ -192,6 +212,7 @@ class DropIn(BaseModel):
     note: str = Field(default="", max_length=500)
     ttl: int = Field(default=TTL_DEFAULT, ge=1, le=TTL_MAX)  # minutes
     thread_id: int | None = None
+    fields: list[str] | None = None
 
 
 class TakeIn(BaseModel):
@@ -204,6 +225,7 @@ async def create(name: str, body: DropIn, request: Request, s: Session = Depends
     h = node_host(s, name)
     sweep(request.app, s)
     sname = check_name(body.name)
+    fields = check_fields(body.fields)
     if body.thread_id is not None:
         t = s.get(Thread, body.thread_id)
         if not t or t.host_id != h.id:
@@ -221,6 +243,7 @@ async def create(name: str, body: DropIn, request: Request, s: Session = Depends
         token_hash=token_hash(token),
         name=sname,
         note=body.note.strip(),
+        fields=fields,
         thread_id=body.thread_id,
         status="pending",
         created_at=now(),
@@ -243,7 +266,8 @@ async def status(name: str, secret_name: str, request: Request, s: Session = Dep
 async def take(
     name: str, secret_name: str, body: TakeIn, request: Request, s: Session = Depends(get_db)
 ):
-    """The value, once: used, and wiped unless `keep` (then it goes after KEEP_FOR)."""
+    """The value (`fields`: {FIELD: value} for a secret with fields), once: used, and wiped
+    unless `keep` (then it goes after KEEP_FOR)."""
     h = node_host(s, name)
     sweep(request.app, s)
     d = latest(s, h, check_name(secret_name))
@@ -257,6 +281,8 @@ async def take(
         d.ciphertext = None
     s.commit()
     log.warning("secret %s of %s taken%s", d.name, h.name, " (kept)" if body.keep else "")
+    if d.fields:
+        return {"name": d.name, "fields": json.loads(value)}
     return {"name": d.name, "value": value}
 
 
@@ -286,13 +312,23 @@ def client_ip(request: Request) -> str:
     return ip or (request.client.host if request.client else "?")
 
 
+# the only script: the show/hide eye on each input; pinned by its hash in the CSP
+SCRIPT = (
+    'document.querySelectorAll("button.eye").forEach(b=>b.addEventListener("click",()=>{'
+    "const i=document.getElementById(b.dataset.for),show=i.type==='password';"
+    "i.type=show?'text':'password';b.setAttribute('aria-pressed',show);"
+    "b.setAttribute('aria-label',show?'Hide value':'Show value')}))"
+)
+SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
+
 PAGE_HEADERS = {
     "Cache-Control": "no-store, max-age=0",
     "Pragma": "no-cache",
     "Referrer-Policy": "no-referrer",
     "X-Robots-Tag": "noindex, nofollow",
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+        f"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{SCRIPT_HASH}'; "
+        "form-action 'self'; "
         "frame-ancestors 'none'; base-uri 'none'"
     ),
 }
@@ -310,10 +346,17 @@ border-radius:14px;padding:20px}
 h1{font-size:14px;margin:0 0 4px;display:flex;gap:8px;align-items:center}
 h1 svg{color:var(--accent)}code{font-size:12px;background:var(--bg);padding:1px 5px;
 border-radius:5px}p{margin:6px 0;color:var(--mute)}.note{color:var(--ink)}
-input{width:100%;margin:12px 0 10px;padding:9px 11px;font:inherit;color:var(--ink);
+label{display:block;margin:12px 0 4px;font-size:12px}label code{color:var(--ink)}
+.box{position:relative;margin:12px 0 10px}label+.box{margin-top:0}
+input{width:100%;padding:9px 38px 9px 11px;font:inherit;color:var(--ink);
 background:var(--bg);border:1px solid var(--line);border-radius:9px;outline:none}
 input:focus{border-color:var(--accent)}button{width:100%;padding:9px;font:inherit;
 font-weight:600;color:#fff;background:var(--accent);border:0;border-radius:9px;cursor:pointer}
+button.eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:30px;
+height:30px;padding:0;display:flex;align-items:center;justify-content:center;
+background:none;color:var(--mute)}button.eye:hover{color:var(--ink)}
+button.eye .off,button.eye[aria-pressed=true] .on{display:none}
+button.eye[aria-pressed=true] .off{display:block}form>button[type=submit]{margin-top:4px}
 .err{color:var(--danger)}.small{font-size:11px}
 """
 
@@ -324,13 +367,37 @@ KEY_ICON = (
 )
 
 
+EYE = (
+    '<svg class="on" width="16" height="16" viewBox="0 0 24 24" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
+    '</svg><svg class="off" width="16" height="16" viewBox="0 0 24 24" fill="none" '
+    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.2 3.1"/>'
+    '<path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/>'
+    '<path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m2 2 20 20"/></svg>'
+)
+
+
+def secret_input(name: str, ident: str, label: str, focus: bool) -> str:
+    """A masked input with a show/hide eye (the eye needs the page script; masked without)."""
+    return (
+        f'<div class="box"><input type="password" id="{ident}" name="{name}" required'
+        f'{" autofocus" if focus else ""} autocomplete="off" autocapitalize="off" '
+        'autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore '
+        f'aria-label="{label}" placeholder="Paste or type">'
+        f'<button type="button" class="eye" data-for="{ident}" aria-pressed="false" '
+        f'aria-label="Show value">{EYE}</button></div>'
+    )
+
+
 def page(body: str, status: int = 200) -> HTMLResponse:
     text = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">'
         f"<title>Secret link</title><style>{STYLE}</style></head>"
-        f'<body><main class="card">{body}</main></body></html>'
+        f'<body><main class="card">{body}</main><script>{SCRIPT}</script></body></html>'
     )
     return HTMLResponse(text, status, headers=PAGE_HEADERS)
 
@@ -339,15 +406,20 @@ def form_page(d: SecretDrop, host: str, error: str = "") -> HTMLResponse:
     note = f'<p class="note">{html.escape(d.note)}</p>' if d.note else ""
     err = f'<p class="err">{html.escape(error)}</p>' if error else ""
     left = max(1, int((d.expires_at - now()).total_seconds() // 60))
+    if d.fields:  # names are NAME-checked, safe in attributes
+        inputs = "".join(
+            f'<label for="f{i}"><code>{f}</code> =</label>' + secret_input(f, f"f{i}", f, i == 0)
+            for i, f in enumerate(d.fields)
+        )
+        what = "The values are"
+    else:
+        inputs, what = secret_input("value", "v", "Secret value", True), "The value is"
     return page(
         f"<h1>{KEY_ICON}<span><code>{html.escape(d.name)}</code> for "
         f"{html.escape(host)}</span></h1>{note}"
-        '<form method="post" autocomplete="off">'
-        '<input type="password" name="value" required autofocus autocomplete="off" '
-        'autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore '
-        'data-lpignore="true" data-bwignore aria-label="Secret value" placeholder="Paste or type">'
+        f'<form method="post" autocomplete="off">{inputs}'
         f'{err}<button type="submit">Send to the assistant</button></form>'
-        f'<p class="small">Works once, closes in {left} min. The value is stored encrypted, '
+        f'<p class="small">Works once, closes in {left} min. {what} stored encrypted, '
         "never shown in the chat, and wiped after use.</p>"
     )
 
@@ -376,24 +448,34 @@ async def drop_page(token: str, request: Request, s: Session = Depends(get_db)):
 
 
 @router.post("/drop/{token}", response_class=HTMLResponse)
-async def drop_submit(
-    token: str, request: Request, value: str = Form(""), s: Session = Depends(get_db)
-):
-    # the value is checked here, not by the form model: a 422 would echo it back
+async def drop_submit(token: str, request: Request, s: Session = Depends(get_db)):
+    # values are checked here, not by a form model: a 422 would echo them back
     d = open_drop(request, s, token)
     if not d:
         return GONE
     h = s.get(Host, d.host_id)
-    if not value:
-        return form_page(d, h.name, "Type the value first.")
-    if len(value) > VALUE_MAX:
-        return form_page(d, h.name, f"Too long (max {VALUE_MAX} characters).")
+    form = await request.form()
+    if d.fields:
+        values = {f: v if isinstance(v := form.get(f), str) else "" for f in d.fields}
+        if missing := [f for f, v in values.items() if not v]:
+            return form_page(d, h.name, f"Fill in every field (missing: {', '.join(missing)}).")
+        if any(len(v) > VALUE_MAX for v in values.values()):
+            return form_page(d, h.name, f"Too long (max {VALUE_MAX} characters per field).")
+        value = json.dumps(values)
+    else:
+        value = v if isinstance(v := form.get("value"), str) else ""
+        if not value:
+            return form_page(d, h.name, "Type the value first.")
+        if len(value) > VALUE_MAX:
+            return form_page(d, h.name, f"Too long (max {VALUE_MAX} characters).")
     d.ciphertext = seal(request.app.state.drop_key, d.id, value)
     d.status, d.filled_at = "filled", now()
     thread = s.get(Thread, d.thread_id) if d.thread_id else None
     if not thread or thread.host_id != h.id:
         thread = inbox(request, s, h)
     text = f"🔑 Secret <b>{html.escape(d.name)}</b> received"
+    if d.fields:
+        text += " (" + ", ".join(f"<code>{f}</code>" for f in d.fields) + ")"
     m = Message(
         host_id=h.id,
         direction="out",
