@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""A prompt for later: the node types `[later] <prompt>` into the session at that time, once.
+
+  hub-later <when> "<prompt>"        when: HH:MM, YYYY-MM-DD HH:MM, +30m, +2h, +1h30m or +1d;
+                                     prints l<id> and the time
+  hub-later <when> -                 prompt on stdin
+  hub-later list                     waiting prompts: id, time, prompt
+  hub-later cancel l<id>
+
+Times are the node's local timezone; HH:MM already past means tomorrow. Kept in the node's
+data dir, so they survive session and node restarts. One whose time passed while the node was
+down is typed as soon as it is back, as `[later] (late, due 13:00) <prompt>`.
+"""
+
+import os
+import re
+import sys
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from _hub import get, post, text_arg  # noqa: E402
+
+USAGE = 'usage: hub-later <HH:MM | YYYY-MM-DD HH:MM | +30m> "<prompt>" | list | cancel l<id>'
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def parse(argv: list[str]) -> tuple[str, dict]:
+    """("list", {}), ("cancel", {"id": "l3"}) or ("add", {"when", "prompt"})."""
+    if argv == ["list"]:
+        return "list", {}
+    if argv[:1] == ["cancel"]:
+        if len(argv) != 2 or not re.fullmatch(r"l\d+", argv[1]):
+            sys.exit("hub-later: cancel takes one id, e.g. hub-later cancel l3")
+        return "cancel", {"id": argv[1]}
+    if len(argv) >= 3 and DATE.match(argv[0]):  # date and time as two words
+        argv = [f"{argv[0]} {argv[1]}", *argv[2:]]
+    if len(argv) != 2:
+        sys.exit(USAGE)
+    prompt = text_arg(argv[1])
+    if not prompt.strip():
+        sys.exit("hub-later: empty prompt")
+    return "add", {"when": argv[0], "prompt": prompt}
+
+
+def shown(at: str, now: datetime | None = None) -> str:
+    when = datetime.fromisoformat(at)
+    now = now or datetime.now(when.tzinfo)
+    return when.strftime("%H:%M today" if when.date() == now.date() else "%a %Y-%m-%d %H:%M")
+
+
+def rows(items: list[dict], now: datetime | None = None) -> list[str]:
+    return [f"{i['id']:<4} {shown(i['at'], now):<20} {i['prompt']}" for i in items]
+
+
+if __name__ == "__main__":
+    cmd, body = parse(sys.argv[1:])
+    if cmd == "list":
+        print("\n".join(rows(get("/later"))) or "nothing waiting")
+    elif cmd == "cancel":
+        print(f"{post(f'/later/{body["id"]}/cancel', {})['id']} cancelled")
+    else:
+        item = post("/later", body)
+        print(f"{item['id']} at {shown(item['at'])}")

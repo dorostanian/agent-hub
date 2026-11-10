@@ -63,6 +63,8 @@ class Config:
     work_dir: Path | None = None
     # the root helper's socket (hub-root), when one is installed on this host
     root_socket: Path | None = None
+    # hub-later's timed prompts (later.json); None: off (tests)
+    later_file: Path | None = None
 
 
 def load() -> Config:
@@ -141,4 +143,5 @@ def load() -> Config:
         account_state=ROOT / "data" / "account.json",
         work_dir=Path(os.path.expanduser(work)),
         root_socket=Path(os.getenv("ROOT_HELPER_SOCKET", "/var/run/agent-hub-root.sock")),
+        later_file=ROOT / "data" / "later.json",
     )

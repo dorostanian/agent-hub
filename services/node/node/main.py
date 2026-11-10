@@ -35,6 +35,7 @@ from . import (
     job_schedule,
     job_settings,
     knowledge,
+    later,
     providers,
     restart,
     root_helper,
@@ -162,6 +163,11 @@ class WorkIn(BaseModel):
     title: str
     prompt: str
     reply_to: int | None = None
+
+
+class LaterIn(BaseModel):
+    when: str
+    prompt: str
 
 
 class FactIn(BaseModel):
@@ -589,6 +595,17 @@ class Node:
             return
         for job, line in await asyncio.to_thread(self.work.tick):
             self.spawn(self.send({"id": job.get("reply_to"), "delivery": None}, line, ""))
+
+    async def later_tick(self, state: str) -> None:
+        """Type the hub-later prompts whose time came, oldest first; each leaves later.json only
+        once typed, so one the pane could not take (no session, messages still waiting) is
+        typed on a later round, after a node restart too."""
+        path = self.cfg.later_file
+        if not path or self.backlog or (state == "unknown" and not self.cfg.inbox_log):
+            return
+        for item in await asyncio.to_thread(later.due, path):
+            await self.inject(later.line(item), "")
+            await asyncio.to_thread(later.cancel, path, item["id"])
 
     def session_file(self) -> Path | None:
         """The transcript of the pane's agent CLI process, else the newest one."""
@@ -1555,6 +1572,7 @@ class Node:
                     await self.client.post("/heartbeat")
                     last_post = time.monotonic()
                 await self.after_compact(snap["master_state"])
+                await self.later_tick(snap["master_state"])
                 if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
                     await self.enroll()
                 await self.watch_knowledge()
@@ -1798,6 +1816,29 @@ class Node:
             if job is None:
                 raise HTTPException(404, f"no job {jid}")
             return job
+
+        def later_file() -> Path:
+            if not self.cfg.later_file:
+                raise HTTPException(404, "hub-later is off on this node")
+            return self.cfg.later_file
+
+        @api.get("/later")
+        async def later_list():
+            return await asyncio.to_thread(later.listing, later_file())
+
+        @api.post("/later")
+        async def later_add(body: LaterIn):
+            try:
+                return await asyncio.to_thread(later.add, later_file(), body.when, body.prompt)
+            except ValueError as e:
+                raise HTTPException(400, str(e)) from None
+
+        @api.post("/later/{lid}/cancel")
+        async def later_cancel(lid: str):
+            item = await asyncio.to_thread(later.cancel, later_file(), lid)
+            if item is None:
+                raise HTTPException(404, f"no timed prompt {lid}")
+            return item
 
         k, d = knowledge, lambda: (self.cfg.memory_dir, self.cfg.knowledge_dir)
 

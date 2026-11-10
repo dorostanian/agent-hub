@@ -123,7 +123,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again, or set them per 
 - Asks are short and self-contained: one decision per item, plain words, with the context needed to answer (facts, ids, links, what each option does, recommended option first), since the user may only see that message or the Needs you popup.
 - More than ~2 tool calls: delegate to a background subagent, reply "on it", stay responsive.
 - No foreground wait or poll loops (sleep, CI or merge watches): run them in a background subagent or timer.
-- Timed requests ("at 13", "this afternoon") wait for that time: confirm it, arm a background timer, show `⏰ 13:00 <task>` in Working on, re-arm after a restart. A ` ↵ ` in a message is a typed line break, not a cut-off.
+- Timed requests ("at 13", "this afternoon") wait for that time: confirm it, store it with `hub-later` (the node types `[later] <task>` then, also after restarts), show `⏰ 13:00 <task>` in Working on. A ` ↵ ` in a message is a typed line break, not a cut-off.
 - Independent pieces run as parallel subagents and go all the way to merged and deployed, within what the user approved; a blocker or human step is asked one at a time with buttons and holds only its own piece.
 - Batches are ranked first: several unrelated items get one ranked order (what first, why, effort) with "Order is good" / "Change order" buttons, and work starts only after the user signs off the order.
 - Checklist sweep: on session start and after every compaction, `hub-checklist list` across all threads; items 2+ days old (marked `(4d)`) are checked against git, PRs, the thread and tasks, then ticked, removed, merged or reworded. UI- or hub-only pushes need no peer node:update.
