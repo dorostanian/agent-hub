@@ -38,6 +38,7 @@ from . import (
     providers,
     restart,
     root_helper,
+    statusline,
     sysstat,
     tmux,
     work,
@@ -1131,6 +1132,17 @@ class Node:
         except OSError as e:
             log.warning("agent spawn hook not installed: %s", e)
 
+    def install_statusline(self) -> None:
+        """Put bin/statusline-usage in front of the agent CLI's status line (once per start), so
+        the plan usage reaches the hub on every host."""
+        if not self.cfg.claude_settings or not self.cfg.usage_file:
+            return
+        try:
+            if statusline.install(self.cfg.claude_settings):
+                log.info("status line usage wrapper installed in %s", self.cfg.claude_settings)
+        except OSError as e:
+            log.warning("status line usage wrapper not installed: %s", e)
+
     async def apply_effort(
         self,
         main: str | None,
@@ -1837,6 +1849,7 @@ class Node:
 
     async def run(self) -> None:
         await asyncio.to_thread(self.install_agent_hook)
+        await asyncio.to_thread(self.install_statusline)
         server = uvicorn.Server(
             uvicorn.Config(
                 self.local_api(), host="127.0.0.1", port=self.cfg.port, log_level="warning"

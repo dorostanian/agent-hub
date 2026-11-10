@@ -253,16 +253,16 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 
 The CLI status line gets the session as JSON on stdin, with the plan's 5-hour and weekly usage (used %, reset time) for subscription logins once the first reply came in. `bin/statusline-usage` saves those two windows to `USAGE_FILE`, then runs your own status line command with the same input, so the status line looks as before. The node sends the file with its system stats every 30 s.
 
-To enable it on a host, wrap the status line command in the agent CLI's user settings file, with the current command as the wrapper's arguments:
+The node sets this up itself at start, in the agent CLI's user settings file (`CLAUDE_SETTINGS`): a status line command is wrapped as `statusline-usage sh -c '<your command>'`, so it shows as before; without one the wrapper runs alone and prints nothing. A command that already runs `statusline-usage` (such as a hand-made one) is left alone, and the old file is kept as `settings.json.agent-hub.bak`. The result looks like this:
 
 ```json
 "statusLine": {
   "type": "command",
-  "command": "/path/to/agent-hub/services/node/bin/statusline-usage bash \"/path/to/your-statusline.sh\""
+  "command": "/path/to/agent-hub/services/node/bin/statusline-usage sh -c 'bash \"/path/to/your-statusline.sh\"'"
 }
 ```
 
-Without a status line of your own, give the wrapper no arguments (it then prints nothing). Once the node runs this version, nothing needs a restart: the file is written the next time any session on the host draws its status line, so the numbers are for the login, not only the assistant's session. Until then, or with an API key login, the chip and the line stay hidden.
+Once the node runs this version, nothing else needs a restart: the file is written the next time any session on the host draws its status line, so the numbers are for the login, not only the assistant's session. Until then, or with an API key login, the chip and the line stay hidden.
 
 ### Daily budget
 
