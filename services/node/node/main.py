@@ -242,7 +242,7 @@ class SecretTakeIn(BaseModel):
 class CheckAddIn(BaseModel):
     texts: list[str]
     message_id: int | None = None
-    kind: str = "robot"
+    kind: str | None = None
 
 
 class CheckEditIn(BaseModel):

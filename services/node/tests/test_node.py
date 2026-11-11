@@ -714,7 +714,7 @@ def test_hub_notify_ticks_and_adds_in_the_messages_thread(monkeypatch, capsys):
         ("/notify", {"html": "🛠 tests pass, deploy next", "voice": False, "reply_to": 3}),
         ("/threads/4/checklist/12", {"status": "done"}),
         ("/threads/4/checklist/99", {"status": "done"}),
-        ("/threads/4/checklist", {"texts": ["Deploy hub"], "message_id": 9, "kind": "robot"}),
+        ("/threads/4/checklist", {"texts": ["Deploy hub"], "message_id": 9, "kind": None}),
     ]
     out, err = capsys.readouterr()
     assert out == "9\n"
@@ -733,7 +733,7 @@ def test_hub_notify_ticks_and_adds_in_the_messages_thread(monkeypatch, capsys):
     assert calls[1:] == [
         (
             "/threads/4/checklist",
-            {"texts": ["Pay", "Deploy hub"], "message_id": 9, "kind": "robot"},
+            {"texts": ["Pay", "Deploy hub"], "message_id": 9, "kind": None},
         ),
         ("/threads/4/checklist/15", {"status": "working"}),
         ("/threads/4/checklist/20", {"status": "working"}),
@@ -2561,7 +2561,7 @@ def test_local_api_threads(tmp_path):
         ("PUT", pins, "", {"ids": [8, 7]}),
         ("DELETE", f"{pins}/7", "", None),
         ("DELETE", pins, "", None),
-        ("POST", checks, "", {"texts": ["Fix CI"], "message_id": None, "kind": "robot"}),
+        ("POST", checks, "", {"texts": ["Fix CI"], "message_id": None, "kind": None}),
         (
             "PUT",
             f"{checks}/9",
@@ -3049,7 +3049,7 @@ def test_hub_checklist():
     assert hc.run(hc.parse(["edit", "t5", "c3", "Fix CI on main"])) == ["t5 Hub: c3 edited"]
     assert hc.run(hc.parse(["doing", "t5", "c3"])) == [f"t5 Hub: c3 in progress {left}"]
     assert calls == [
-        ("/threads/5/checklist", {"texts": ["fix CI"], "message_id": None, "kind": "robot"}),
+        ("/threads/5/checklist", {"texts": ["fix CI"], "message_id": None, "kind": None}),
         ("/threads/5/checklist/3", {"status": "done"}),
         ("/threads/5/checklist/4", {"status": "done"}),
         ("/threads/5/checklist/4", {"status": "open"}),
