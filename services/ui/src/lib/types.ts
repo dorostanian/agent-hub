@@ -197,6 +197,8 @@ export type ChecklistItem = {
   status: ChecklistStatus;
   /** status is done (older hubs send only this) */
   done: boolean;
+  /** an open item flagged as waiting on something: the reason (null: not flagged) */
+  blocked?: string | null;
   /** who added it */
   by: 'user' | 'assistant';
   /** the message it came from */

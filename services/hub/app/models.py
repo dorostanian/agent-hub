@@ -138,7 +138,9 @@ class ChecklistItem(Base):
     steps), kept by the assistant and the user, shown in the thread's side panel. status: open,
     done, dismissed (the user put it aside) or working (the user tapped Work on this; the
     assistant ticks it done when finished); by: "user" or "assistant", who added it;
-    message_id: the message it came from; done_at: when it was ticked (None unless done)."""
+    message_id: the message it came from; done_at: when it was ticked (None unless done);
+    blocked: an open item flagged as waiting on something (the user, someone else, a missing
+    prerequisite), the short reason; None when not flagged."""
 
     __tablename__ = "thread_checklist"
 
@@ -150,6 +152,7 @@ class ChecklistItem(Base):
     message_id: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     done_at: Mapped[datetime | None] = mapped_column(DateTime)
+    blocked: Mapped[str | None] = mapped_column(String(200))
 
 
 class Delivery(Base):

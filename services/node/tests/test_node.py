@@ -2559,7 +2559,12 @@ def test_local_api_threads(tmp_path):
         ("DELETE", f"{pins}/7", "", None),
         ("DELETE", pins, "", None),
         ("POST", checks, "", {"texts": ["Fix CI"], "message_id": None}),
-        ("PUT", f"{checks}/9", "", {"text": None, "status": "dismissed", "done": None}),
+        (
+            "PUT",
+            f"{checks}/9",
+            "",
+            {"text": None, "status": "dismissed", "done": None, "blocked": None},
+        ),
         ("DELETE", checks, "status=dismissed", None),
         ("DELETE", f"{checks}/9", "", None),
     ]
@@ -3056,6 +3061,35 @@ def test_hub_checklist():
     ]
     with pytest.raises(SystemExit, match="201 chars"):
         hc.run(hc.parse(["add", "t5", "x" * 201]))
+
+
+def test_hub_checklist_flag_unflag():
+    hc = load_script("hub-checklist")
+    items = [
+        {"id": 3, "text": "Push", "status": "open", "blocked": "waiting for Amin: approve push"},
+        {"id": 4, "text": "Deploy", "status": "open", "blocked": None},
+    ]
+    t = {"id": 5, "title": "Hub", "checklist": items}
+    calls = []
+    hc.get = lambda path: [t]
+    hc.post = lambda path, body: calls.append((path, body)) or t
+    assert hc.run(hc.parse(["list", "t5"])) == [
+        "c3 [!] Push (waiting: waiting for Amin: approve push)",
+        "c4 [ ] Deploy",
+    ]
+    assert hc.run(hc.parse(["flag", "t5", "c4", " waiting for\n Moe review "])) == [
+        "t5 Hub: c4 flagged (2 open (1 flagged))"
+    ]
+    assert hc.run(hc.parse(["unflag", "t5", "c3", "c4"])) == [
+        "t5 Hub: c3 c4 unflagged (2 open (1 flagged))"
+    ]
+    assert calls == [
+        ("/threads/5/checklist/4", {"blocked": "waiting for Moe review"}),
+        ("/threads/5/checklist/3", {"blocked": ""}),
+        ("/threads/5/checklist/4", {"blocked": ""}),
+    ]
+    with pytest.raises(SystemExit, match="empty reason"):
+        hc.run(hc.parse(["flag", "t5", "c4", " "]))
 
 
 def test_hub_checklist_list_marks_old_items():

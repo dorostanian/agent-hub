@@ -22,6 +22,11 @@ and in progress items only; an item in progress cannot be dismissed, finish it w
                                                    progress)
   hub-checklist restore t<id> c<id> [c<id> ...]    open dismissed items again
   hub-checklist clear-dismissed t<id>              delete every dismissed item of the thread
+  hub-checklist flag t<id> c<id> "<reason>"        flag an open item as waiting on something
+                                                   [!], e.g. "waiting for Amin: approve push";
+                                                   one in progress goes back to open; doing
+                                                   clears the flag
+  hub-checklist unflag t<id> c<id> [c<id> ...]     clear the flag
   hub-checklist edit t<id> c<id> "<text>"          reword an item
   hub-checklist rm t<id> c<id> [c<id> ...]         remove items (added by mistake, obsolete)
 """
@@ -85,6 +90,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
         c.add_argument("ids", type=item_arg, nargs="+")
     clear = sub.add_parser("clear-dismissed")
     clear.add_argument("thread", type=thread_arg)
+    flag = sub.add_parser("flag")
+    flag.add_argument("thread", type=thread_arg)
+    flag.add_argument("id", type=item_arg)
+    flag.add_argument("reason")
+    unflag = sub.add_parser("unflag")
+    unflag.add_argument("thread", type=thread_arg)
+    unflag.add_argument("ids", type=item_arg, nargs="+")
     edit = sub.add_parser("edit")
     edit.add_argument("thread", type=thread_arg)
     edit.add_argument("id", type=item_arg)
@@ -115,7 +127,9 @@ def stale(c: dict, now: datetime | None = None) -> bool:
 
 
 def item_line(c: dict, now: datetime | None = None) -> str:
-    line = f"c{c['id']} [{MARKS.get(status(c), '?')}] {c['text']}"
+    flagged = c.get("blocked") and status(c) == "open"
+    mark = "!" if flagged else MARKS.get(status(c), "?")
+    line = f"c{c['id']} [{mark}] {c['text']}" + (f" (waiting: {c['blocked']})" if flagged else "")
     return line + (f" ({days_old(c, now)}d)" if stale(c, now) else "")
 
 
@@ -145,7 +159,12 @@ def open_count(t: dict) -> str:
     rows = t["checklist"]
     left = sum(status(c) == "open" for c in rows)
     working = sum(status(c) == "working" for c in rows)
-    return f"{left} open" + (f", {working} in progress" if working else "")
+    flagged = sum(status(c) == "open" and bool(c.get("blocked")) for c in rows)
+    return (
+        f"{left} open"
+        + (f" ({flagged} flagged)" if flagged else "")
+        + (f", {working} in progress" if working else "")
+    )
 
 
 def list_items(a: argparse.Namespace, now: datetime | None = None) -> list[str]:
@@ -198,6 +217,19 @@ def run(a: argparse.Namespace, now: datetime | None = None) -> list[str]:
     if a.cmd == "edit":
         t = post(f"{base}/{a.id}", {"text": a.text})
         return [f"t{t['id']} {t['title']}: c{a.id} edited"]
+    if a.cmd == "flag":
+        reason = " ".join(a.reason.split())
+        if not reason:
+            raise SystemExit("hub-checklist: empty reason")
+        if len(reason) > CHECK_MAX:
+            raise SystemExit(f"hub-checklist: the reason has {len(reason)} chars, max {CHECK_MAX}")
+        t = post(f"{base}/{a.id}", {"blocked": reason})
+        return [f"t{t['id']} {t['title']}: c{a.id} flagged ({open_count(t)})"]
+    if a.cmd == "unflag":
+        for cid in a.ids:
+            t = post(f"{base}/{cid}", {"blocked": ""})
+        ids = " ".join(f"c{i}" for i in a.ids)
+        return [f"t{t['id']} {t['title']}: {ids} unflagged ({open_count(t)})"]
     if a.cmd == "clear-dismissed":
         t = post(f"{base}/clear-dismissed", {})
         return [f"t{t['id']} {t['title']}: dismissed items deleted ({open_count(t)})"]

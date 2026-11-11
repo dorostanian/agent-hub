@@ -604,7 +604,7 @@ async def node_check_edit(
     """hub-checklist done|undo|dismiss|restore|edit: a new status or text for an item."""
     h = node_host(s, name)
     t = own_thread(s, h, tid)
-    return edit_checks(request, s, h, t, [cid], body.text, body.new_status())
+    return edit_checks(request, s, h, t, [cid], body.text, body.new_status(), body.blocked)
 
 
 @router.delete("/threads/{tid}/checklist")
@@ -656,7 +656,12 @@ async def node_context(
         "pins": pins,
         # the open checklist items and the ones in progress (Work on this), oldest first, each
         # `c<id> text` so the assistant can tick it (also on older nodes)
-        "checklist": [f"c{c.id} {c.text}" for c in items if c.status == "open"],
+        # (a flagged one ends with its reason: `(waiting: ...)`)
+        "checklist": [
+            f"c{c.id} {c.text}" + (f" (waiting: {c.blocked})" if c.blocked else "")
+            for c in items
+            if c.status == "open"
+        ],
         "working": [f"c{c.id} {c.text}" for c in items if c.status == "working"],
         # older nodes read one pin
         "pin": "\n".join(p["text"] for p in pins),

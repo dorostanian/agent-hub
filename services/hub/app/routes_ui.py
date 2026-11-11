@@ -586,7 +586,7 @@ async def check_edit(
 ):
     """The user ticks, unticks, dismisses, restores or rewords a checklist item."""
     h, t = pin_thread_host(s, tid)
-    return edit_checks(request, s, h, t, [cid], body.text, body.new_status())
+    return edit_checks(request, s, h, t, [cid], body.text, body.new_status(), body.blocked)
 
 
 @router.post("/threads/{tid}/checklist/{cid}/work")

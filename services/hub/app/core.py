@@ -473,6 +473,7 @@ def check_json(c: ChecklistItem) -> dict:
         "message_id": c.message_id,
         "created_at": iso(c.created_at),
         "done_at": iso(c.done_at),
+        "blocked": c.blocked,
     }
 
 
@@ -550,11 +551,21 @@ def edit_checks(
     ids: list[int],
     text: str | None,
     status: str | None,
+    blocked: str | None = None,
 ) -> dict:
     """Give items a new status (done ticks, open unticks or restores, dismissed puts aside)
     and/or a new text (None leaves it). An item in progress cannot be dismissed (409): the
-    assistant finishes it with done."""
+    assistant finishes it with done. `blocked` flags an open item as waiting on something with
+    that reason (an item in progress goes back to open), "" unflags; a status other than open
+    unflags too (work started on a flagged item clears the flag)."""
     items = [own_check(s, t, cid) for cid in ids]
+    if blocked is not None:
+        blocked = check_text(blocked)
+        if len(blocked) > CHECK_MAX:
+            raise HTTPException(400, f"a flag reason has at most {CHECK_MAX} chars")
+        for c in items:
+            if blocked and (status or c.status) not in ("open", "working"):
+                raise HTTPException(409, f"checklist item c{c.id} is {c.status}, cannot be flagged")
     if text is not None:
         text = check_text(text)
         if not text:
@@ -574,6 +585,12 @@ def edit_checks(
             c.text = text
         if status is not None and status != c.status:
             c.status, c.done_at = status, now() if status == "done" else None
+            if status != "open":
+                c.blocked = None
+        if blocked is not None:
+            c.blocked = blocked or None
+            if blocked and c.status == "working":
+                c.status = "open"
     return pins_changed(request, s, h, t)
 
 
@@ -586,7 +603,7 @@ def work_on_check(
     c = own_check(s, t, cid)
     if c.status != "open":
         raise HTTPException(409, f"checklist item is {c.status}, not open")
-    c.status, c.done_at = "working", None
+    c.status, c.done_at, c.blocked = "working", None, None
     source = f", from #w{c.message_id}" if c.message_id else ""
     line = f"[checklist] work on: {c.text} (c{c.id}{source})"
     shown = f"Work on: {c.text}"

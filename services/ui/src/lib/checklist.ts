@@ -12,6 +12,14 @@ export function checklistOf(t: Pick<Thread, 'checklist'> | undefined): Checklist
   return { open: of('open'), working: of('working'), dismissed: of('dismissed').sort((a, b) => b.id - a.id) };
 }
 
+/** The play button's message to the assistant: the thread's open items, one per line, each
+ * `c<id> text` (max 200 chars), a flagged one with its reason. */
+export function playText(thread: number, open: ChecklistItem[]): string {
+  const n = open.length;
+  const lines = open.map((c) => `c${c.id} ${c.text.slice(0, 200)}${c.blocked ? ` (waiting: ${c.blocked})` : ''}`);
+  return [`[checklist] play t${thread}: ${n} open item${n === 1 ? '' : 's'}`, ...lines].join('\n');
+}
+
 /** One short line, as the hub keeps it. */
 export const checkText = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
 

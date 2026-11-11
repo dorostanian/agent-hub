@@ -1079,6 +1079,46 @@ def test_checklist_dismiss_restore_and_clear(client):
     assert [i["id"] for i in r.json()["checklist"]] == [c]
 
 
+def test_checklist_flag_unflag_and_doing_clears_it(client, app):
+    setup(client)
+    t = new_thread(client, "Hub")
+    url = f"{N}/threads/{t['id']}/checklist"
+    r = client.post(url, json={"texts": ["Push", "Deploy", "Old"]}).json()
+    a, b, c = (i["id"] for i in r["checklist"])
+    assert r["checklist"][0]["blocked"] is None
+    q = app.state.broker.subscribe()
+    r = client.put(f"{url}/{a}", json={"blocked": "  waiting for Amin:\n approve push "}).json()
+    assert (r["checklist"][0]["status"], r["checklist"][0]["blocked"]) == (
+        "open",
+        "waiting for Amin: approve push",
+    )
+    # every device gets it with the thread list
+    [(event, data)] = drain(q)
+    assert event == "threads" and data["threads"][0]["checklist"][0]["blocked"]
+    ctx = client.get(f"{N}/threads/{t['id']}/context", params={"limit": 0}).json()
+    assert ctx["checklist"][0] == f"c{a} Push (waiting: waiting for Amin: approve push)"
+    # work started on a flagged item clears the flag
+    r = client.put(f"{url}/{a}", json={"status": "working"}).json()
+    assert (r["checklist"][0]["status"], r["checklist"][0]["blocked"]) == ("working", None)
+    # a worker hitting a blocker flags its item: back to open with the reason
+    r = client.put(f"{url}/{a}", json={"blocked": "waiting for Moe review"}).json()
+    assert (r["checklist"][0]["status"], r["checklist"][0]["blocked"]) == (
+        "open",
+        "waiting for Moe review",
+    )
+    # unflag
+    r = client.put(f"/api/threads/{t['id']}/checklist/{a}", json={"blocked": ""}).json()
+    assert r["checklist"][0]["blocked"] is None
+    # Work on this clears it as well
+    client.put(f"{url}/{b}", json={"blocked": "missing token"})
+    r = client.post(f"/api/threads/{t['id']}/checklist/{b}/work", json={}).json()
+    assert (r["checklist"][1]["status"], r["checklist"][1]["blocked"]) == ("working", None)
+    # done or dismissed items cannot be flagged; a long reason is refused
+    client.put(f"{url}/{c}", json={"status": "done"})
+    assert client.put(f"{url}/{c}", json={"blocked": "x"}).status_code == 409
+    assert client.put(f"{url}/{a}", json={"blocked": "x" * 201}).status_code == 400
+
+
 def test_checklist_work_on_this(client, app):
     setup(client)
     t = new_thread(client, "Hub")

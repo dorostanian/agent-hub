@@ -248,6 +248,7 @@ class CheckEditIn(BaseModel):
     text: str | None = None
     status: str | None = None
     done: bool | None = None
+    blocked: str | None = None
 
 
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:

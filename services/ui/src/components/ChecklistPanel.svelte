@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { ChevronDown, Dot, EyeOff, ListChecks, PanelRightClose, Play, Plus, RefreshCw, RotateCcw, Trash2, X } from '@lucide/svelte';
+  import { ChevronDown, Dot, EyeOff, Flag, ListChecks, LoaderCircle, PanelRightClose, Play, Plus, RotateCcw, Trash2, X } from '@lucide/svelte';
   import type { Component } from 'svelte';
-  import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, refreshChecklist, store, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
-  import { checklistOf, checkText } from '../lib/checklist';
+  import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, send, store, toast, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
+  import { checklistOf, checkText, playText } from '../lib/checklist';
   import { inFlight } from '../lib/status';
   import type { ChecklistItem, ChecklistStatus } from '../lib/types';
   import { clock } from '../lib/util';
@@ -49,13 +49,15 @@
   const setStatus = (c: ChecklistItem, status: ChecklistStatus) => host && thread && editCheck(host.name, thread.id, c.id, { status });
   const remove = (c: ChecklistItem) => host && thread && deleteCheck(host.name, thread.id, c.id);
   const clear = () => host && thread && clearDismissed(host.name, thread.id);
-  // the refresh button: checklist and status fetched from the hub again, spinning meanwhile
-  let refreshing = $state(false);
-  async function refresh() {
-    if (!host || refreshing) return;
-    refreshing = true;
-    await refreshChecklist(host.name);
-    refreshing = false;
+  // the play button: the open items go to the assistant as one message in this thread
+  // ("[checklist] play t<id>: ..."); it starts workers on them and flags what it cannot do
+  let playing = $state(false);
+  function play() {
+    if (!thread || playing || !list.open.length) return;
+    send(playText(thread.id, list.open));
+    toast('Sent to assistant');
+    playing = true;
+    setTimeout(() => (playing = false), 1500);
   }
 
   async function leave(c: ChecklistItem, call: () => Promise<unknown>) {
@@ -100,10 +102,17 @@
         <EyeOff size={14} strokeWidth={1.75} class="mt-px shrink-0 text-mute/50" />
       {:else if c.status === 'working'}
         <Play size={14} strokeWidth={1.75} class="mt-px shrink-0 text-accent/70" />
+      {:else if c.blocked}
+        <Flag size={13} strokeWidth={1.75} class="mt-px shrink-0 text-busy/80" data-check-flag />
       {:else}
         <Dot size={14} strokeWidth={3} class="mt-px shrink-0 text-mute/70" />
       {/if}
-      <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {c.status === 'dismissed' ? 'text-mute' : ''}">{c.text}</span>
+      <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {c.status === 'dismissed' ? 'text-mute' : ''}">
+        {c.text}
+        {#if c.blocked && c.status === 'open'}
+          <span class="mt-0.5 block text-[10.5px] text-busy" data-check-blocked>{c.blocked}</span>
+        {/if}
+      </span>
       <span class="-my-0.5 flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
         {#each acts[c.status] ?? [] as a (a.label)}
           <button
@@ -162,9 +171,11 @@
         {/if}
       </div>
     </div>
-    <button class="rounded-md p-1 text-mute/70 hover:bg-line/50 hover:text-ink disabled:opacity-60" onclick={refresh} disabled={refreshing} title="Refresh checklist" aria-label="Refresh checklist" data-checklist-refresh>
-      <RefreshCw size={13} strokeWidth={1.75} class={refreshing ? 'animate-spin' : ''} />
-    </button>
+    {#if thread}
+      <button class="rounded-md p-1 text-mute/70 hover:bg-line/50 hover:text-accent disabled:opacity-50" onclick={play} disabled={playing || !list.open.length} title="Run checklist" aria-label="Run checklist" data-checklist-play>
+        {#if playing}<LoaderCircle size={13} strokeWidth={1.75} class="animate-spin" />{:else}<Play size={13} strokeWidth={1.75} />{/if}
+      </button>
+    {/if}
     <button class="rounded-md p-1 text-mute hover:bg-line/50" onclick={close} title={sheet ? 'Close' : 'Collapse panel'} aria-label={sheet ? 'Close panel' : 'Collapse panel'}>
       {#if sheet}<X size={15} />{:else}<PanelRightClose size={15} strokeWidth={1.75} />{/if}
     </button>

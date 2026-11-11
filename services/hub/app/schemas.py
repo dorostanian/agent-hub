@@ -124,11 +124,13 @@ class CheckAddIn(BaseModel):
 
 class CheckEditIn(BaseModel):
     """A checklist item's new status (open, done, dismissed, working) and/or text; a field left
-    out stays. `done` (older nodes): true is status done, false open."""
+    out stays. `done` (older nodes): true is status done, false open. `blocked`: flag the item
+    as waiting on something with this reason (an empty string unflags)."""
 
     text: str | None = Field(default=None, max_length=1000)
     status: Literal["open", "done", "dismissed", "working"] | None = None
     done: bool | None = None
+    blocked: str | None = Field(default=None, max_length=1000)
 
     def new_status(self) -> str | None:
         if self.status is not None:
