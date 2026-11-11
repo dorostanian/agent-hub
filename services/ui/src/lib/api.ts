@@ -157,6 +157,8 @@ export const api = {
   putMute: (host: string, muted: boolean) => req<string[]>('PUT', '/api/push/mutes', { host, muted }),
   hidden: () => req<string[]>('GET', '/api/settings/hidden'),
   putHidden: (host: string, hidden: boolean) => req<string[]>('PUT', '/api/settings/hidden', { host, hidden }),
+  putDisplayName: (host: string, display_name: string) =>
+    req<{ display_name: string | null }>('PUT', `/api/hosts/${encodeURIComponent(host)}/display-name`, { display_name }),
   pushTest: (device_id: string) =>
     req<{ ok: boolean; status: number | null }>('POST', '/api/push/test', { device_id }),
   pushDevices: () =>

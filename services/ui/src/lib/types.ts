@@ -51,6 +51,7 @@ export type Command = {
 
 export type Host = {
   name: string;
+  display_name?: string | null; // set by renaming in the app; routing keeps `name`
   online: boolean;
   last_seen: string | null;
   master_state: string;

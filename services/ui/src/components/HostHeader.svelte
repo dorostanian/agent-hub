@@ -2,6 +2,7 @@
   import { Bot, Check, ChevronDown, Clock, ListChecks, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
   import { currentHost, store, toggleChecklist, toggleSidebar, toggleTheme, viewOf } from '../lib/store.svelte';
   import { checklistOf } from '../lib/checklist';
+  import { hostLabel } from '../lib/sidebar';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
   import { clock, elapsed } from '../lib/util';
   import { hostState, levelTone, needsYouCount, processCounts, shortModel } from '../lib/effort';
@@ -57,7 +58,7 @@
              md and up: the wrappers dissolve (contents) into one line as before -->
         <div class="flex flex-col gap-1 md:flex-row md:items-center md:gap-2">
           <div class="flex min-w-0 items-center gap-1.5 sm:gap-2 md:contents">
-            <h1 class="max-w-[40vw] min-w-0 truncate text-[14px] font-semibold tracking-tight">{host.name}</h1>
+            <h1 class="max-w-[40vw] min-w-0 truncate text-[14px] font-semibold tracking-tight" title={host.display_name ? host.name : undefined}>{hostLabel(host)}</h1>
             <StatePill state={st} online={host.online} {line} needsYou={needsYouCount(host)} />
             {#if acct}
               <!-- which subscription runs it: B = the backup after A hit its usage limit; never shrinks -->

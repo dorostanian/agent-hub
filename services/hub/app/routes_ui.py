@@ -76,6 +76,7 @@ from .schemas import (
     PinOrderIn,
     PrefsIn,
     ReadIn,
+    RenameIn,
     RunIn,
     SendIn,
     StatusDismissIn,
@@ -877,6 +878,19 @@ async def put_prefs(name: str, body: PrefsIn, request: Request, s: Session = Dep
     enqueue(request, s, h, {"cmd": "prefs", "prefs": h.prefs})
     publish_host(request, s, h)
     return h.prefs
+
+
+@router.put("/hosts/{name}/display-name")
+async def put_display_name(
+    name: str, body: RenameIn, request: Request, s: Session = Depends(get_db)
+):
+    """Rename an assistant in the app only; the name (routing, hub-send, peers) stays. Empty
+    resets to the name."""
+    h = get_host(s, name)
+    h.display_name = body.display_name.strip() or None
+    s.commit()
+    publish_host(request, s, h)
+    return {"display_name": h.display_name}
 
 
 @router.post("/messages/{mid}/answer")

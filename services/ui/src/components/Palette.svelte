@@ -3,6 +3,7 @@
   import { Bot, Hash, Monitor, Search } from '@lucide/svelte';
   import { api, type SearchHit } from '../lib/api';
   import { hostState } from '../lib/effort';
+  import { hostLabel } from '../lib/sidebar';
   import { hitPlace, nextScope, type PaletteScope } from '../lib/search';
   import { currentHost, isTouch, openHit, runCommand, select, setView, store, toast } from '../lib/store.svelte';
   import { clock } from '../lib/util';
@@ -41,7 +42,7 @@
       });
     if (store.palette === 'all') {
       store.hosts.forEach((h, i) =>
-        out.push({ key: `h:${h.name}`, group: 'Assistants', label: h.name, hint: `${hostState(h)}${i < 9 ? ` · ⌘${i + 1}` : ''}`, kind: 'host', run: () => select(h.name) }),
+        out.push({ key: `h:${h.name}`, group: 'Assistants', label: hostLabel(h), hint: `${hostState(h)}${i < 9 ? ` · ⌘${i + 1}` : ''}`, kind: 'host', run: () => select(h.name) }),
       );
       if (host)
         for (const t of store.threads[host.name] ?? [])

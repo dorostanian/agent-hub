@@ -5,6 +5,7 @@
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
   import { LABELS, forwardText, mergeAnswers, messageText, msgRef, nextAnswer, placeMenu, type Answer, type MenuAction } from '../lib/msgmenu';
   import { answersTo } from '../lib/receipts';
+  import { hostLabel } from '../lib/sidebar';
   import { addPin, goToMessage, moveMessage, newThread, select, store, toast, viewOf } from '../lib/store.svelte';
   import { clock, copy } from '../lib/util';
   import { toggleRead } from '../lib/player.svelte';
@@ -238,7 +239,7 @@
         <button role="menuitem" class={row} onclick={() => forward(h.name)}>
           <span class="size-1.5 shrink-0 rounded-full {h.online ? 'bg-idle' : 'bg-mute/40'}"></span>
           <span class="min-w-0 flex-1 truncate">
-            {h.name}
+            {hostLabel(h)}
             {#if h.description}<span class="ml-1 text-[11px] text-mute">· {h.description}</span>{/if}
           </span>
         </button>

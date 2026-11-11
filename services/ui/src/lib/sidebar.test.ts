@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isSidebarShortcut, loadSidebarHidden, saveSidebarHidden } from './sidebar.ts';
+import { hostLabel, isSidebarShortcut, loadSidebarHidden, saveSidebarHidden } from './sidebar.ts';
 
 const key = (k: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({
   key: k,
@@ -44,4 +44,11 @@ test('storage errors are swallowed', () => {
   // no localStorage in node: reads say shown, writes do nothing
   assert.equal(loadSidebarHidden(), false);
   assert.doesNotThrow(() => saveSidebarHidden(true));
+});
+
+test('hostLabel shows the display name, falls back to the name', () => {
+  assert.equal(hostLabel({ name: 'amin', display_name: 'MacBook' }), 'MacBook');
+  assert.equal(hostLabel({ name: 'amin', display_name: null }), 'amin');
+  assert.equal(hostLabel({ name: 'amin', display_name: '' }), 'amin');
+  assert.equal(hostLabel({ name: 'amin' }), 'amin');
 });

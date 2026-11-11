@@ -316,6 +316,10 @@ class PeersIn(BaseModel):
     allow: dict[str, bool | None] | None = None
 
 
+class RenameIn(BaseModel):
+    display_name: str = Field(max_length=100)
+
+
 class HiddenIn(BaseModel):
     host: str = Field(min_length=1, max_length=100)
     hidden: bool

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Clock, Cpu, Eye, EyeOff, Keyboard, Command, MemoryStick, Moon, PanelLeftClose, RotateCw, SquareTerminal, Sun, Hourglass } from '@lucide/svelte';
+  import { Battery, BatteryCharging, Bell, Bot, BellOff, Check, ChevronDown, Clock, Cpu, Eye, EyeOff, Keyboard, Pencil, Command, MemoryStick, Moon, PanelLeftClose, RotateCw, SquareTerminal, Sun, Hourglass } from '@lucide/svelte';
   import { hostState, processCounts } from '../lib/effort';
   import { hostLine, stateDot, workAgents } from '../lib/status';
-  import { select, sidebarHosts, store, toggleHidden, toggleMute, toggleSidebar, toggleTheme } from '../lib/store.svelte';
+  import { hostLabel } from '../lib/sidebar';
+  import { renameHost, select, sidebarHosts, store, toggleHidden, toggleMute, toggleSidebar, toggleTheme } from '../lib/store.svelte';
   import { batteryTone, isStale, systemTitle, tone } from '../lib/system';
   import AppIcon from './AppIcon.svelte';
   import Logo from './Logo.svelte';
@@ -54,13 +55,13 @@
       >
         <button class="flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-1 pl-2.5 text-left" onclick={() => select(h.name)}>
           <span class="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-[11px] font-semibold text-accent uppercase ring-1 ring-line">
-            {h.name.slice(0, 2)}
+            {hostLabel(h).slice(0, 2)}
             <span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-panel {stateDot(st)}"></span>
           </span>
           <span class="min-w-0 flex-1">
             <!-- the stats wrap under the name when the sidebar is too narrow for both -->
             <span class="flex flex-wrap items-center gap-x-1.5">
-              <span class="max-w-full min-w-0 truncate text-[12.5px] font-medium">{h.name}</span>
+              <span class="max-w-full min-w-0 truncate text-[12.5px] font-medium" title={h.display_name ? h.name : undefined}>{hostLabel(h)}</span>
               {#if h.system}
                 {@const stale = isStale(h.system, store.now)}
                 <span class="ml-auto flex shrink-0 items-center gap-1.5 font-mono text-[9.5px] tabular-nums" title={systemTitle(h.system, store.now)} data-system>
@@ -99,6 +100,14 @@
           {:else if i < 9}
             <span class="hidden text-[10px] text-mute/70 group-hover:inline md:inline-block md:opacity-0 md:group-hover:opacity-100">⌘{i + 1}</span>
           {/if}
+        </button>
+        <button
+          class="shrink-0 rounded-md p-1.5 text-mute/40 transition-opacity hover:bg-line/50 hover:text-ink md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+          title={`Rename ${h.name} in the app (routing keeps "${h.name}")`}
+          aria-label={`Rename ${h.name}`}
+          onclick={() => renameHost(h.name)}
+        >
+          <Pencil size={13} strokeWidth={1.75} />
         </button>
         <button
           class="shrink-0 rounded-md p-1.5 transition-opacity hover:bg-line/50 hover:text-ink

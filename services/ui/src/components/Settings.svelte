@@ -4,6 +4,7 @@
   import { HOST_TABS, tabState, type HostTab } from '../lib/hostinfo';
   import { loadHubTab, pickHubTab, saveHubTab, visibleHubTabs, type HubTab } from '../lib/hubtabs';
   import { loadHost, loadPeers, panel } from '../lib/settings.svelte';
+  import { hostLabel } from '../lib/sidebar';
   import { store } from '../lib/store.svelte';
   import AppsSettings from './AppsSettings.svelte';
   import EffortSettings from './EffortSettings.svelte';
@@ -161,7 +162,7 @@
                 {panel.host === h.name ? 'border-accent/50 bg-accent-soft font-medium text-accent' : 'border-line text-mute hover:text-ink'}"
               onclick={() => (panel.host = h.name)}
             >
-              <span class="size-1.5 rounded-full {h.online ? 'bg-idle' : 'bg-mute/40'}"></span>{h.name}
+              <span class="size-1.5 rounded-full {h.online ? 'bg-idle' : 'bg-mute/40'}"></span>{hostLabel(h)}
             </button>
           {/each}
         </div>

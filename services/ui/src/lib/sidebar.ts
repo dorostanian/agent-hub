@@ -22,3 +22,6 @@ export function saveSidebarHidden(hidden: boolean) {
 export function isSidebarShortcut(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>): boolean {
   return (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b';
 }
+
+/** What the app shows for an assistant: its display name when renamed, else its name. */
+export const hostLabel = (h: { name: string; display_name?: string | null }) => h.display_name || h.name;

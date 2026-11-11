@@ -472,6 +472,19 @@ export async function toggleHidden(host: string) {
   }
 }
 
+/** Rename an assistant in the app (all devices); empty resets to its name. Routing keeps the name. */
+export async function renameHost(host: string) {
+  const h = store.hosts.find((x) => x.name === host);
+  if (!h) return;
+  const next = prompt(`Rename ${host} (empty resets to "${host}")`, h.display_name ?? '');
+  if (next === null) return;
+  try {
+    h.display_name = (await api.putDisplayName(host, next)).display_name;
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
 /** Tell the hub which host this device is looking at, so it skips pushes for it. */
 /** Tell the hub whether this device has the app visible (and which host is open),
  * so it skips OS pushes for messages that show in-app. */

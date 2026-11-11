@@ -124,6 +124,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
     )
     return {
         "name": h.name,
+        "display_name": h.display_name,
         "online": online,
         "last_seen": iso(h.last_seen),
         "master_state": h.master_state,

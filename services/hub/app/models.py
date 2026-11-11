@@ -37,6 +37,8 @@ class Host(Base):
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
     last_read_id: Mapped[int] = mapped_column(default=0)
     description: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # shown in the app instead of the name (None: the name); routing still uses the name
+    display_name: Mapped[str | None] = mapped_column(String(100))
     # saved reasoning effort {"main", "agents", "codex"?} (None: defaults, never sent)
     effort: Mapped[dict | None] = mapped_column(JSON)
     # effort levels last queued to this host's node ({"main", "agents"}), to skip repeats
