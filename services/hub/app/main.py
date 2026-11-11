@@ -24,7 +24,7 @@ from . import (
     routes_ui,
 )
 from .auth import PinLock, is_https
-from .core import Broker, host_json
+from .core import Broker, host_json, label
 from .hostinfo import MemoryCache
 from .models import Host
 from .push import Pusher
@@ -106,7 +106,10 @@ async def watchdog(app: FastAPI, every: float = 20) -> None:
                     app.state.broker.publish("host", info)
                     if not info["online"]:
                         app.state.pusher.notify(
-                            h.name, "alert", f"{h.name} went offline", "The node stopped reporting."
+                            h.name,
+                            "alert",
+                            f"{label(h)} went offline",
+                            "The node stopped reporting.",
                         )
                 last[h.name] = info["online"]
 

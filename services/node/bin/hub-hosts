@@ -2,7 +2,8 @@
 """List the hosts (assistants) this one can message or hear from: hub-hosts
 
 A host the hub's peer policy allows only one way is marked [send-only] (you can message it, it
-cannot message you) or [receive-only]. Hosts blocked both ways are not listed."""
+cannot message you) or [receive-only]. Hosts blocked both ways are not listed. A host renamed in
+the app shows its app name as (shown as X); hub-send still takes the first column."""
 
 import os
 import sys
@@ -19,7 +20,8 @@ def rows(hosts: list[dict]) -> list[str]:
         desc = h.get("description") or ""
         send, receive = h.get("send", True), h.get("receive", True)
         mode = "[send-only] " if not receive else "[receive-only] " if not send else ""
-        out.append(f"{h['name']:<{width}}  {status:<7}  {mode}{desc}".rstrip())
+        shown = f"(shown as {h['display_name']}) " if h.get("display_name") else ""
+        out.append(f"{h['name']:<{width}}  {status:<7}  {mode}{shown}{desc}".rstrip())
     return out
 
 

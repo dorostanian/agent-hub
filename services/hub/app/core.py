@@ -110,6 +110,11 @@ def get_host(s: Session, name: str, create: bool = False) -> Host:
     return host
 
 
+def label(h: Host) -> str:
+    """The name shown to people: the rename from the app, else the routing name."""
+    return h.display_name or h.name
+
+
 def host_json(s: Session, broker: Broker, h: Host) -> dict:
     unread = s.scalar(
         select(func.count(Message.id)).where(

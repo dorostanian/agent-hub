@@ -208,9 +208,9 @@
       {:else}
         <div class="scroll-thin flex-1 overflow-y-auto border-t border-line px-4 py-4">
           {#if hostState === 'update'}
-            <Notice tone="busy">{host.name} runs an older node that does not report {caps ? WHAT[panel.tab].split(' (')[0] : 'settings'}. Update it on that laptop: <code class="font-mono">task node:update</code>.</Notice>
+            <Notice tone="busy">{hostLabel(host)} runs an older node that does not report {caps ? WHAT[panel.tab].split(' (')[0] : 'settings'}. Update it on that laptop: <code class="font-mono">task node:update</code>.</Notice>
           {:else if hostState === 'off'}
-            <Notice>{host.name} does not report {WHAT[panel.tab]}.</Notice>
+            <Notice>{hostLabel(host)} does not report {WHAT[panel.tab]}.</Notice>
           {:else if !s}
             <div class="text-[11px] text-mute">Loading…</div>
           {:else if panel.tab === 'host'}

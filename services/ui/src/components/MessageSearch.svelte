@@ -3,6 +3,7 @@
   import { api, type SearchHit } from '../lib/api';
   import { hitPlace } from '../lib/search';
   import { currentHost, openHit, store, toast } from '../lib/store.svelte';
+  import { hostLabel } from '../lib/sidebar';
   import { clock } from '../lib/util';
 
   let q = $state('');
@@ -99,7 +100,7 @@
           bind:this={input}
           bind:value={q}
           oninput={run}
-          placeholder={`Search ${host.name}, all threads`}
+          placeholder={`Search ${hostLabel(host)}, all threads`}
           aria-label="Search messages"
           class="flex-1 bg-transparent py-3 text-[16px] outline-none md:text-[13px]"
         />
@@ -119,7 +120,7 @@
           </button>
         {:else}
           <p class="px-3 py-6 text-center text-[12px] text-mute">
-            {#if error}{error}{:else if busy}Searching…{:else if q.trim()}No message matches.{:else}Type to search every thread of {host.name}.{/if}
+            {#if error}{error}{:else if busy}Searching…{:else if q.trim()}No message matches.{:else}Type to search every thread of {hostLabel(host)}.{/if}
           </p>
         {/each}
       </div>

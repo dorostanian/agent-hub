@@ -5,7 +5,7 @@
   import { hostState } from '../lib/effort';
   import { hostLabel } from '../lib/sidebar';
   import { hitPlace, nextScope, type PaletteScope } from '../lib/search';
-  import { currentHost, isTouch, openHit, runCommand, select, setView, store, toast } from '../lib/store.svelte';
+  import { currentHost, isTouch, labelOf, openHit, runCommand, select, setView, store, toast } from '../lib/store.svelte';
   import { clock } from '../lib/util';
   import Icon from './Icon.svelte';
 
@@ -185,7 +185,7 @@
             >
               <span class="flex items-center gap-1.5 text-[11px] text-mute">
                 <span class="truncate font-medium text-accent">{hitPlace(hit)}</span>
-                <span class="shrink-0">· {hit.host}</span>
+                <span class="shrink-0">· {labelOf(hit.host)}</span>
                 <span class="ml-auto shrink-0 tabular-nums">{clock(hit.created_at)}</span>
               </span>
               <span class="line-clamp-2 text-[12.5px]">{hit.snippet}</span>

@@ -36,6 +36,7 @@ from .core import (
     inbox,
     iso,
     item_key,
+    label,
     merge_thread,
     move_message,
     move_notice,
@@ -297,7 +298,7 @@ async def state(name: str, body: StateIn, request: Request, s: Session = Depends
             pusher.notify(
                 h.name,
                 "alert",
-                f"{h.name}: assistant not found",
+                f"{label(h)}: assistant not found",
                 "The tmux session is gone or not readable.",
             )
         h.master_state = body.master_state
@@ -308,7 +309,7 @@ async def state(name: str, body: StateIn, request: Request, s: Session = Depends
         for a in body.agents.get("finished", []):
             if a.get("id") in was_active:
                 pusher.notify(
-                    h.name, "agent", f"{h.name}: agent finished", a.get("description") or a["id"]
+                    h.name, "agent", f"{label(h)}: agent finished", a.get("description") or a["id"]
                 )
         h.agents = body.agents
     s.commit()
@@ -388,9 +389,11 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         h.name,
         "question" if question else "message",
         (
-            f"{h.name}: waiting on you"
+            f"{label(h)}: waiting on you"
             if question
-            else f"{h.name} · {thread.title}" if notice else h.name
+            else f"{label(h)} · {thread.title}"
+            if notice
+            else label(h)
         ),
         body_text,
         m.id,
@@ -431,7 +434,7 @@ def assign(request: Request, s: Session, h, thread: Thread, ids: list[int]) -> d
         publish_msg(request, m, h)
     publish_threads(request, s, h)
     if notice:  # a tap opens the moved message in its thread
-        title, body = f"{h.name}: moved to {thread.title}", push_text(notice.html)
+        title, body = f"{label(h)}: moved to {thread.title}", push_text(notice.html)
         request.app.state.pusher.notify(h.name, "message", title, body, moved[0].id)
     return {"moved": [m.id for m in moved], "skipped": skipped}
 
@@ -866,6 +869,7 @@ async def peers(name: str, request: Request, s: Session = Depends(get_db)):
             out.append(
                 {
                     "name": o.name,
+                    "display_name": o.display_name,
                     "online": j["online"],
                     "description": j["description"],
                     "send": send,

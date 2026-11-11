@@ -4,7 +4,7 @@
   import { bell, bellTarget, bellTime, dueOf, type BellEntry } from '../lib/status';
   import { escCollapses, needLabel, stickyCards, stickyExpanded, threadNeeds, type EscFrom, type Sticky } from '../lib/sticky';
   import { menu } from '../lib/menu.svelte';
-  import { currentHost, openLink, store, toast, viewOf } from '../lib/store.svelte';
+  import { currentHost, labelOf, openLink, store, toast, viewOf } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { plain, relTime } from '../lib/util';
   import MsgButtons from './MsgButtons.svelte';
@@ -106,7 +106,7 @@
       {/if}
       <button
         class="-my-0.5 -mr-1 shrink-0 rounded p-0.5 text-mute/70 hover:bg-line/50 hover:text-ink {d.due ? '' : 'ml-auto'}"
-        title={e.kind === 'action' ? 'Dismiss' : `Dismiss (tells ${e.host})`}
+        title={e.kind === 'action' ? 'Dismiss' : `Dismiss (tells ${labelOf(e.host)})`}
         aria-label="Dismiss"
         onclick={() => dismiss(e)}
       ><X size={12} /></button>

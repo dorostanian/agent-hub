@@ -14,7 +14,7 @@
     type BellEntry,
     type NeedsEntry,
   } from '../lib/status';
-  import { openLink, store, toast } from '../lib/store.svelte';
+  import { labelOf, openLink, store, toast } from '../lib/store.svelte';
   import type { Msg } from '../lib/types';
   import { plain, relTime } from '../lib/util';
   import MsgButtons from './MsgButtons.svelte';
@@ -140,13 +140,13 @@
             class={tabCls(tab === t.host)}
             aria-current={tab === t.host ? 'page' : undefined}
             onclick={() => pick(t.host)}
-            title="{t.host}: {t.open} open"
+            title="{labelOf(t.host)}: {t.open} open"
             data-needs-tab={t.host}
           >
             <span
               class="flex size-3.5 shrink-0 items-center justify-center rounded bg-raised text-[7.5px] font-semibold text-accent uppercase ring-1 ring-line"
-            >{t.host.slice(0, 2)}</span>
-            <span class="max-w-[110px] truncate">{t.host}</span>
+            >{labelOf(t.host).slice(0, 2)}</span>
+            <span class="max-w-[110px] truncate">{labelOf(t.host)}</span>
             <span class={countCls(t.open)}>{t.open}</span>
           </button>
         {/each}
@@ -162,8 +162,8 @@
           <div class="mb-1 flex min-w-0 items-center gap-1.5 text-[10.5px] text-mute">
             <span
               class="flex size-4 shrink-0 items-center justify-center rounded bg-raised text-[8px] font-semibold text-accent uppercase ring-1 ring-line"
-            >{e.host.slice(0, 2)}</span>
-            <span class="truncate font-medium">{e.host}</span>
+            >{labelOf(e.host).slice(0, 2)}</span>
+            <span class="truncate font-medium">{labelOf(e.host)}</span>
             {#if !e.online}<span class="shrink-0 opacity-70">· offline</span>{/if}
             <Bell size={10} class="shrink-0 text-busy" aria-label="Action" />
             {@render time(e)}
@@ -199,8 +199,8 @@
           <div class="mb-1 flex min-w-0 items-center gap-1.5 text-[10.5px] text-mute">
             <span
               class="flex size-4 shrink-0 items-center justify-center rounded bg-raised text-[8px] font-semibold text-accent uppercase ring-1 ring-line"
-            >{e.host.slice(0, 2)}</span>
-            <span class="truncate font-medium">{e.host}</span>
+            >{labelOf(e.host).slice(0, 2)}</span>
+            <span class="truncate font-medium">{labelOf(e.host)}</span>
             {#if !e.online}<span class="shrink-0 opacity-70">· offline</span>{/if}
             {@render time(e)}
             {#if d.due}
@@ -214,7 +214,7 @@
             {/if}
             <button
               class="-my-0.5 -mr-1 shrink-0 rounded p-0.5 text-mute/70 hover:bg-line/50 hover:text-ink {d.due ? '' : 'ml-auto'}"
-              title="Dismiss (tells {e.host})"
+              title="Dismiss (tells {labelOf(e.host)})"
               aria-label="Dismiss"
               onclick={() => drop(e)}
             ><X size={12} /></button>

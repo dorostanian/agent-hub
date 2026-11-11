@@ -92,3 +92,6 @@ def test_node_peers_lists_reachable_hosts_with_direction(client):
         ("personal", True, True),
     ]
     assert rows[1]["description"] == "personal assistant" and rows[1]["online"] is True
+    client.put("/api/hosts/personal/display-name", json={"display_name": "Home"})
+    rows = client.get("/api/nodes/mondrio/peers").json()
+    assert [(h["name"], h["display_name"]) for h in rows] == [("newbie", None), ("personal", "Home")]

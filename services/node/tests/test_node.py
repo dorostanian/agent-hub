@@ -1176,6 +1176,9 @@ def test_hub_send_args_and_hub_hosts_rows():
         ]
     )
     assert rows == ["personal  online   [send-only]", "bmw       offline  [receive-only] Work"]
+    # renamed in the app: the app name is shown, the routing name stays first
+    rows = hosts.rows([{"name": "bmw", "online": True, "display_name": "Work laptop"}])
+    assert rows == ["bmw  online   (shown as Work laptop)"]
 
 
 def test_hub_status_args_and_status_tap_line():

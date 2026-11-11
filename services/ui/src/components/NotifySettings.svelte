@@ -2,7 +2,7 @@
   import { BellOff } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { deviceId } from '../lib/push';
-  import { store, toast, toggleMute } from '../lib/store.svelte';
+  import { labelOf, store, toast, toggleMute } from '../lib/store.svelte';
   import type { PushEvent, PushSettings } from '../lib/types';
 
   // Only this assistant. The device-wide switch lives in Settings, Devices.
@@ -63,7 +63,7 @@
     <div class="space-y-2.5 rounded-lg border border-line bg-raised p-3">
       <label class="flex items-center gap-2 text-[12px]">
         <input type="checkbox" class="accent-[var(--accent)]" bind:checked={s.enabled} onchange={save} />
-        Notify me about <b>{host}</b>
+        Notify me about <b>{labelOf(host)}</b>
       </label>
       {#if s.enabled}
         <div class="grid grid-cols-2 gap-1.5">

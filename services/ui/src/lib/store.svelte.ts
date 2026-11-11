@@ -8,7 +8,7 @@ import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
 import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, sortThreads } from './threads';
 import { hitView } from './search';
-import { loadSidebarHidden, saveSidebarHidden } from './sidebar';
+import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
@@ -81,6 +81,11 @@ setInterval(() => {
 }, 1000);
 
 export const currentHost = () => store.hosts.find((h) => h.name === store.current) ?? null;
+/** The name shown for a host: its rename from the app, else the routing name. */
+export const labelOf = (name: string) => {
+  const h = store.hosts.find((x) => x.name === name);
+  return h ? hostLabel(h) : name;
+};
 /** Hosts in the sidebar, in order (also what Cmd+1..9 picks). */
 export const sidebarHosts = () => store.hosts.filter((h) => store.showHidden || !store.hidden.includes(h.name));
 export const isTouch = () => matchMedia('(pointer: coarse)').matches;
@@ -168,7 +173,7 @@ function announce(m: Msg) {
   const visible = document.visibilityState === 'visible' && document.hasFocus();
   const muted = store.muted.includes(m.host);
   if (shouldPlay({ direction: m.direction, kind: m.kind, live: true, fresh, visible, enabled: soundOn(m.host) && !muted })) playBlip();
-  if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible, muted })) toast(`${m.host}: ${plain(m.html).slice(0, 90)}`);
+  if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible, muted })) toast(`${labelOf(m.host)}: ${plain(m.html).slice(0, 90)}`);
 }
 
 // the user's own message the assistant just sorted away, waiting for its new thread's title

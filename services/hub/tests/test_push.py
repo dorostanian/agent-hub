@@ -1,3 +1,4 @@
+import json
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -257,3 +258,19 @@ def test_muted_host_skips_push_on_every_device(client, app, sent):
     client.post(f"{N}/messages", json={"html": "again"})
     assert wait_for(lambda: len(sent) == 2)
     assert client.put("/api/push/mutes", json={"host": "nope", "muted": True}).status_code == 404
+
+
+def test_push_titles_use_the_renamed_display_name(client, sent):
+    client.post(f"{N}/register", json={})
+    subscribe(client)
+    client.put("/api/hosts/test-node/display-name", json={"display_name": "Laptop"})
+    client.post(f"{N}/messages", json={"html": "Build done"})
+    client.post(f"{N}/messages", json={"html": "Deploy?", "buttons": [["Yes"]]})
+    agent = {"id": "a1", "description": "Build app"}
+    client.post(f"{N}/state", json={"agents": {"active": [agent], "finished": []}})
+    client.post(f"{N}/state", json={"agents": {"active": [], "finished": [agent]}})
+    assert wait_for(lambda: len(sent) == 3)
+    titles = sorted(json.loads(d)["title"] for _, d in sent)
+    assert titles == ["Laptop", "Laptop: agent finished", "Laptop: waiting on you"]
+    # routing keeps the technical name: the tap opens the host by name
+    assert all(json.loads(d)["host"] == "test-node" for _, d in sent)
