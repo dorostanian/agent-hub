@@ -19,6 +19,7 @@ export const CLAUDE_MODELS = [
   { id: 'claude-haiku-5-5', label: 'Haiku 5.5 · fast' },
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5 · balanced' },
   { id: 'claude-opus-5-5', label: 'Opus 5.5 · deep work' },
+  { id: 'claude-fable-5-2', label: 'Fable 5.2' },
   { id: 'claude-fable-5-1', label: 'Fable 5.1' },
 ] as const;
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number]['id'];
@@ -41,6 +42,7 @@ export const COPILOT_MODELS = [
   { id: 'gpt-5-mini', label: 'GPT-5 Mini' },
   { id: 'claude-sonnet-5.5', label: 'Claude Sonnet 5.5 · balanced' },
   { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
+  { id: 'claude-fable-5.2', label: 'Claude Fable 5.2' },
   { id: 'claude-fable-5.1', label: 'Claude Fable 5.1' },
   { id: 'claude-fable-5', label: 'Claude Fable 5' },
   { id: 'claude-opus-5.5', label: 'Claude Opus 5.5 · deep work' },

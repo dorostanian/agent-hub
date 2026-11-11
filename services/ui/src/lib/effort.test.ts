@@ -11,7 +11,7 @@ test('Claude models: default leaves both alone, ids match the hub list', () => {
   assert.deepEqual(DEFAULT_CLAUDE_MODELS, { main: 'default', agents: 'default' });
   assert.deepEqual(
     CLAUDE_MODELS.map((m) => m.id),
-    ['default', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'],
+    ['default', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1'],
   );
 });
 
@@ -19,7 +19,7 @@ test('Copilot models: dotted ids that match the hub list, Sonnet main and Opus s
   assert.deepEqual(DEFAULT_COPILOT_MODELS, { main: 'claude-sonnet-5.5', agents: 'claude-opus-5.5' });
   assert.deepEqual(
     COPILOT_MODELS.map((m) => m.id),
-    ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex', 'gpt-5-mini', 'claude-sonnet-5.5', 'claude-sonnet-5', 'claude-fable-5.1', 'claude-fable-5', 'claude-opus-5.5', 'claude-opus-5', 'claude-opus-4.8', 'claude-opus-4.8-fast', 'claude-sonnet-4.6', 'claude-haiku-5.5', 'claude-haiku-4.5', 'mai-code-1.1-flash', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.7-flash', 'grok-4.7', 'grok-4.6', 'grok-4.5', 'kimi-k3'],
+    ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6-astra', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.3-codex', 'gpt-5-mini', 'claude-sonnet-5.5', 'claude-sonnet-5', 'claude-fable-5.2', 'claude-fable-5.1', 'claude-fable-5', 'claude-opus-5.5', 'claude-opus-5', 'claude-opus-4.8', 'claude-opus-4.8-fast', 'claude-sonnet-4.6', 'claude-haiku-5.5', 'claude-haiku-4.5', 'mai-code-1.1-flash', 'gemini-4-argon', 'gemini-3.8-flash', 'gemini-3.7-flash', 'grok-4.7', 'grok-4.6', 'grok-4.5', 'kimi-k3'],
   );
 });
 
