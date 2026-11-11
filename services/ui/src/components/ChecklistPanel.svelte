@@ -170,7 +170,7 @@
       <div class="text-[12.5px] font-semibold">{thread ? 'Checklist' : 'Status'}</div>
       <div class="truncate text-[10.5px] text-mute">
         {#if thread}
-          {list.open.length} open{list.working.length ? ` · ${list.working.length} in progress` : ''} · {thread.title}
+          {list.open.length} open · {thread.title}
         {:else}
           {host?.name} · a thread tab adds its checklist
         {/if}
@@ -208,14 +208,6 @@
         </ul>
       {:else}
         <p class="px-1.5 py-1 text-[11.5px] text-mute">Nothing left to do here.</p>
-      {/if}
-      {#if list.working.length}
-        <div class="mt-2 flex items-center gap-1 px-1.5 text-[11px] text-mute" data-checklist-section="working">
-          <Play size={11} class="text-accent" />In progress
-        </div>
-        <ul class="mt-1 space-y-0.5">
-          {#each list.working as c (c.id)}{@render row(c)}{/each}
-        </ul>
       {/if}
       {#if list.dismissed.length}
         {@render folded(list.dismissed, 'dismissed', showDismissed, () => (showDismissed = !showDismissed))}

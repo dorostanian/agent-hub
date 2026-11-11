@@ -37,7 +37,9 @@ test('checklist: play button in the header, flagged items render with their reas
   assert.match(body, /text-danger" data-check-blocked/);
   // a kind icon per item, human first, then a divider, then robot
   assert.equal(body.match(/data-check-kind="human"/g)?.length, 1);
-  assert.equal(body.match(/data-check-kind="robot"/g)?.length, 2);
+  assert.equal(body.match(/data-check-kind="robot"/g)?.length, 1);
+  // no separate In progress section: running work shows in the activity strip
+  assert.doesNotMatch(body, /data-checklist-section="working"/);
   assert.equal(body.match(/data-check-divider/g)?.length, 1);
   assert.ok(body.indexOf('>Push') < body.indexOf('>Deploy'));
   assert.match(body, /data-check-blocked[^>]*>waiting for Amin: approve push</);
