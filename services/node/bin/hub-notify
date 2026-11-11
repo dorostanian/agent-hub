@@ -355,7 +355,7 @@ def apply_checklist(
         except SystemExit as e:
             failed.append(f"c{cid} ({str(e.code).removeprefix('agent-hub: ')[:80]})")
     added = []
-    for kind, texts in (("robot", add), ("human", list(add_human))):
+    for kind, texts in ((None, add), ("human", list(add_human))):
         if not texts:
             continue
         try:

@@ -1269,3 +1269,12 @@ def test_migration_moves_messages_in_no_thread_to_the_inbox(tmp_path):
     with sqlite3.connect(db) as c:
         assert c.execute("SELECT title FROM threads").fetchall() == [("Tax",)]
         assert c.execute("SELECT count(*) FROM messages WHERE thread_id IS NULL").fetchone() == (3,)
+
+
+def test_guess_kind_from_text():
+    from app.core import guess_kind
+
+    assert guess_kind("Amin: EU Teams Entra app secret via drop link") == "human"
+    assert guess_kind("Send the saved Slack draft to Moe") == "human"
+    assert guess_kind("Ask Moe if he kept a copy") == "human"
+    assert guess_kind("Fix flaky draft_pro test order") == "robot"

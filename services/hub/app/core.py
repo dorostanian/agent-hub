@@ -496,6 +496,19 @@ def check_kind(kind: str) -> None:
         raise HTTPException(400, f"a checklist item kind is human or robot, not {kind!r}")
 
 
+HUMAN_HINT = re.compile(
+    r"^(amin|user)\b|^(ask|tell|send|approve|merge|decide|confirm|pay|log ?in|sign|install|enable|"
+    r"reply|wait|later)\b|\b(via drop|needs amin|amin sends|waits on|user step|on amin|"
+    r"amin'?s (tap|ok|word)|tap|approval)\b",
+    re.I,
+)
+
+
+def guess_kind(text: str) -> str:
+    """human when the text reads as a step for the user (an ask, an approval, a send)."""
+    return "human" if HUMAN_HINT.search(text) else "robot"
+
+
 def add_checks(
     request: Request,
     s: Session,
@@ -504,13 +517,14 @@ def add_checks(
     texts: list[str],
     message_id: int | None,
     by: str,
-    kind: str = "robot",
+    kind: str | None = None,
 ) -> dict:
     """New open items at the end of the checklist. A text the thread already has open, in
     progress or dismissed (ignoring case and spacing) is skipped, so adding the same to-do
     twice keeps one and a dismissed one does not come back. Done items do not count toward
     CHECK_COUNT; the oldest of them go so that only the newest CHECK_DONE_KEEP stay."""
-    check_kind(kind)
+    if kind is not None:
+        check_kind(kind)
     items = thread_checklist(s, t)
     open_texts = {c.text.casefold() for c in items if c.status != "done"}
     new = []
@@ -523,6 +537,7 @@ def add_checks(
         if text.casefold() not in open_texts:
             open_texts.add(text.casefold())
             new.append(text)
+    guessed = {x: kind or guess_kind(x) for x in new}
     done = [c for c in items if c.status == "done"]
     if len(items) - len(done) + len(new) > CHECK_COUNT:
         raise HTTPException(
@@ -543,7 +558,7 @@ def add_checks(
                 by=by,
                 message_id=message_id,
                 created_at=at,
-                kind=kind,
+                kind=guessed[text],
             )
         )
     return pins_changed(request, s, h, t)

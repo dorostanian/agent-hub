@@ -121,7 +121,7 @@ class CheckAddIn(BaseModel):
     texts: list[str] = Field(min_length=1, max_length=20)
     message_id: int | None = None
     # human (needs the user) or robot (an agent can do it alone); checked in core (400)
-    kind: str = "robot"
+    kind: str | None = None  # none: guessed from the text (guess_kind)
 
 
 class CheckEditIn(BaseModel):

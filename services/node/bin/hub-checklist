@@ -17,7 +17,7 @@ and in progress items only; an item in progress cannot be dismissed, finish it w
                                                    the same text is kept once; --type: human
                                                    [H] needs the user (asking someone, an
                                                    approval, merge, payment, login, decision),
-                                                   robot [R] (default) an agent can do alone
+                                                   robot [R] an agent can do alone (default: guessed from the text)
   hub-checklist type t<id> c<id> human|robot       change an item's type
   hub-checklist doing t<id> c<id> [c<id> ...]      mark items in progress (work started)
   hub-checklist done t<id> c<id> [c<id> ...]       tick items off (work finished)
@@ -90,7 +90,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     add.add_argument("thread", type=thread_arg)
     add.add_argument("texts", nargs="+")
     add.add_argument("--from", dest="source", type=msg_id, help="the message it came from")
-    add.add_argument("--type", dest="kind", choices=KINDS, default="robot")
+    add.add_argument("--type", dest="kind", choices=KINDS, default=None)
     typ = sub.add_parser("type")
     typ.add_argument("thread", type=thread_arg)
     typ.add_argument("id", type=item_arg)
