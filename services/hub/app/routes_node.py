@@ -391,9 +391,7 @@ async def notify(name: str, body: NotifyIn, request: Request, s: Session = Depen
         (
             f"{label(h)}: waiting on you"
             if question
-            else f"{label(h)} · {thread.title}"
-            if notice
-            else label(h)
+            else f"{label(h)} · {thread.title}" if notice else label(h)
         ),
         body_text,
         m.id,
