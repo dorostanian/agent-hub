@@ -419,6 +419,19 @@ export const deleteCheck = (host: string, id: number, item: number) => pinChange
 export const workOnCheck = (host: string, id: number, item: number, comment = '') => pinChange(host, () => api.workOnCheck(id, item, comment));
 export const clearDismissed = (host: string, id: number) => pinChange(host, () => api.clearDismissed(id));
 
+/** The checklist panel's refresh button: the host's threads (with their checklists) and its
+ * status fetched again now, replacing what the panel shows. */
+export async function refreshChecklist(host: string) {
+  try {
+    const [threads, hosts] = await Promise.all([api.threads(host), api.hosts()]);
+    setThreads(host, threads);
+    const h = hosts.find((x) => x.name === host);
+    if (h) upsertHost(h);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
 /** Move a message (with its replies in the same thread) to a thread (null: the Inbox). */
 export async function moveMessage(m: Msg, thread: number | null) {
   movingHere = true;

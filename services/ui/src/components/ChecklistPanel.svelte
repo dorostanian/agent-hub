@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ChevronDown, Dot, EyeOff, ListChecks, PanelRightClose, Play, Plus, RotateCcw, Trash2, X } from '@lucide/svelte';
+  import { ChevronDown, Dot, EyeOff, ListChecks, PanelRightClose, Play, Plus, RefreshCw, RotateCcw, Trash2, X } from '@lucide/svelte';
   import type { Component } from 'svelte';
-  import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, store, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
+  import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, refreshChecklist, store, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
   import { checklistOf, checkText } from '../lib/checklist';
   import { inFlight } from '../lib/status';
   import type { ChecklistItem, ChecklistStatus } from '../lib/types';
@@ -49,6 +49,14 @@
   const setStatus = (c: ChecklistItem, status: ChecklistStatus) => host && thread && editCheck(host.name, thread.id, c.id, { status });
   const remove = (c: ChecklistItem) => host && thread && deleteCheck(host.name, thread.id, c.id);
   const clear = () => host && thread && clearDismissed(host.name, thread.id);
+  // the refresh button: checklist and status fetched from the hub again, spinning meanwhile
+  let refreshing = $state(false);
+  async function refresh() {
+    if (!host || refreshing) return;
+    refreshing = true;
+    await refreshChecklist(host.name);
+    refreshing = false;
+  }
 
   async function leave(c: ChecklistItem, call: () => Promise<unknown>) {
     if (leaving.includes(c.id)) return;
@@ -154,6 +162,9 @@
         {/if}
       </div>
     </div>
+    <button class="rounded-md p-1 text-mute/70 hover:bg-line/50 hover:text-ink disabled:opacity-60" onclick={refresh} disabled={refreshing} title="Refresh checklist" aria-label="Refresh checklist" data-checklist-refresh>
+      <RefreshCw size={13} strokeWidth={1.75} class={refreshing ? 'animate-spin' : ''} />
+    </button>
     <button class="rounded-md p-1 text-mute hover:bg-line/50" onclick={close} title={sheet ? 'Close' : 'Collapse panel'} aria-label={sheet ? 'Close panel' : 'Collapse panel'}>
       {#if sheet}<X size={15} />{:else}<PanelRightClose size={15} strokeWidth={1.75} />{/if}
     </button>
