@@ -6,6 +6,10 @@
   hub-thread assign t<id> w<id> [w<id> ...]        sort messages from the Inbox into a thread
   hub-thread unsorted [--after w<id>] [--limit N]  messages in the Inbox, oldest first, one per line
   hub-thread apply <plan.json|->                   [{"title": "...", "ids": ["w1", ...]}, ...]
+  hub-thread move t<id> w<id> [w<id> ...]          move messages into the thread wherever they
+                                                   are (also already sorted ones), with replies
+  hub-thread move --file <plan.json|->             the same for a plan as for apply; each title
+                                                   must be an existing thread
   hub-thread merge t<a> t<b>                       move every message of t<a> into t<b>,
                                                    then delete t<a> (only on the user's ask)
   hub-thread rename t<id> "<title>"                rename the thread (only on the user's ask): same
@@ -31,7 +35,7 @@
                                                    N days (default 3), for the after-compact hook
 
 A sorted message takes its replies along. Messages already in a thread (placed or moved by the
-user, or sorted before) never move: they are reported as skipped.
+user, or sorted before) never move: they are reported as skipped. Only `move` moves them.
 """
 
 import argparse
@@ -184,6 +188,26 @@ def moved_line(r: dict) -> str:
     return f"moved {len(r['moved'])}" + (f", skipped {skipped}" if skipped else "")
 
 
+def move(a: argparse.Namespace) -> list[str]:
+    if a.file is None:
+        if a.thread is None or not a.ids:
+            raise SystemExit("hub-thread: move t<id> w<id> [w<id> ...], or move --file plan.json")
+        return [moved_line(post(f"/threads/{a.thread}/move", {"ids": a.ids}))]
+    if a.thread is not None or a.ids:
+        raise SystemExit("hub-thread: move --file takes no thread or ids")
+    plan = plan_arg(text_arg(a.file) if a.file == "-" else Path(a.file).read_text())
+    threads = {t["title"].casefold(): t for t in get("/threads")}
+    missing = [t["title"] for t in plan if t["title"].casefold() not in threads]
+    if missing:
+        raise SystemExit(f"hub-thread: no thread titled {', '.join(missing)}")
+    out = []
+    for t in plan:
+        th = threads[t["title"].casefold()]
+        r = post(f"/threads/{th['id']}/move", {"ids": t["ids"]})
+        out.append(f"t{th['id']} {th['title']}: {moved_line(r)}")
+    return out
+
+
 def parse(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(
         prog="hub-thread", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -201,6 +225,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
     unsorted.add_argument("--limit", type=int, default=200)
     apply = sub.add_parser("apply")
     apply.add_argument("plan", help='JSON file, or "-" for stdin')
+    move = sub.add_parser("move")
+    move.add_argument("thread", nargs="?", type=thread_arg)
+    move.add_argument("ids", nargs="*", type=id_arg)
+    move.add_argument("--file", help='a plan as for apply: JSON file, or "-" for stdin')
     merge = sub.add_parser("merge")
     merge.add_argument("thread", type=thread_arg)
     merge.add_argument("into", type=thread_arg)
@@ -244,6 +272,8 @@ def run(a: argparse.Namespace) -> list[str]:
         if len(msgs) == a.limit:
             out.append(f"(more: hub-thread unsorted --after w{msgs[-1]['id']})")
         return out
+    if a.cmd == "move":
+        return move(a)
     if a.cmd == "merge":
         r = post(f"/threads/{a.thread}/merge", {"into": a.into})
         return [f"merged t{a.thread} into t{r['id']} {r['title']}: moved {r['moved']}"]

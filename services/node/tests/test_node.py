@@ -2448,6 +2448,21 @@ def test_hub_thread_args_and_output(tmp_path):
     assert calls == [("/threads/5/merge", {"into": 9})]
     assert ht.parse(["unsorted"]).after == 0
 
+    calls.clear()
+    ht.post = lambda path, body: calls.append((path, body)) or {"moved": [7, 8], "skipped": []}
+    assert ht.run(ht.parse(["move", "t5", "w7"])) == ["moved 2"]
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps([{"title": "car LEASE", "ids": ["w7", 9]}]))
+    ht.get = lambda path: [{"id": 9, "title": "Car lease", "count": 3}]
+    assert ht.run(ht.parse(["move", "--file", str(plan)])) == ["t9 Car lease: moved 2"]
+    assert calls == [("/threads/5/move", {"ids": [7]}), ("/threads/9/move", {"ids": [7, 9]})]
+    for bad in (["move", "t5"], ["move", "--file", str(plan), "t5"]):
+        with pytest.raises(SystemExit):
+            ht.run(ht.parse(bad))
+    plan.write_text(json.dumps([{"title": "Nope", "ids": ["w7"]}]))
+    with pytest.raises(SystemExit, match="no thread titled Nope"):
+        ht.run(ht.parse(["move", "--file", str(plan)]))
+
     rows = ht.rows([{"id": 5, "title": "Hub threads", "count": 12}, {**TAX, "id": 12, "count": 1}])
     assert rows == ["t5   Hub threads  (12)", "t12  Tax return  (1)"]
     msg = {"id": 12, "direction": "in", "kind": "voice", "reply_to": 9, "peer": None}

@@ -126,6 +126,7 @@ The app splits each chat into named threads (topics), one tab each; there is no 
 - Proactive messages (no id): always pass `--thread`. Each scheduled job uses one fixed title, e.g. `--thread "Morning brief"`, `"Mail watch"`, `"Check-in"`, `"Update"`; an alert goes to the thread of its topic. The same title always lands in the same thread. As a fallback the hub files a message without `--thread` (and with no thread to follow) into the thread its opening bold title starts with: `📋 <b>Update</b>` lands in Update; with no such thread it lands in the Inbox.
 - Only sort messages in the Inbox. A message the user placed in another thread (sent from its tab or moved there) never moves.
 - Sort later or fix: `hub-thread assign t<id> w<id> [w<id> ...]` (Inbox messages only, replies follow). `hub-thread new "<title>" [w<id> ...]` finds or creates a thread and prints `t<id>`.
+- Move already sorted messages (only when the user asks): `hub-thread move t<id> w<id> [w<id> ...]` or `hub-thread move --file plan.json` (apply format, existing titles); replies follow.
 - Merge (only when the user asks): `hub-thread merge t<a> t<b>` moves every message of t<a> into t<b> and deletes t<a>; t<a>'s pins go after t<b>'s, and t<b> takes its note when it has none.
 - Rename (only when the user asks): `hub-thread rename t<id> "<title>"` keeps the id, messages and pins; a taken title, the scheduled jobs' fixed threads (above) and the Inbox are refused.
 - Never post to the Inbox on purpose (`--thread "Inbox"`): pick or create the topic thread.

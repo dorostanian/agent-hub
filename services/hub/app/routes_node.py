@@ -455,6 +455,29 @@ async def node_assign(
     return assign(request, s, h, own_thread(s, h, tid), body.ids)
 
 
+@router.post("/threads/{tid}/move")
+async def node_move(
+    name: str, tid: int, body: AssignIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread move: the app's move for messages already in a thread (or the Inbox), each
+    with its reply chain. Unknown ids, notices and messages already there are skipped."""
+    h = node_host(s, name)
+    t = own_thread(s, h, tid)
+    moved: list[Message] = []
+    skipped = []
+    for mid in body.ids:
+        m = s.get(Message, mid)
+        if m and m.host_id == h.id and m.kind != NOTICE and m.thread_id != t.id:
+            moved += move_message(s, m, t.id)
+        elif not (m and m in moved):
+            skipped.append(mid)
+    s.commit()
+    for m in moved:
+        publish_msg(request, m, h)
+    publish_threads(request, s, h)
+    return {"moved": [m.id for m in moved], "skipped": skipped}
+
+
 @router.post("/threads/{tid}/merge")
 async def node_merge(
     name: str, tid: int, body: MergeIn, request: Request, s: Session = Depends(get_db)

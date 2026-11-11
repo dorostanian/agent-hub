@@ -503,6 +503,33 @@ def test_node_threads_assign_and_unsorted(client):
     assert bad.status_code == 404
 
 
+def test_node_moves_sorted_messages_with_their_replies(client):
+    setup(client)
+    tax = new_thread(client, "Tax return")
+    car = new_thread(client, "Car")
+    a = send(client, "question", thread_id=tax["id"])
+    b = notify(client, "answer", reply_to=a["id"])
+    c = send(client, "other", thread_id=tax["id"])
+    d = send(client, "in the inbox")
+    assert b["thread_id"] == tax["id"]
+
+    r = client.post(f"{N}/threads/{car['id']}/move", json={"ids": [a["id"], b["id"], d["id"], 999]})
+    assert r.json() == {"moved": [a["id"], b["id"], d["id"]], "skipped": [999]}
+    counts = {t["title"]: t["count"] for t in client.get(f"{N}/threads").json()}
+    assert counts["Tax return"] == 1 and counts["Car"] == 3
+    # already there: skipped; and back again
+    r = client.post(f"{N}/threads/{car['id']}/move", json={"ids": [a["id"]]})
+    assert r.json() == {"moved": [], "skipped": [a["id"]]}
+    r = client.post(f"{N}/threads/{tax['id']}/move", json={"ids": [a["id"]]})
+    assert r.json() == {"moved": [a["id"], b["id"]], "skipped": []}
+    assert c["thread_id"] == tax["id"]
+    assert client.post(f"{N}/threads/999/move", json={"ids": [a["id"]]}).status_code == 404
+    client.post("/api/nodes/other/register", json={})
+    theirs = client.post("/api/hosts/other/threads", json={"title": "Theirs"}).json()
+    r = client.post(f"{N}/threads/{theirs['id']}/move", json={"ids": [a["id"]]})
+    assert r.status_code == 404
+
+
 def test_message_filters(client):
     setup(client)
     tax = new_thread(client, "Tax return")

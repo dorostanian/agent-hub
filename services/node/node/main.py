@@ -1716,6 +1716,10 @@ class Node:
         async def thread_assign(tid: int, body: IdsIn):
             return await forward("POST", f"/threads/{tid}/messages", body)
 
+        @api.post("/threads/{tid}/move")
+        async def thread_move(tid: int, body: IdsIn):
+            return await forward("POST", f"/threads/{tid}/move", body)
+
         @api.post("/threads/{tid}")
         async def thread_rename(tid: int, body: TitleIn):
             return await forward("PUT", f"/threads/{tid}", body)
