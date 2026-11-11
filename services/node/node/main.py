@@ -242,6 +242,7 @@ class SecretTakeIn(BaseModel):
 class CheckAddIn(BaseModel):
     texts: list[str]
     message_id: int | None = None
+    kind: str = "robot"
 
 
 class CheckEditIn(BaseModel):
@@ -249,6 +250,7 @@ class CheckEditIn(BaseModel):
     status: str | None = None
     done: bool | None = None
     blocked: str | None = None
+    kind: str | None = None
 
 
 async def run_cmd(cmd: str, *args: str, stdin: str | None = None, timeout: float = 180) -> str:

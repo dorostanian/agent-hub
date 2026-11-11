@@ -199,6 +199,9 @@ export type ChecklistItem = {
   done: boolean;
   /** an open item flagged as waiting on something: the reason (null: not flagged) */
   blocked?: string | null;
+  /** human: needs the user (asking someone, an approval, a merge, a payment, a login, a
+   * decision); robot: an agent can do it alone (older hubs: none, read as robot) */
+  kind?: 'human' | 'robot' | null;
   /** who added it */
   by: 'user' | 'assistant';
   /** the message it came from */

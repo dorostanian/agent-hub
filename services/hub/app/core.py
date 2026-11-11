@@ -474,6 +474,7 @@ def check_json(c: ChecklistItem) -> dict:
         "created_at": iso(c.created_at),
         "done_at": iso(c.done_at),
         "blocked": c.blocked,
+        "kind": c.kind or "robot",
     }
 
 
@@ -486,6 +487,15 @@ def check_text(text: str) -> str:
     return " ".join(text.split())
 
 
+CHECK_KINDS = ("human", "robot")
+
+
+def check_kind(kind: str) -> None:
+    """human: needs the user; robot: an agent can do it alone. Anything else is a 400."""
+    if kind not in CHECK_KINDS:
+        raise HTTPException(400, f"a checklist item kind is human or robot, not {kind!r}")
+
+
 def add_checks(
     request: Request,
     s: Session,
@@ -494,11 +504,13 @@ def add_checks(
     texts: list[str],
     message_id: int | None,
     by: str,
+    kind: str = "robot",
 ) -> dict:
     """New open items at the end of the checklist. A text the thread already has open, in
     progress or dismissed (ignoring case and spacing) is skipped, so adding the same to-do
     twice keeps one and a dismissed one does not come back. Done items do not count toward
     CHECK_COUNT; the oldest of them go so that only the newest CHECK_DONE_KEEP stay."""
+    check_kind(kind)
     items = thread_checklist(s, t)
     open_texts = {c.text.casefold() for c in items if c.status != "done"}
     new = []
@@ -531,6 +543,7 @@ def add_checks(
                 by=by,
                 message_id=message_id,
                 created_at=at,
+                kind=kind,
             )
         )
     return pins_changed(request, s, h, t)
@@ -552,6 +565,7 @@ def edit_checks(
     text: str | None,
     status: str | None,
     blocked: str | None = None,
+    kind: str | None = None,
 ) -> dict:
     """Give items a new status (done ticks, open unticks or restores, dismissed puts aside)
     and/or a new text (None leaves it). An item in progress cannot be dismissed (409): the
@@ -559,6 +573,8 @@ def edit_checks(
     that reason (an item in progress goes back to open), "" unflags; a status other than open
     unflags too (work started on a flagged item clears the flag)."""
     items = [own_check(s, t, cid) for cid in ids]
+    if kind is not None:
+        check_kind(kind)
     if blocked is not None:
         blocked = check_text(blocked)
         if len(blocked) > CHECK_MAX:
@@ -587,6 +603,8 @@ def edit_checks(
             c.status, c.done_at = status, now() if status == "done" else None
             if status != "open":
                 c.blocked = None
+        if kind is not None:
+            c.kind = kind
         if blocked is not None:
             c.blocked = blocked or None
             if blocked and c.status == "working":

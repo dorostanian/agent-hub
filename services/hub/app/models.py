@@ -140,7 +140,9 @@ class ChecklistItem(Base):
     assistant ticks it done when finished); by: "user" or "assistant", who added it;
     message_id: the message it came from; done_at: when it was ticked (None unless done);
     blocked: an open item flagged as waiting on something (the user, someone else, a missing
-    prerequisite), the short reason; None when not flagged."""
+    prerequisite), the short reason; None when not flagged; kind: "human" (needs the user:
+    asking someone, an approval, a merge, a payment, a login, a decision) or "robot" (an agent
+    can do it alone)."""
 
     __tablename__ = "thread_checklist"
 
@@ -153,6 +155,7 @@ class ChecklistItem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime)
     done_at: Mapped[datetime | None] = mapped_column(DateTime)
     blocked: Mapped[str | None] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(10), default="robot", server_default="robot")
 
 
 class Delivery(Base):

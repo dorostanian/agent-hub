@@ -120,17 +120,20 @@ class CheckAddIn(BaseModel):
 
     texts: list[str] = Field(min_length=1, max_length=20)
     message_id: int | None = None
+    # human (needs the user) or robot (an agent can do it alone); checked in core (400)
+    kind: str = "robot"
 
 
 class CheckEditIn(BaseModel):
     """A checklist item's new status (open, done, dismissed, working) and/or text; a field left
     out stays. `done` (older nodes): true is status done, false open. `blocked`: flag the item
-    as waiting on something with this reason (an empty string unflags)."""
+    as waiting on something with this reason (an empty string unflags). `kind`: human or robot."""
 
     text: str | None = Field(default=None, max_length=1000)
     status: Literal["open", "done", "dismissed", "working"] | None = None
     done: bool | None = None
     blocked: str | None = Field(default=None, max_length=1000)
+    kind: str | None = None
 
     def new_status(self) -> str | None:
         if self.status is not None:

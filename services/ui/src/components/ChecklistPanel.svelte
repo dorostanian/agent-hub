@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { ChevronDown, Dot, EyeOff, Flag, ListChecks, LoaderCircle, PanelRightClose, Play, Plus, RotateCcw, Trash2, X } from '@lucide/svelte';
+  import { Bot, ChevronDown, EyeOff, Flag, ListChecks, LoaderCircle, PanelRightClose, Play, Plus, RotateCcw, Trash2, User, X } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { addChecks, clearDismissed, currentHost, deleteCheck, editCheck, send, store, toast, toggleChecklist, viewOf, workOnCheck } from '../lib/store.svelte';
-  import { checklistOf, checkText, playText } from '../lib/checklist';
+  import { checklistOf, checkText, isHuman, playText } from '../lib/checklist';
   import { inFlight } from '../lib/status';
   import type { ChecklistItem, ChecklistStatus } from '../lib/types';
   import { clock } from '../lib/util';
@@ -103,14 +103,19 @@
       {:else if c.status === 'working'}
         <Play size={14} strokeWidth={1.75} class="mt-px shrink-0 text-accent/70" />
       {:else if c.blocked}
-        <Flag size={13} strokeWidth={1.75} class="mt-px shrink-0 text-busy/80" data-check-flag />
-      {:else}
-        <Dot size={14} strokeWidth={3} class="mt-px shrink-0 text-mute/70" />
+        <Flag size={13} strokeWidth={2} class="mt-px shrink-0 fill-danger/20 text-danger" data-check-flag aria-label="Flagged" />
+      {/if}
+      {#if c.status !== 'dismissed'}
+        {#if isHuman(c)}
+          <span class="mt-px shrink-0 text-mute/70" title="Needs you" data-check-kind="human"><User size={13} strokeWidth={1.75} /></span>
+        {:else}
+          <span class="mt-px shrink-0 text-mute/50" title="An agent can do this" data-check-kind="robot"><Bot size={13} strokeWidth={1.75} /></span>
+        {/if}
       {/if}
       <span class="min-w-0 flex-1 text-[12px] leading-snug break-words {c.status === 'dismissed' ? 'text-mute' : ''}">
         {c.text}
         {#if c.blocked && c.status === 'open'}
-          <span class="mt-0.5 block text-[10.5px] text-busy" data-check-blocked>{c.blocked}</span>
+          <span class="mt-0.5 block text-[11px] leading-snug font-medium text-danger" data-check-blocked>{c.blocked}</span>
         {/if}
       </span>
       <span class="-my-0.5 flex shrink-0 items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
@@ -194,7 +199,12 @@
     <div class="scroll-thin flex-1 overflow-y-auto px-1.5 py-2">
       {#if list.open.length}
         <ul class="space-y-0.5">
-          {#each list.open as c (c.id)}{@render row(c)}{/each}
+          {#each list.open as c, i (c.id)}
+            {#if i > 0 && isHuman(list.open[i - 1]) && !isHuman(c)}
+              <li class="mx-1.5 my-1 border-t border-line/70" role="separator" data-check-divider></li>
+            {/if}
+            {@render row(c)}
+          {/each}
         </ul>
       {:else}
         <p class="px-1.5 py-1 text-[11.5px] text-mute">Nothing left to do here.</p>

@@ -11,10 +11,14 @@ and in progress items only; an item in progress cannot be dismissed, finish it w
                                                    open or in progress item 2+ days old ends
                                                    with its age, e.g. (4d): check it is still
                                                    owed
-  hub-checklist add t<id> "<text>" ["<text>" ...] [--from w<id>]
+  hub-checklist add t<id> "<text>" ["<text>" ...] [--from w<id>] [--type human|robot]
                                                    add open items (one short line each, max
                                                    200 chars, aim for ~80); an open item with
-                                                   the same text is kept once
+                                                   the same text is kept once; --type: human
+                                                   [H] needs the user (asking someone, an
+                                                   approval, merge, payment, login, decision),
+                                                   robot [R] (default) an agent can do alone
+  hub-checklist type t<id> c<id> human|robot       change an item's type
   hub-checklist doing t<id> c<id> [c<id> ...]      mark items in progress (work started)
   hub-checklist done t<id> c<id> [c<id> ...]       tick items off (work finished)
   hub-checklist undo t<id> c<id> [c<id> ...]       open them again
@@ -42,6 +46,8 @@ from _hub import get, msg_id, post, thread_id  # noqa: E402
 CHECK_MAX = 200
 # an open or in progress item this many days old shows its age in list: likely stale
 STALE_DAYS = 2
+# human: needs the user; robot: an agent can do it alone
+KINDS = ("human", "robot")
 MARKS = {"open": " ", "working": ">", "done": "x", "dismissed": "-"}
 # the status each command gives
 STATUS = {
@@ -84,6 +90,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     add.add_argument("thread", type=thread_arg)
     add.add_argument("texts", nargs="+")
     add.add_argument("--from", dest="source", type=msg_id, help="the message it came from")
+    add.add_argument("--type", dest="kind", choices=KINDS, default="robot")
+    typ = sub.add_parser("type")
+    typ.add_argument("thread", type=thread_arg)
+    typ.add_argument("id", type=item_arg)
+    typ.add_argument("kind", choices=KINDS)
     for cmd in ("doing", "done", "undo", "dismiss", "restore", "rm"):
         c = sub.add_parser(cmd)
         c.add_argument("thread", type=thread_arg)
@@ -129,7 +140,10 @@ def stale(c: dict, now: datetime | None = None) -> bool:
 def item_line(c: dict, now: datetime | None = None) -> str:
     flagged = c.get("blocked") and status(c) == "open"
     mark = "!" if flagged else MARKS.get(status(c), "?")
-    line = f"c{c['id']} [{mark}] {c['text']}" + (f" (waiting: {c['blocked']})" if flagged else "")
+    kind = "H" if c.get("kind") == "human" else "R"
+    line = f"c{c['id']} [{kind}] [{mark}] {c['text']}" + (
+        f" (waiting: {c['blocked']})" if flagged else ""
+    )
     return line + (f" ({days_old(c, now)}d)" if stale(c, now) else "")
 
 
@@ -208,7 +222,7 @@ def run(a: argparse.Namespace, now: datetime | None = None) -> list[str]:
                 raise SystemExit("hub-checklist: empty item")
             if len(x) > CHECK_MAX:
                 raise SystemExit(f"hub-checklist: an item has {len(x)} chars, max {CHECK_MAX}")
-        t = post(base, {"texts": texts, "message_id": a.source})
+        t = post(base, {"texts": texts, "message_id": a.source, "kind": a.kind})
         wanted = {x.casefold() for x in texts}
         added = [
             c for c in t["checklist"] if status(c) != "done" and c["text"].casefold() in wanted
@@ -217,6 +231,9 @@ def run(a: argparse.Namespace, now: datetime | None = None) -> list[str]:
     if a.cmd == "edit":
         t = post(f"{base}/{a.id}", {"text": a.text})
         return [f"t{t['id']} {t['title']}: c{a.id} edited"]
+    if a.cmd == "type":
+        t = post(f"{base}/{a.id}", {"kind": a.kind})
+        return [f"t{t['id']} {t['title']}: c{a.id} is {a.kind}"]
     if a.cmd == "flag":
         reason = " ".join(a.reason.split())
         if not reason:

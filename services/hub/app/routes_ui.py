@@ -577,7 +577,7 @@ async def pin_delete(tid: int, pid: int, request: Request, s: Session = Depends(
 async def check_add(tid: int, body: CheckAddIn, request: Request, s: Session = Depends(get_db)):
     """The user adds items to the thread's checklist; the thread comes back with it."""
     h, t = pin_thread_host(s, tid)
-    return add_checks(request, s, h, t, body.texts, body.message_id, "user")
+    return add_checks(request, s, h, t, body.texts, body.message_id, "user", body.kind)
 
 
 @router.put("/threads/{tid}/checklist/{cid}")
@@ -586,7 +586,9 @@ async def check_edit(
 ):
     """The user ticks, unticks, dismisses, restores or rewords a checklist item."""
     h, t = pin_thread_host(s, tid)
-    return edit_checks(request, s, h, t, [cid], body.text, body.new_status(), body.blocked)
+    return edit_checks(
+        request, s, h, t, [cid], body.text, body.new_status(), body.blocked, body.kind
+    )
 
 
 @router.post("/threads/{tid}/checklist/{cid}/work")

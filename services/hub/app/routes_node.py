@@ -594,7 +594,7 @@ async def node_check_add(
     item with the same text is kept once)."""
     h = node_host(s, name)
     t = own_thread(s, h, tid)
-    return add_checks(request, s, h, t, body.texts, body.message_id, "assistant")
+    return add_checks(request, s, h, t, body.texts, body.message_id, "assistant", body.kind)
 
 
 @router.put("/threads/{tid}/checklist/{cid}")
@@ -604,7 +604,9 @@ async def node_check_edit(
     """hub-checklist done|undo|dismiss|restore|edit: a new status or text for an item."""
     h = node_host(s, name)
     t = own_thread(s, h, tid)
-    return edit_checks(request, s, h, t, [cid], body.text, body.new_status(), body.blocked)
+    return edit_checks(
+        request, s, h, t, [cid], body.text, body.new_status(), body.blocked, body.kind
+    )
 
 
 @router.delete("/threads/{tid}/checklist")

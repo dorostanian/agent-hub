@@ -1119,6 +1119,26 @@ def test_checklist_flag_unflag_and_doing_clears_it(client, app):
     assert client.put(f"{url}/{a}", json={"blocked": "x" * 201}).status_code == 400
 
 
+def test_checklist_kind_human_robot(client, app):
+    setup(client)
+    t = new_thread(client, "Hub")
+    url = f"{N}/threads/{t['id']}/checklist"
+    r = client.post(url, json={"texts": ["Fix CI"]}).json()
+    assert r["checklist"][0]["kind"] == "robot"
+    q = app.state.broker.subscribe()
+    r = client.post(url, json={"texts": ["Approve merge"], "kind": "human"}).json()
+    a, b = (i["id"] for i in r["checklist"])
+    assert [i["kind"] for i in r["checklist"]] == ["robot", "human"]
+    [(event, data)] = drain(q)
+    assert event == "threads" and data["threads"][0]["checklist"][1]["kind"] == "human"
+    r = client.put(f"/api/threads/{t['id']}/checklist/{a}", json={"kind": "human"}).json()
+    assert r["checklist"][0]["kind"] == "human"
+    r = client.post(f"/api/threads/{t['id']}/checklist", json={"texts": ["Pay"], "kind": "human"})
+    assert r.json()["checklist"][2]["kind"] == "human"
+    assert client.put(f"{url}/{b}", json={"kind": "alien"}).status_code == 400
+    assert client.post(url, json={"texts": ["x"], "kind": "cat"}).status_code == 400
+
+
 def test_checklist_work_on_this(client, app):
     setup(client)
     t = new_thread(client, "Hub")

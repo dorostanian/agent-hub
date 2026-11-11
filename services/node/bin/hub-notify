@@ -12,7 +12,9 @@ html "-" reads stdin. Buttons: "|" separates buttons, ";" separates rows. Prints
 on stderr the thread's checklist: one line with the counts, the oldest and the newest items,
 or every open item after a result (text starting with ✅, or --action).
 --done c12,c15: tick those items of the message's thread after the post (repeatable).
---add "<text>": add an open item to the message's thread, from this message (repeatable).
+--add "<text>": add an open item to the message's thread, from this message (repeatable); a
+robot item (an agent can do it alone). --add-human "<text>": the same, a human item (needs the
+user: asking someone, an approval, a merge, a payment, a login, a decision).
 --doing c12,c15 or --doing "<text>": mark those items In progress (work started), or add a new
 item In progress, in the message's thread after the post (repeatable).
 HTML: b, i, u, s, code, pre, blockquote, a, table/tr/th/td (td class "best", "l") and colored
@@ -194,6 +196,12 @@ def parse(argv: list[str]) -> dict:
         help="add a checklist item to the message's thread (repeatable)",
     )
     p.add_argument(
+        "--add-human",
+        type=add_arg,
+        action="append",
+        help="add a human checklist item (needs the user) to the message's thread (repeatable)",
+    )
+    p.add_argument(
         "--doing",
         type=doing_arg,
         action="append",
@@ -202,8 +210,12 @@ def parse(argv: list[str]) -> dict:
     a = p.parse_args(argv)
     if a.due and not a.action:
         p.error("--due needs --action")
-    if a.action and not a.form and not (
-        a.items and all(len(i.get("buttons", [])) >= 2 and i.get("input") for i in a.items)
+    if (
+        a.action
+        and not a.form
+        and not (
+            a.items and all(len(i.get("buttons", [])) >= 2 and i.get("input") for i in a.items)
+        )
     ):
         p.error(
             '--action needs --items where every item has 2+ buttons and "input": true '
@@ -256,6 +268,8 @@ def parse(argv: list[str]) -> dict:
         body["tick"] = list(dict.fromkeys(cid for ids in a.tick for cid in ids))
     if a.add:
         body["add"] = list(dict.fromkeys(a.add))
+    if a.add_human:
+        body["add_human"] = list(dict.fromkeys(a.add_human))
     if a.doing:
         ids = [cid for v in a.doing if isinstance(v, list) for cid in v]
         body["doing"] = list(dict.fromkeys([*ids, *(v for v in a.doing if isinstance(v, str))]))
@@ -318,7 +332,11 @@ def checklist_hint(m: dict, full: bool = False, now: datetime | None = None) -> 
 
 
 def apply_checklist(
-    m: dict, tick: list[int], add: list[str], doing: list[int | str] = ()
+    m: dict,
+    tick: list[int],
+    add: list[str],
+    doing: list[int | str] = (),
+    add_human: list[str] = (),
 ) -> tuple[str, list[dict]]:
     """Tick, add and put in progress (ids, or texts added first) items in the thread the
     message landed in, right after the post. Returns the short report and the thread's
@@ -337,11 +355,13 @@ def apply_checklist(
         except SystemExit as e:
             failed.append(f"c{cid} ({str(e.code).removeprefix('agent-hub: ')[:80]})")
     added = []
-    if add:
+    for kind, texts in (("robot", add), ("human", list(add_human))):
+        if not texts:
+            continue
         try:
-            t = post(base, {"texts": add, "message_id": m["id"]})
-            wanted = {x.casefold() for x in add}
-            added = [
+            t = post(base, {"texts": texts, "message_id": m["id"], "kind": kind})
+            wanted = {x.casefold() for x in texts}
+            added += [
                 f"c{c['id']} {cut(c['text'], HINT_TEXT)}"
                 for c in t["checklist"]
                 if c.get("status") != "done" and c["text"].casefold() in wanted
@@ -383,12 +403,13 @@ def main(argv: list[str]) -> int:
         return 0
     body = parse(argv)
     tick, add, doing = body.pop("tick", []), body.pop("add", []), body.pop("doing", [])
+    add_human = body.pop("add_human", [])
     # uploads can take a while on a slow link
     m = post("/notify", body, timeout=300 if body.get("files") else 30)
     print(m["id"], flush=True)
     # on stderr: scripts read the id from stdout
-    if tick or add or doing:
-        report, checks = apply_checklist(m, tick, add, doing)
+    if tick or add or doing or add_human:
+        report, checks = apply_checklist(m, tick, add, doing, add_human)
         print(report, file=sys.stderr)
         m = {**m, "checklist": checks}
     if hint := checklist_hint(m, full=is_result(body)):

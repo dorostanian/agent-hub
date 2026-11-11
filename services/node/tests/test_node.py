@@ -714,7 +714,7 @@ def test_hub_notify_ticks_and_adds_in_the_messages_thread(monkeypatch, capsys):
         ("/notify", {"html": "🛠 tests pass, deploy next", "voice": False, "reply_to": 3}),
         ("/threads/4/checklist/12", {"status": "done"}),
         ("/threads/4/checklist/99", {"status": "done"}),
-        ("/threads/4/checklist", {"texts": ["Deploy hub"], "message_id": 9}),
+        ("/threads/4/checklist", {"texts": ["Deploy hub"], "message_id": 9, "kind": "robot"}),
     ]
     out, err = capsys.readouterr()
     assert out == "9\n"
@@ -731,7 +731,10 @@ def test_hub_notify_ticks_and_adds_in_the_messages_thread(monkeypatch, capsys):
     argv = ["🛠 started", "w3", "--doing", "c15", "--doing", "Deploy hub", "--add", "Pay"]
     assert notify.main(argv) == 0
     assert calls[1:] == [
-        ("/threads/4/checklist", {"texts": ["Pay", "Deploy hub"], "message_id": 9}),
+        (
+            "/threads/4/checklist",
+            {"texts": ["Pay", "Deploy hub"], "message_id": 9, "kind": "robot"},
+        ),
         ("/threads/4/checklist/15", {"status": "working"}),
         ("/threads/4/checklist/20", {"status": "working"}),
     ]
@@ -2558,12 +2561,12 @@ def test_local_api_threads(tmp_path):
         ("PUT", pins, "", {"ids": [8, 7]}),
         ("DELETE", f"{pins}/7", "", None),
         ("DELETE", pins, "", None),
-        ("POST", checks, "", {"texts": ["Fix CI"], "message_id": None}),
+        ("POST", checks, "", {"texts": ["Fix CI"], "message_id": None, "kind": "robot"}),
         (
             "PUT",
             f"{checks}/9",
             "",
-            {"text": None, "status": "dismissed", "done": None, "blocked": None},
+            {"text": None, "status": "dismissed", "done": None, "blocked": None, "kind": None},
         ),
         ("DELETE", checks, "status=dismissed", None),
         ("DELETE", f"{checks}/9", "", None),
@@ -3015,22 +3018,22 @@ def test_hub_checklist():
     hc.get = lambda path: calls.append((path, None)) or threads
     hc.post = lambda path, body: calls.append((path, body)) or {**threads[0]}
     assert hc.run(hc.parse(["list", "t5"])) == [
-        "c3 [ ] Fix CI",
-        "c5 [>] Bump",
+        "c3 [R] [ ] Fix CI",
+        "c5 [R] [>] Bump",
         "(1 done, 1 dismissed: hub-checklist list t5 --all)",
     ]
     assert hc.run(hc.parse(["list", "t5", "--all"])) == [
-        "c3 [ ] Fix CI",
-        "c4 [x] Old",
-        "c5 [>] Bump",
-        "c6 [-] Later",
+        "c3 [R] [ ] Fix CI",
+        "c4 [R] [x] Old",
+        "c5 [R] [>] Bump",
+        "c6 [R] [-] Later",
     ]
-    assert hc.run(hc.parse(["list"])) == ["t5 Hub", "  c3 [ ] Fix CI", "  c5 [>] Bump"]
+    assert hc.run(hc.parse(["list"])) == ["t5 Hub", "  c3 [R] [ ] Fix CI", "  c5 [R] [>] Bump"]
     assert hc.run(hc.parse(["list", "t6"])) == ["(1 done: hub-checklist list t6 --all)"]
     with pytest.raises(SystemExit, match="no thread t7"):
         hc.run(hc.parse(["list", "t7"]))
     calls.clear()
-    assert hc.run(hc.parse(["add", "t5", " fix\n CI "])) == ["t5 Hub:", "  c3 [ ] Fix CI"]
+    assert hc.run(hc.parse(["add", "t5", " fix\n CI "])) == ["t5 Hub:", "  c3 [R] [ ] Fix CI"]
     left = "(1 open, 1 in progress)"
     assert hc.run(hc.parse(["done", "t5", "c3", "c4"])) == [f"t5 Hub: c3 c4 done {left}"]
     assert hc.run(hc.parse(["undo", "t5", "c4"])) == [f"t5 Hub: c4 open again {left}"]
@@ -3046,7 +3049,7 @@ def test_hub_checklist():
     assert hc.run(hc.parse(["edit", "t5", "c3", "Fix CI on main"])) == ["t5 Hub: c3 edited"]
     assert hc.run(hc.parse(["doing", "t5", "c3"])) == [f"t5 Hub: c3 in progress {left}"]
     assert calls == [
-        ("/threads/5/checklist", {"texts": ["fix CI"], "message_id": None}),
+        ("/threads/5/checklist", {"texts": ["fix CI"], "message_id": None, "kind": "robot"}),
         ("/threads/5/checklist/3", {"status": "done"}),
         ("/threads/5/checklist/4", {"status": "done"}),
         ("/threads/5/checklist/4", {"status": "open"}),
@@ -3063,6 +3066,24 @@ def test_hub_checklist():
         hc.run(hc.parse(["add", "t5", "x" * 201]))
 
 
+def test_hub_checklist_type():
+    hc = load_script("hub-checklist")
+    items = [{"id": 3, "text": "Approve merge", "status": "open", "kind": "human"}]
+    t = {"id": 5, "title": "Hub", "checklist": items}
+    calls = []
+    hc.get = lambda path: [t]
+    hc.post = lambda path, body: calls.append((path, body)) or t
+    assert hc.run(hc.parse(["list", "t5"])) == ["c3 [H] [ ] Approve merge"]
+    hc.run(hc.parse(["add", "t5", "Approve merge", "--type", "human"]))
+    assert hc.run(hc.parse(["type", "t5", "c3", "robot"])) == ["t5 Hub: c3 is robot"]
+    assert calls == [
+        ("/threads/5/checklist", {"texts": ["Approve merge"], "message_id": None, "kind": "human"}),
+        ("/threads/5/checklist/3", {"kind": "robot"}),
+    ]
+    with pytest.raises(SystemExit):
+        hc.parse(["type", "t5", "c3", "alien"])
+
+
 def test_hub_checklist_flag_unflag():
     hc = load_script("hub-checklist")
     items = [
@@ -3074,8 +3095,8 @@ def test_hub_checklist_flag_unflag():
     hc.get = lambda path: [t]
     hc.post = lambda path, body: calls.append((path, body)) or t
     assert hc.run(hc.parse(["list", "t5"])) == [
-        "c3 [!] Push (waiting: waiting for Amin: approve push)",
-        "c4 [ ] Deploy",
+        "c3 [R] [!] Push (waiting: waiting for Amin: approve push)",
+        "c4 [R] [ ] Deploy",
     ]
     assert hc.run(hc.parse(["flag", "t5", "c4", " waiting for\n Moe review "])) == [
         "t5 Hub: c4 flagged (2 open (1 flagged))"
@@ -3110,19 +3131,19 @@ def test_hub_checklist_list_marks_old_items():
         "merge duplicates, edit to the current state)"
     )
     assert hc.run(hc.parse(["list", "t5"]), now) == [
-        "c3 [ ] Fix CI (4d)",
-        "c5 [>] Bump (2d)",
-        "c6 [ ] New",
-        "c7 [ ] Older hub",
+        "c3 [R] [ ] Fix CI (4d)",
+        "c5 [R] [>] Bump (2d)",
+        "c6 [R] [ ] New",
+        "c7 [R] [ ] Older hub",
         "(1 done: hub-checklist list t5 --all)",
         note,
     ]
     assert hc.run(hc.parse(["list"]), now) == [
         "t5 Hub",
-        "  c3 [ ] Fix CI (4d)",
-        "  c5 [>] Bump (2d)",
-        "  c6 [ ] New",
-        "  c7 [ ] Older hub",
+        "  c3 [R] [ ] Fix CI (4d)",
+        "  c5 [R] [>] Bump (2d)",
+        "  c6 [R] [ ] New",
+        "  c7 [R] [ ] Older hub",
         note,
     ]
-    assert "c4 [x] Old" in hc.run(hc.parse(["list", "t5", "--all"]), now)
+    assert "c4 [R] [x] Old" in hc.run(hc.parse(["list", "t5", "--all"]), now)
