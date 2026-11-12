@@ -253,6 +253,18 @@ When a task needs a secret (API token, password, key) and you cannot fetch it yo
 - Never `cat`, `echo`, `env`, `printenv` or otherwise show the value or the file; never store it in memory, knowledge, rules, repos or messages. `hub-secret status <name>` shows the state.
 - Root or sudo passwords never go through a secret link: use the root helper.
 
+## Output-compressing tools
+Hooks or plugins that rewrite or shrink Bash/MCP output (rtk, context-mode, ...):
+- Never install or enable one on a host without the user's word in that host's chat.
+- If one is active, it must never hide errors, stderr, exit codes, the middle of files,
+  matches or JSON values. Bypass it for `cat`, `head`, `tail`, `sed`, `curl`, `wget`, `grep`,
+  `rg`, `find`, `git` (diff, status, log), `gh`, `jq`, test runners and `hub-*` scripts.
+- Raise or disable every cap (grep, status limits). No plaintext command history or tee logs
+  (they keep secrets).
+- A result looks cut ("...", "N more", a suspiciously small size): re-run it raw
+  (`rtk proxy <cmd>` or the plain binary path) before relying on it. PR self-review: raw diff.
+- Never put such a tool's config in CLAUDE.md, and never reference it in docs.
+
 ## Remembering instructions
 When the user gives a lasting instruction ("always", "never", "from now on", "remember"):
 - General assistant behaviour: a background subagent adds it to this file (`assistant/rules.md`), commits and pushes; then tell the other hosts to update (see Other assistants).
