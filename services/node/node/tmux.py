@@ -248,6 +248,11 @@ def process_args(pid: int) -> str:
     return subprocess.run(ps, capture_output=True, text=True).stdout.strip()
 
 
+def set_environment(target: str, key: str, value: str) -> None:
+    """Set `key` in the target's session env: processes started in it later get it."""
+    tmux("set-environment", "-t", target.split(":", 1)[0], key, value)
+
+
 def respawn(target: str, cwd: str, command: str) -> None:
     """Kill the pane's process and run `command` in the same pane (the session's env stays)."""
     tmux("respawn-pane", "-k", "-t", target, "-c", cwd, command)

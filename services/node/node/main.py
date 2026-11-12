@@ -840,6 +840,7 @@ class Node:
                 if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
                     sid = newest.stem
             argv = restart.resume_argv(argv, sid, prompt)
+            await asyncio.to_thread(self.ensure_assistant_env)
             if to:
                 argv = account.with_config_dir(argv, self.cfg.account_b if to == "B" else None)
             await asyncio.to_thread(tmux.respawn, target, cwd, shlex.join(argv))
@@ -1158,6 +1159,21 @@ class Node:
                 log.info("agent spawn hook installed in %s", self.cfg.claude_settings)
         except OSError as e:
             log.warning("agent spawn hook not installed: %s", e)
+
+    def ensure_assistant_env(self) -> None:
+        """A tmux session started without ASSISTANT_DIR (by hand, or before the Agent spawn
+        hook existed) keeps lacking it over restarts, so the hook does nothing there: put it
+        into the session env, which the restarted CLI gets."""
+        directory = self.cfg.assistant_dir
+        if not directory:
+            return
+        try:
+            env = tmux.environment(self.cfg.tmux_target)
+            if env.get("ASSISTANT_DIR") != str(directory):
+                tmux.set_environment(self.cfg.tmux_target, "ASSISTANT_DIR", str(directory))
+                log.info("ASSISTANT_DIR set in the assistant tmux session")
+        except Exception as e:  # noqa: BLE001
+            log.warning("ASSISTANT_DIR not set in the tmux session: %s", e)
 
     def hook_status(self) -> dict | None:
         """The Agent spawn hook's state for the Effort tab: installed, the subagent settings it

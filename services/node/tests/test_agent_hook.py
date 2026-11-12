@@ -195,3 +195,30 @@ def test_hook_status_adds_the_session_env(tmp_path, monkeypatch):
     assert node.hook_status()["session_env"] is None
     node.cfg.claude_settings = None
     assert node.hook_status() is None
+
+
+def test_restart_puts_assistant_dir_into_the_session_env(tmp_path, monkeypatch):
+    """A session started without ASSISTANT_DIR gets it before a restart, so the hook acts."""
+    node = make_node(tmp_path)
+    env: dict[str, str] = {"PATH": "/bin"}
+    sets = []
+    monkeypatch.setattr("node.main.tmux.environment", lambda target: dict(env))
+
+    def set_env(target, key, value):
+        sets.append((target, key, value))
+        env[key] = value
+
+    monkeypatch.setattr("node.main.tmux.set_environment", set_env)
+    node.ensure_assistant_env()
+    assert sets == [("hook-test:", "ASSISTANT_DIR", str(tmp_path))]
+    node.ensure_assistant_env()  # already there: nothing to do
+    assert len(sets) == 1
+
+
+def test_set_environment_targets_the_session(monkeypatch):
+    calls = []
+    monkeypatch.setattr("node.tmux.tmux", lambda *a: calls.append(a) or "")
+    from node import tmux
+
+    tmux.set_environment("claude:0.1", "ASSISTANT_DIR", "/a")
+    assert calls == [("set-environment", "-t", "claude", "ASSISTANT_DIR", "/a")]
