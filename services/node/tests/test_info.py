@@ -438,6 +438,7 @@ def test_capabilities_and_register(tmp_path, fake, pane, monkeypatch):
         "job_schedule": True,
         "rules": True,
         "knowledge": True,
+        "agent_hook": None,
     }
     # a bare host (tests' default config): nothing beyond the transcripts
     bare = make_node(tmp_path, handler)

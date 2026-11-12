@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Bot, MessageSquare } from '@lucide/svelte';
-  import { CLAUDE_MODELS, CODEX_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_CODEX_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, LEVEL_HINT, levelTone, type ClaudeModel, type CodexModel, type CopilotModel, type Level } from '../lib/effort';
+  import { Bot, MessageSquare, TriangleAlert } from '@lucide/svelte';
+  import { CLAUDE_MODELS, CODEX_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_CODEX_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, hookProblem, LEVEL_HINT, levelTone, type ClaudeModel, type CodexModel, type CopilotModel, type Level } from '../lib/effort';
   import { setEffort } from '../lib/store.svelte';
   import type { Host } from '../lib/types';
   import EffortIcon from './EffortIcon.svelte';
@@ -11,6 +11,7 @@
   const codexOn = $derived(host.capabilities?.agent === 'codex');
   const claudeOn = $derived(host.capabilities?.agent === 'claude');
   const copilotOn = $derived(host.capabilities?.agent === 'copilot');
+  const hookIssue = $derived(claudeOn ? hookProblem(host.capabilities?.agent_hook, effort) : null);
   const rows = [
     { key: 'main', label: 'Main assistant', hint: 'Answers and routes. Keep it fast.', icon: MessageSquare },
     { key: 'agents', label: 'Subagents', hint: 'The background agents doing the real work.', icon: Bot },
@@ -59,6 +60,14 @@
       {/if}
       {#if !effort.saved}<span class="text-busy">Defaults, not sent yet.</span>{/if}
     </div>
+    {#if hookIssue}
+      <div class="mt-1.5 flex items-center gap-1.5 rounded-md bg-busy/10 px-2 py-1 text-[11px] text-busy"
+        title={hookIssue} data-testid="hook-warning">
+        <TriangleAlert size={12} class="shrink-0" />
+        <span>hook inactive, restart session</span>
+        <span class="truncate text-mute">· {hookIssue}</span>
+      </div>
+    {/if}
   </div>
   <div class="space-y-2">
     {#each rows as r (r.key)}

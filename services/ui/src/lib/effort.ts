@@ -1,5 +1,6 @@
 // Reasoning effort levels (per assistant) and the host state shown in the UI.
 
+import type { AgentHook } from './hostinfo.ts';
 import { isOpen, workingOnCount } from './status.ts';
 
 export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -73,6 +74,18 @@ export type Effort = {
   claude?: { main: ClaudeModel; agents: ClaudeModel };
   copilot?: { main: CopilotModel; agents: CopilotModel };
 };
+
+/** Why the subagent hook does not enforce the saved Subagents setting, or null when it does
+ * (or the host does not report it, or nothing is saved yet). */
+export function hookProblem(hook: AgentHook | null | undefined, effort: Effort): string | null {
+  if (!hook || !effort.saved) return null;
+  if (!hook.installed) return 'not in the CLI settings';
+  if (hook.session_env === false) return 'ASSISTANT_DIR not set in the session';
+  const id = effort.claude?.agents ?? 'default';
+  const model = id === 'default' ? null : id.split('-')[1];
+  if (hook.effort !== effort.agents || hook.model !== model) return 'settings file out of date';
+  return null;
+}
 
 export const DEFAULT_EFFORT: Effort = { main: 'low', agents: 'xhigh', saved: false };
 

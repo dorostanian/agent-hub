@@ -221,6 +221,17 @@ class AccountIn(BaseModel):
     a_resets: int | None = Field(None, ge=0)
 
 
+class AgentHookIn(BaseModel):
+    """The node's Agent spawn hook: in the CLI settings file, the subagent model and effort it
+    enforces, and whether the assistant session has ASSISTANT_DIR (None: unknown)."""
+
+    installed: bool = False
+    settings: str | None = Field(None, max_length=500)
+    model: str | None = Field(None, max_length=40)
+    effort: str | None = Field(None, max_length=20)
+    session_env: bool | None = None
+
+
 class SystemIn(BaseModel):
     """CPU, memory and (laptops) battery of a node's machine, plus its plan usage and account."""
 
@@ -233,6 +244,8 @@ class SystemIn(BaseModel):
     battery: BatteryIn | None = None
     usage: UsageIn | None = None
     account: AccountIn | None = None
+    # the Agent spawn hook, refreshed into the host's capabilities
+    agent_hook: AgentHookIn | None = None
 
 
 class RunIn(BaseModel):
@@ -266,6 +279,8 @@ class Capabilities(BaseModel):
     job_settings: bool | None = None
     # when a scheduled job runs (the node rewrites its launchd plist); None from older nodes
     job_schedule: bool | None = None
+    # the Agent spawn hook (Claude hosts); None from older nodes
+    agent_hook: AgentHookIn | None = None
 
 
 class RegisterIn(BaseModel):

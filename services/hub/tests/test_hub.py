@@ -535,6 +535,21 @@ def test_node_system_stats_sent_with_the_host(client, app):
     assert client.put(f"{N}/system", json=bad).status_code == 422
 
 
+def test_node_agent_hook_in_capabilities_refreshed_by_system(client):
+    hook = {"installed": True, "settings": "/s.json", "model": None, "effort": "high"}
+    caps = {"agent": "claude", "agent_hook": {**hook, "session_env": True}}
+    client.post(f"{N}/register", json={"capabilities": caps})
+    host = client.get("/api/hosts").json()[0]
+    assert host["capabilities"]["agent_hook"]["effort"] == "high"
+    body = {"cpu": 1.0, "mem": 2.0, "agent_hook": {**hook, "effort": "max", "installed": False}}
+    assert client.put(f"{N}/system", json=body).status_code == 200
+    host = client.get("/api/hosts").json()[0]
+    assert host["capabilities"]["agent_hook"]["effort"] == "max"
+    assert host["capabilities"]["agent_hook"]["installed"] is False
+    assert host["capabilities"]["agent"] == "claude"
+    assert "agent_hook" not in host["system"]
+
+
 def test_node_plan_usage_sent_with_the_system_stats(client):
     client.post(f"{N}/register", json={})
     body = {"cpu": 1.0, "mem": 2.0}

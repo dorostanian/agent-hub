@@ -18,6 +18,17 @@ export type Capabilities = {
   job_settings?: boolean | null;
   /** when a scheduled job runs; null or missing from nodes older than this */
   job_schedule?: boolean | null;
+  /** the Agent spawn hook (Claude hosts); null or missing from nodes older than this */
+  agent_hook?: AgentHook | null;
+};
+
+export type AgentHook = {
+  installed: boolean;
+  settings: string | null;
+  model: string | null;
+  effort: string | null;
+  /** ASSISTANT_DIR in the assistant session; null when the node cannot tell */
+  session_env?: boolean | null;
 };
 
 type Stamped = { at?: string };

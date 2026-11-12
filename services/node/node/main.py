@@ -1159,6 +1159,19 @@ class Node:
         except OSError as e:
             log.warning("agent spawn hook not installed: %s", e)
 
+    def hook_status(self) -> dict | None:
+        """The Agent spawn hook's state for the Effort tab: installed, the subagent settings it
+        enforces, and whether the assistant session has ASSISTANT_DIR (None: unknown)."""
+        if not self.cfg.claude_settings or not self.cfg.assistant_dir:
+            return None
+        state = agent_hook.status(self.cfg.claude_settings, self.cfg.assistant_dir)
+        try:
+            start = tmux.pane_process(self.cfg.tmux_target)[2]
+            state["session_env"] = "ASSISTANT_DIR" in self.session_env(start)
+        except Exception:  # noqa: BLE001
+            state["session_env"] = None
+        return state
+
     def install_statusline(self) -> None:
         """Put bin/statusline-usage in front of the agent CLI's status line (once per start), so
         the plan usage reaches the hub on every host."""
@@ -1290,6 +1303,7 @@ class Node:
             "job_schedule": bool(cfg.assistant_dir and launchd),
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
             "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
+            "agent_hook": self.hook_status() if agent == "claude" else None,
         }
 
     def collect(self, part: str, pane: str) -> dict | None:
@@ -1557,6 +1571,8 @@ class Node:
                 usage["day"] = day
         if self.account_info:
             data["account"] = self.account_info
+        if self.provider() == "claude" and (hook := await asyncio.to_thread(self.hook_status)):
+            data["agent_hook"] = hook  # fresh after a Subagents change
         r = await self.client.put("/system", json=data)
         if r.is_error and r.status_code != 404:
             log.debug("system push: %s", r.status_code)

@@ -283,8 +283,12 @@ async def heartbeat(name: str, request: Request, s: Session = Depends(get_db)):
 async def system(name: str, body: SystemIn, request: Request, s: Session = Depends(get_db)):
     """Latest CPU, memory and plan usage of the node, kept in memory and sent with the host."""
     h = node_host(s, name)
+    hook = body.agent_hook.model_dump() if body.agent_hook else None
+    if hook and h.capabilities and h.capabilities.get("agent_hook") != hook:
+        h.capabilities = {**h.capabilities, "agent_hook": hook}
     s.commit()
-    request.app.state.broker.system[h.name] = {**body.model_dump(), "at": iso(now())}
+    data = body.model_dump(exclude={"agent_hook"})
+    request.app.state.broker.system[h.name] = {**data, "at": iso(now())}
     publish_host(request, s, h)
     return {"ok": True}
 

@@ -32,10 +32,10 @@ def pending(client, node="n1"):
 def test_capabilities_at_register_and_older_node(client):
     client.post(f"{N}/register", json={"capabilities": {**CAPS, "extra": 1}})
     [h] = client.get("/api/hosts").json()
-    assert h["capabilities"] == CAPS
+    assert h["capabilities"] == {**CAPS, "agent_hook": None}
     assert client.get("/api/hosts/n1/settings").json() == {
         "host": "n1",
-        "capabilities": CAPS,
+        "capabilities": {**CAPS, "agent_hook": None},
         "info": {},
         "jobs": {},
     }

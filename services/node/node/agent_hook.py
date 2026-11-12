@@ -159,6 +159,30 @@ def install(settings: Path, script: Path = SCRIPT) -> bool:
     return True
 
 
+def status(settings: Path | None, directory: Path | None) -> dict:
+    """What the hub shows on the Effort tab: whether this hook is in the CLI settings file and
+    the model and effort it enforces."""
+    groups = []
+    if settings:
+        hooks = read_json(settings).get("hooks")
+        groups = hooks.get("PreToolUse") if isinstance(hooks, dict) else []
+    installed = any(
+        isinstance(g, dict)
+        and any(
+            isinstance(h, dict) and SCRIPT.name in str(h.get("command", ""))
+            for h in g.get("hooks") or []
+        )
+        for g in groups or []
+    )
+    saved = read_json(directory / FILE) if directory else {}
+    return {
+        "installed": installed,
+        "settings": str(settings) if settings else None,
+        "model": saved.get("model") if saved.get("model") in MODELS else None,
+        "effort": saved.get("effort") if saved.get("effort") in LEVELS else None,
+    }
+
+
 def main() -> None:
     directory = os.environ.get("ASSISTANT_DIR")
     if not directory:

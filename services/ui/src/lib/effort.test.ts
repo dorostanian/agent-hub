@@ -108,3 +108,18 @@ test('shortModel: family name, else id without claude- or date noise', () => {
   assert.equal(shortModel('gpt-6.1-sol'), 'gpt-6.1-sol');
   assert.equal(shortModel(null), '');
 });
+
+test('hookProblem flags a missing, stale or unloaded subagent hook', async () => {
+  const { hookProblem } = await import('./effort.ts');
+  const saved = { main: 'low', agents: 'high', saved: true, claude: { main: 'default', agents: 'claude-opus-5-5' } } as const;
+  const ok = { installed: true, settings: '/x/settings.json', model: 'opus', effort: 'high', session_env: true };
+  assert.equal(hookProblem(ok, saved), null);
+  assert.equal(hookProblem(null, saved), null);
+  assert.equal(hookProblem(ok, { ...saved, saved: false }), null);
+  assert.equal(hookProblem({ ...ok, session_env: null }, saved), null);
+  assert.equal(hookProblem({ ...ok, installed: false }, saved), 'not in the CLI settings');
+  assert.equal(hookProblem({ ...ok, session_env: false }, saved), 'ASSISTANT_DIR not set in the session');
+  assert.equal(hookProblem({ ...ok, effort: 'xhigh' }, saved), 'settings file out of date');
+  assert.equal(hookProblem({ ...ok, model: null }, saved), 'settings file out of date');
+  assert.equal(hookProblem({ ...ok, model: null }, { ...saved, claude: undefined }), null);
+});

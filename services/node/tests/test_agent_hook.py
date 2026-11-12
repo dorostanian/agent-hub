@@ -161,3 +161,37 @@ def test_register_seeds_the_setting_and_start_installs_the_hook(tmp_path):
     node.install_agent_hook()
     groups = json.loads((tmp_path / "settings.json").read_text())["hooks"]["PreToolUse"]
     assert groups[0]["hooks"][0]["command"] == agent_hook.command()
+
+
+def test_status_reports_install_and_the_enforced_setting(tmp_path):
+    settings = tmp_path / "settings.json"
+    assert agent_hook.status(settings, tmp_path) == {
+        "installed": False,
+        "settings": str(settings),
+        "model": None,
+        "effort": None,
+    }
+    agent_hook.install(settings)
+    agent_hook.save(tmp_path, "opus", "high")
+    state = agent_hook.status(settings, tmp_path)
+    assert (state["installed"], state["model"], state["effort"]) == (True, "opus", "high")
+    assert agent_hook.status(None, None)["installed"] is False
+
+
+def test_hook_status_adds_the_session_env(tmp_path, monkeypatch):
+    node = make_node(tmp_path)
+    agent_hook.install(tmp_path / "settings.json")
+    monkeypatch.setattr("node.main.tmux.pane_process", lambda t: (1, "/", "claude"))
+    node.session_env = lambda start: {"ASSISTANT_DIR": str(tmp_path)}
+    assert node.hook_status()["installed"] is True
+    assert node.hook_status()["session_env"] is True
+    node.session_env = lambda start: {}
+    assert node.hook_status()["session_env"] is False
+
+    def gone(target):
+        raise RuntimeError("no tmux")
+
+    monkeypatch.setattr("node.main.tmux.pane_process", gone)
+    assert node.hook_status()["session_env"] is None
+    node.cfg.claude_settings = None
+    assert node.hook_status() is None
