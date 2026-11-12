@@ -160,6 +160,16 @@ def asks_approval(html: str) -> bool:
     return bool(ASKS_APPROVAL.search(text))
 
 
+# a wall of text: long visible text with no line break, bullet, bold or table to break it up
+WALL_CHARS = 350
+STRUCTURE = re.compile(r"\n|<br\b|<b>|<strong>|<li\b|<table\b|<pre\b|•|^\s*\|", re.I | re.M)
+
+
+def wall_of_text(html: str) -> bool:
+    text = htmllib.unescape(plain_text(html)).strip()
+    return len(text) > WALL_CHARS and not STRUCTURE.search(html.replace("\\n", "\n").strip())
+
+
 def parse(argv: list[str]) -> dict:
     p = argparse.ArgumentParser(
         prog="hub-notify", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -232,6 +242,12 @@ def parse(argv: list[str]) -> dict:
         p.error(
             "the message asks the user to reply or approve: send it with --action --items "
             '(2+ buttons and "input": true) or --form, never as plain text'
+        )
+    if not (a.buttons or a.form or a.select or a.items) and wall_of_text(html):
+        p.error(
+            f"the message is a wall of text (over {WALL_CHARS} chars, no line breaks): "
+            "start with an emoji + <b>title</b>, then one fact per line as \"\\n• \", "
+            "bold the key words, end with the next step (assistant/rules.md, Readable updates)"
         )
 
     body = {"html": html, "voice": a.voice}

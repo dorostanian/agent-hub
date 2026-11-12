@@ -791,6 +791,35 @@ def test_hub_notify_refuses_plain_approval_requests(capsys):
     assert notify.parse(["Let me know", "--action", "--items", json.dumps(items)])["action"]
 
 
+def test_hub_notify_refuses_wall_of_text(capsys):
+    notify = load_script("hub-notify")
+    wall = (
+        "18:05Z deploy agent final report: backend and MCP are live on new revisions in US and "
+        "EU, EU pii is live (00086 at 100%), 0 5xx and 0 OOM in the last hour, the smoke tests "
+        "pass on both regions and the dashboards look clean. Only US pii is left: the revision "
+        "is built but traffic is still on the old one. Infra #709 should be merged by you only "
+        "after US pii is green."
+    )
+    for text in (wall, wall + "\n", "&amp; " + wall):
+        with pytest.raises(SystemExit) as e:
+            notify.parse([text])
+        assert e.value.code == 2
+        assert "wall of text" in capsys.readouterr().err
+    for ok in (
+        wall[:340],
+        "🚀 <b>Deploy</b> " + wall,
+        "🚀 Deploy\n• " + wall,
+        "🚀 Deploy\\n• " + wall,
+        "🚀 Deploy<br>" + wall,
+        "• " + wall,
+        "<table><tr><td>" + wall + "</td></tr></table>",
+    ):
+        assert notify.parse([ok])["html"] == ok
+    items = [{"text": "Merge infra", "buttons": ["Merge", "Wait"], "input": True}]
+    assert notify.parse([wall, "--action", "--items", json.dumps(items)])["action"]
+    assert notify.parse([wall, "", "Ok|Later"])["buttons"]
+
+
 def test_hub_notify_file_arg(tmp_path, monkeypatch):
     notify = load_script("hub-notify")
     (tmp_path / "a.pdf").write_bytes(b"x")
