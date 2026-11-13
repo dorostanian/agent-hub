@@ -604,7 +604,6 @@ def test_render_keeps_openui_block():
     assert "x &lt; y" in md
     html = render('<b>x</b>\n<pre class="openui" onclick="a()">root = Text("y")</pre>')
     assert '<pre class="openui">root = Text("y")</pre>' in html
-    assert "onclick" not in render('<pre class="evil">a</pre><script>x</script>') and "evil" not in render(
-        '<b>a</b><pre class="evil">a</pre>'
-    )
+    assert "onclick" not in html
+    assert "evil" not in render('<b>a</b><pre class="evil">a</pre><script>x</script>')
     assert render("```py\nx\n```") == "<pre>x</pre>"

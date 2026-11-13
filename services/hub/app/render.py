@@ -80,9 +80,7 @@ def markdownish(text: str) -> str:
     out = html.escape(text, quote=False)
     out = re.sub(
         r"```(\w+\n)?(.*?)```",
-        lambda m: (
-            f'<pre class="openui">' if m.group(1) == "openui\n" else "<pre>"
-        )
+        lambda m: ('<pre class="openui">' if m.group(1) == "openui\n" else "<pre>")
         + f"{m.group(2).strip(chr(10))}</pre>",
         out,
         flags=re.S,
