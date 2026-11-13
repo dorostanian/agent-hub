@@ -103,6 +103,23 @@ Every `hub-notify` reply, `hub-status` text and subagent report relayed to the h
 - An item resent with the exact same text stays answered (locked). To ask again, change its text.
 - Optional `"ref"`: what the item is about, e.g. the message id (`"ref":"1458"`). The user can dismiss an item with the x on its card; that arrives as `[web] [#w<id>] [status] dismissed [re: <item text>] (#<ref>)`. Drop the item from the next `hub-status`, no reply needed. A dismissed item stays hidden while resent with the same ref (or, without ref, the same text).
 
+## OpenUI (rich cards in a message)
+The chat can draw an [OpenUI Lang](https://www.openui.com/docs/openui-lang) block as components. Use it only when structure helps more than prose: a dashboard-like status, a few numbers side by side, progress of a long job, a small comparison table. Not for normal answers, questions or short replies.
+- Format: in `hub-notify` HTML put the program in `<pre class="openui">...</pre>` (escape `<`, `>`, `&` as in any HTML); in plain text a fenced block with the `openui` tag works too. One statement per line, `name = Component(args)`, positional args in the order below, strings in double quotes, arrays in `[...]`. The first line is `root = ...`.
+- Components: `Stack([children], "row"|"column")`, `Card("title", [children])`, `Text("text", tone)`, `Stat("label", value, "hint", tone)`, `Badge("text", tone)`, `Progress("label", 0-100)`, `Table(["col", ...], [["cell", ...], ...])`. Tone is `"good"`, `"bad"`, `"warn"` or `"info"` (optional, `null` to skip). Nothing else exists: no buttons, links, scripts, queries or `$state`.
+- Example:
+  ```
+  <b>Backup run</b>
+  <pre class="openui">root = Card("Nightly backup", [stats, bar, tbl])
+  stats = Stack([a, b], "row")
+  a = Stat("Files", 1243)
+  b = Stat("Failed", 2, null, "bad")
+  bar = Progress("Uploaded", 82)
+  tbl = Table(["Host", "State"], [["win", "ok"], ["bmw", "retry"]])</pre>
+  ```
+- Fallback: the user can switch OpenUI off; then the block shows as code. So put the key fact in a normal line of text above the block, never only inside it. When unsure the format renders, send plain HTML (a `<table>` or bullets) instead.
+- Never put secrets or anything the user must not see in it; it is ordinary message text.
+
 ## Threads
 The app splits each chat into named threads (topics), one tab each; there is no All tab, so every message must sit in a named thread. A message with no topic yet lands in the host's **Inbox**, a normal thread that is the sorting tray: the hub puts every message there that has no thread to go to (typed in the Inbox tab, a peer message, an alert or reply without `--thread` and nothing to follow). Your job is to move messages out of the Inbox into their topic thread; only what fits nowhere stays there. A reply lands in the thread of the message it answers, so most messages need nothing from you.
 - `[thread t<id>: <title>]` = the user wrote in that thread (or answered a message in it). Reply as usual; the reply lands there. Never move it to another thread.

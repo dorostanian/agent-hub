@@ -38,7 +38,14 @@ HTML_HINT = re.compile(
 # colored highlights: <span> colors the text, <mark> tints the background, a cell gets either;
 # a fixed set, so a message can never borrow the app's own classes (overlays, layout rows)
 TONES = {"good", "bad", "warn", "info"}
-CLASSES = {"span": TONES, "mark": TONES, "td": TONES | {"best", "l"}, "th": TONES | {"best", "l"}}
+CLASSES = {
+    "span": TONES,
+    "mark": TONES,
+    "td": TONES | {"best", "l"},
+    "th": TONES | {"best", "l"},
+    # an OpenUI Lang program the UI may draw as components (plain text, never run)
+    "pre": {"openui"},
+}
 # whitespace between table tags would show as blank lines under `white-space: pre-wrap`
 TABLE_TAG = r"</?(?:table|thead|tbody|tr|th|td)\b"
 TABLE_GAP = re.compile(rf"({TABLE_TAG}[^>]*>)\s+(?={TABLE_TAG})", re.I)
@@ -72,8 +79,11 @@ def real_newlines(text: str) -> str:
 def markdownish(text: str) -> str:
     out = html.escape(text, quote=False)
     out = re.sub(
-        r"```(?:\w+\n)?(.*?)```",
-        lambda m: f"<pre>{m.group(1).strip(chr(10))}</pre>",
+        r"```(\w+\n)?(.*?)```",
+        lambda m: (
+            f'<pre class="openui">' if m.group(1) == "openui\n" else "<pre>"
+        )
+        + f"{m.group(2).strip(chr(10))}</pre>",
         out,
         flags=re.S,
     )

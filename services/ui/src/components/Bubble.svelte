@@ -10,6 +10,7 @@
   import { clock, copy, enhance, fileSize, longpress, plain, relTime, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
   import { layout } from '../lib/rich';
+  import { openui, openuiBlocks } from '../lib/openui.svelte';
   import FormView from './FormView.svelte';
   import MsgButtons from './MsgButtons.svelte';
   import MsgItems from './MsgItems.svelte';
@@ -250,7 +251,7 @@
         <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
         <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}" data-msg-text>{m.text || 'Transcribing…'}</div>
       {:else}
-        <div class="rich" data-msg-text use:enhance={refOpts(m.host)}>{@html body}</div>
+        <div class="rich" data-msg-text use:enhance={refOpts(m.host)} use:openuiBlocks={openui.on}>{@html body}</div>
       {/if}
       {#if !mine && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>

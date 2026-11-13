@@ -3,6 +3,7 @@
   import { tick, untrack } from 'svelte';
   import { api } from '../../lib/api';
   import { NAME_RE, cleanCommands, draftKey, isBlank, newCommand, validCommands } from '../../lib/commands';
+  import { openui, setOpenui } from '../../lib/openui.svelte';
   import { playBlip, setSoundOn, soundOn } from '../../lib/sound';
   import { control, interrupt, restartSession, store, toast } from '../../lib/store.svelte';
   import type { Command, Host } from '../../lib/types';
@@ -122,6 +123,14 @@
       <span class="block text-[11px] text-mute">A soft blip when this assistant replies, on this device.</span>
     </span>
     <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={sound} onchange={(e) => toggleSound(e.currentTarget.checked)} />
+  </label>
+
+  <label class="flex items-center gap-3">
+    <span class="flex-1">
+      <span class="block text-[12.5px] font-medium">OpenUI in messages</span>
+      <span class="block text-[11px] text-mute">Draw an assistant's openui block as cards, stats and tables, on this device. Off shows it as code.</span>
+    </span>
+    <input type="checkbox" class="size-4 accent-[var(--accent)]" checked={openui.on} onchange={(e) => setOpenui(e.currentTarget.checked)} />
   </label>
 
   <NotifySettings host={host.name} />

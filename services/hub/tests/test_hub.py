@@ -594,3 +594,17 @@ def test_node_account_sent_with_the_system_stats(client):
     assert client.get("/api/hosts").json()[0]["system"]["account"] == {**acct, "a_resets": None}
     for bad in ({"active": "C"}, {"active": "A", "a_resets": -1}, {}):
         assert client.put(f"{N}/system", json={**body, "account": bad}).status_code == 422
+
+
+def test_render_keeps_openui_block():
+    from app.render import render
+
+    md = render('hi\n```openui\nroot = Card("T", [a])\na = Text("x < y")\n```')
+    assert '<pre class="openui">root = Card("T", [a])' in md
+    assert "x &lt; y" in md
+    html = render('<b>x</b>\n<pre class="openui" onclick="a()">root = Text("y")</pre>')
+    assert '<pre class="openui">root = Text("y")</pre>' in html
+    assert "onclick" not in render('<pre class="evil">a</pre><script>x</script>') and "evil" not in render(
+        '<b>a</b><pre class="evil">a</pre>'
+    )
+    assert render("```py\nx\n```") == "<pre>x</pre>"
