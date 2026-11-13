@@ -102,10 +102,20 @@ def test_scan_treats_quiet_unfinished_agents_as_finished(tmp_path):
     a1 = next(a for a in res["finished"] if a["id"] == "a1")
     assert a1["last_at"] == "2026-10-29T05:01:05Z"  # the conversation, not the file time
     assert [a["id"] for a in agents.scan(proj, stale_after=1e12)["active"]] == ["a1", "a3"]
-    # speaking again makes it active
-    with (sub / "agent-a1.jsonl").open("a") as f:
+    # a message to it: active while a reply is due, then finished again without one
+    log = sub / "agent-a1.jsonl"
+    asked = datetime.now(UTC).timestamp() - agents.REPLY_WAIT_SECONDS / 2
+    with log.open("a") as f:
+        at = datetime.fromtimestamp(asked, UTC).isoformat()
+        f.write(jl({"type": "user", "timestamp": at, "message": {"content": "status?"}}))
+    assert [a["id"] for a in agents.scan(proj, index=agents.SessionIndex())["active"]] == ["a1"]
+    late = datetime.fromtimestamp(asked - agents.REPLY_WAIT_SECONDS, UTC).isoformat()
+    log.write_text(log.read_text().replace(at, late) + jl({"type": "agent-name"}))  # new size
+    assert agents.scan(proj, index=agents.SessionIndex())["active"] == []
+    # it replies: active
+    with log.open("a") as f:
         now = datetime.now(UTC).isoformat()
-        f.write(jl({"type": "user", "timestamp": now, "message": {"content": "go on"}}))
+        f.write(jl({"type": "assistant", "timestamp": now, "message": {"content": []}}))
     assert [a["id"] for a in agents.scan(proj, index=agents.SessionIndex())["active"]] == ["a1"]
 
 

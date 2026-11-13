@@ -45,7 +45,10 @@ REPLY_TAIL = re.compile(r" \[reply to #[wp]\d+: .*", re.S)
 # versions never wrote `finished`, so their agents would otherwise stay active forever. The
 # file time is not used: the CLI appends non-conversation lines to every old agent transcript
 # (seen 2026-11-13, around a compaction), which made agents finished for days look fresh.
+# Its time is the newest assistant line: a user line nobody answered (a message delivered to a
+# long finished agent) keeps it active only for REPLY_WAIT_SECONDS.
 STALE_SECONDS = 3600
+REPLY_WAIT_SECONDS = 600
 
 
 def _text(content) -> str:
@@ -344,13 +347,13 @@ def interrupted(entries: list[dict]) -> bool:
     return False
 
 
-def last_said(entries: list[dict]) -> str | None:
-    """Timestamp of the newest user or assistant line: when the agent last did something."""
+def last_said(entries: list[dict], kinds=("user", "assistant")) -> str | None:
+    """Timestamp of the newest line of these kinds: when the agent last did something."""
     return next(
         (
             e["timestamp"]
             for e in reversed(entries)
-            if e.get("type") in ("user", "assistant") and e.get("timestamp")
+            if e.get("type") in kinds and e.get("timestamp")
         ),
         None,
     )
@@ -435,6 +438,7 @@ def agent_info(meta_path: Path) -> dict | None:
     tail = read_tail(jsonl, 4096) if jsonl.exists() else []
     last = next((a for a in reversed(acts) if a["kind"] != "result"), None)
     said = last_said(tail) or last_said(entries)
+    replied = last_said(tail, ("assistant",)) or last_said(entries, ("assistant",))
     files_at = max(meta_mtime, jsonl_stat.st_mtime if jsonl_stat else 0)
     info = {
         "id": meta_path.name.removeprefix("agent-").removesuffix(".meta.json"),
@@ -445,8 +449,10 @@ def agent_info(meta_path: Path) -> dict | None:
         "shape": meta.get("requestShape"),
         "finished": bool(meta.get("finished")),
         "interrupted": interrupted(tail),
-        # when it last said something; the file time only when no conversation line is known
-        "touched": epoch(said) or files_at,
+        # when it last replied; the file time only when no conversation line is known
+        "touched": epoch(replied) or epoch(said) or files_at,
+        # an unanswered user line after its last reply
+        "asked": epoch(said) if replied and said and said > replied else None,
         "started_at": first_timestamp(jsonl) if jsonl.exists() else None,
         "last_at": said,
         "last_activity": last["text"][:200] if last else "",
@@ -479,7 +485,8 @@ def scan(
         if info := agent_info(p):
             prompt = index.spawned.get(info["tool_use_id"] or "", "")
             scheduled = is_scheduled(prompt, info["description"], pattern)
-            stale = not info["finished"] and now - info["touched"] > stale_after
+            waiting = info["asked"] and now - info["asked"] <= REPLY_WAIT_SECONDS
+            stale = not info["finished"] and now - info["touched"] > stale_after and not waiting
             stopped = info["interrupted"] or ended_by_notice(
                 info["last_at"], index.notices.get(info["id"])
             )
