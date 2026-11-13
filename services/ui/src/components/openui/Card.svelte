@@ -4,21 +4,24 @@
   import { useTap } from '../../lib/openui.svelte';
   import { tapState } from '../../lib/openuiTap';
 
-  let { props, renderNode }: { props: { title?: string; children?: unknown; action?: string }; renderNode: Snippet<[unknown]> } = $props();
+  let { props, renderNode }: { props: { title?: string | unknown[]; children?: unknown; action?: string }; renderNode: Snippet<[unknown]> } = $props();
   // with an action, a tap on the card sends it once per message, like a button
   const tap = useTap();
   const st = $derived(props.action ? (tap ? tapState(tap.chosen, props.action) : 'dim') : null);
+  // Card([...]) with no title: the array is the children
+  const title = $derived(Array.isArray(props.title) ? undefined : props.title);
+  const children = $derived(Array.isArray(props.title) ? props.title : props.children);
   const press = () => st === 'open' && tap?.send(props.action!);
 </script>
 
 {#snippet body()}
-  {#if props.title || st}
+  {#if title || st}
     <div class="mb-1 flex items-center gap-1 text-[12.5px] font-medium">
-      <span class="min-w-0 flex-1">{props.title ?? ''}</span>
+      <span class="min-w-0 flex-1">{title ?? ''}</span>
       {#if st === 'chosen'}<Check size={13} strokeWidth={2.25} class="shrink-0 text-accent" />{:else if st === 'open'}<ChevronRight size={13} class="shrink-0 text-mute" />{/if}
     </div>
   {/if}
-  {#if props.children}<div class="flex flex-col gap-1.5">{@render renderNode(props.children)}</div>{/if}
+  {#if children}<div class="flex flex-col gap-1.5">{@render renderNode(children)}</div>{/if}
 {/snippet}
 
 {#if st}

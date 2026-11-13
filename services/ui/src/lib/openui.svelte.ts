@@ -47,7 +47,7 @@ export const library = createLibrary({
   root: 'Stack',
   components: [
     defineComponent({ name: 'Stack', props: z.object({ children: kids, direction: z.enum(['row', 'column']).optional() }), description: 'Children in a column (default) or a wrapping row', component: Stack }),
-    defineComponent({ name: 'Card', props: z.object({ title: z.string().optional(), children: kids, action: z.string().optional() }), description: 'A titled box; with an action, a tap sends it', component: Card }),
+    defineComponent({ name: 'Card', props: z.object({ title: z.union([z.string(), z.array(z.any())]).optional(), children: kids, action: z.string().optional() }), description: 'A titled box; with an action, a tap sends it', component: Card }),
     defineComponent({ name: 'Text', props: z.object({ text: z.string(), tone: toneArg }), description: 'A line or paragraph of text', component: Text }),
     defineComponent({ name: 'Stat', props: z.object({ label: z.string(), value: z.union([z.string(), z.number()]), hint: z.string().optional(), tone: toneArg }), description: 'A labelled number', component: Stat }),
     defineComponent({ name: 'Badge', props: z.object({ text: z.string(), tone: toneArg }), description: 'A small pill', component: Badge }),
@@ -88,6 +88,9 @@ function source(pre: HTMLElement): string {
   return c.textContent ?? '';
 }
 
+/** A parse worth drawing: a root and no errors (an error drops a prop, so the code stays shown). */
+export const drawable = (r: { root?: unknown; meta?: { errors?: unknown[] } } | null) => !!r?.root && !r.meta?.errors?.length;
+
 /** Svelte action on a message body: each ```openui block gets its components drawn in its place
  * while `on`; a block that renders nothing stays as code. `tap` makes actions tappable. */
 export function openuiBlocks(node: HTMLElement, opts: { on: boolean; tap?: OpenuiTap }) {
@@ -114,8 +117,10 @@ export function openuiBlocks(node: HTMLElement, opts: { on: boolean; tap?: Openu
           response: source(pre),
           library,
           onParseResult: (r) => {
-            // nothing to draw (no root, unknown components): keep the code visible
-            pre.hidden = !!r?.root;
+            // nothing to draw, or props dropped by errors: keep the code visible
+            const ok = drawable(r);
+            pre.hidden = ok;
+            box.hidden = !ok;
           },
         },
       });
