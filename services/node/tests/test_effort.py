@@ -220,7 +220,7 @@ def test_scan_reports_main_and_agent_effort(tmp_path):
     sub.mkdir(parents=True)
     (sub / "agent-a1.meta.json").write_text(json.dumps({"description": "work"}))
     (sub / "agent-a1.jsonl").write_text(rec % "xhigh")
-    scan = agents.scan(tmp_path, index=agents.SessionIndex())
+    scan = agents.scan(tmp_path, index=agents.SessionIndex(), stale_after=1e12)
     assert scan["effort"] == "low"
     assert [a["effort"] for a in scan["active"]] == ["xhigh"]
 
@@ -245,7 +245,7 @@ def test_scan_reports_agent_model(tmp_path):
     user = '{"type":"user","timestamp":"2026-11-04T10:05:00Z","message":{"content":"go"}}\n'
     (sub / "agent-a2.jsonl").write_text(user)
     (sub / "agent-a3.meta.json").write_text(json.dumps({"description": "w3"}))
-    scan = agents.scan(tmp_path, index=agents.SessionIndex())
+    scan = agents.scan(tmp_path, index=agents.SessionIndex(), stale_after=1e12)
     got = {a["id"]: a["model"] for a in scan["active"]}
     assert got == {"a1": "claude-sonnet-5-5", "a2": "haiku", "a3": None}
 

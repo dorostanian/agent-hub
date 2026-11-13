@@ -41,8 +41,10 @@ DEFAULT_SCHEDULED_PATTERN = r"(?i)mail-?watch|check-?in|morning brief|/update"
 # showed as scheduled)
 LEAD_TAG = re.compile(r"web|#[wp]\d+|peer [^\]]*|unsorted(?::.*)?|(?:thread|context) t\d+:.*", re.S)
 REPLY_TAIL = re.compile(r" \[reply to #[wp]\d+: .*", re.S)
-# A subagent whose files have not changed for this long counts as finished. Older agent CLI
-# versions never wrote `finished`, so their agents would otherwise stay active forever.
+# A subagent with no new conversation line for this long counts as finished. Older agent CLI
+# versions never wrote `finished`, so their agents would otherwise stay active forever. The
+# file time is not used: the CLI appends non-conversation lines to every old agent transcript
+# (seen 2026-11-13, around a compaction), which made agents finished for days look fresh.
 STALE_SECONDS = 3600
 
 
@@ -342,6 +344,25 @@ def interrupted(entries: list[dict]) -> bool:
     return False
 
 
+def last_said(entries: list[dict]) -> str | None:
+    """Timestamp of the newest user or assistant line: when the agent last did something."""
+    return next(
+        (
+            e["timestamp"]
+            for e in reversed(entries)
+            if e.get("type") in ("user", "assistant") and e.get("timestamp")
+        ),
+        None,
+    )
+
+
+def epoch(at: str | None) -> float | None:
+    try:
+        return datetime.fromisoformat(at).timestamp() if at else None
+    except ValueError:
+        return None
+
+
 def ended_by_notice(last_at: str | None, notice_at: str | None) -> bool:
     """An end notice came after the agent's last transcript line. A stopped agent can be resumed,
     which writes newer lines and makes it run again."""
@@ -413,6 +434,8 @@ def agent_info(meta_path: Path) -> dict | None:
     acts = activity(entries)
     tail = read_tail(jsonl, 4096) if jsonl.exists() else []
     last = next((a for a in reversed(acts) if a["kind"] != "result"), None)
+    said = last_said(tail) or last_said(entries)
+    files_at = max(meta_mtime, jsonl_stat.st_mtime if jsonl_stat else 0)
     info = {
         "id": meta_path.name.removeprefix("agent-").removesuffix(".meta.json"),
         "type": meta.get("agentType", ""),
@@ -422,9 +445,10 @@ def agent_info(meta_path: Path) -> dict | None:
         "shape": meta.get("requestShape"),
         "finished": bool(meta.get("finished")),
         "interrupted": interrupted(tail),
-        "touched": max(meta_mtime, jsonl_stat.st_mtime if jsonl_stat else 0),
+        # when it last said something; the file time only when no conversation line is known
+        "touched": epoch(said) or files_at,
         "started_at": first_timestamp(jsonl) if jsonl.exists() else None,
-        "last_at": next((e["timestamp"] for e in reversed(tail) if e.get("timestamp")), None),
+        "last_at": said,
         "last_activity": last["text"][:200] if last else "",
         # reasoning effort of its newest API request, as recorded by the agent CLI
         "effort": last_used(jsonl) if jsonl.exists() else None,

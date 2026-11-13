@@ -77,7 +77,7 @@ def make_project(tmp: Path) -> Path:
 
 
 def test_scan_detects_active_and_finished(tmp_path):
-    res = agents.scan(make_project(tmp_path))
+    res = agents.scan(make_project(tmp_path), stale_after=1e12)
     assert res["session"] == "11111111-2222"
     assert [a["id"] for a in res["active"]] == ["a1", "a3"]
     assert [a["id"] for a in res["finished"]] == ["a2"]
@@ -93,10 +93,20 @@ def test_scan_treats_quiet_unfinished_agents_as_finished(tmp_path):
     sub = proj / "11111111-2222" / "subagents"
     old = time.time() - 2 * agents.STALE_SECONDS
     os.utime(sub / "agent-a3.meta.json", (old, old))
+    # a1 last spoke long ago, but a new non-conversation line made its file fresh
+    with (sub / "agent-a1.jsonl").open("a") as f:
+        f.write(jl({"type": "agent-name", "timestamp": datetime.now(UTC).isoformat()}))
     res = agents.scan(proj, index=agents.SessionIndex())
-    assert [a["id"] for a in res["active"]] == ["a1"]
-    assert "a3" in [a["id"] for a in res["finished"]]
+    assert res["active"] == []
+    assert {"a1", "a3"} <= {a["id"] for a in res["finished"]}
+    a1 = next(a for a in res["finished"] if a["id"] == "a1")
+    assert a1["last_at"] == "2026-10-29T05:01:05Z"  # the conversation, not the file time
     assert [a["id"] for a in agents.scan(proj, stale_after=1e12)["active"]] == ["a1", "a3"]
+    # speaking again makes it active
+    with (sub / "agent-a1.jsonl").open("a") as f:
+        now = datetime.now(UTC).isoformat()
+        f.write(jl({"type": "user", "timestamp": now, "message": {"content": "go on"}}))
+    assert [a["id"] for a in agents.scan(proj, index=agents.SessionIndex())["active"]] == ["a1"]
 
 
 def agent_notice(sid: str, status: str, at: str) -> dict:
@@ -112,7 +122,7 @@ def test_scan_killed_agent_notice_ends_the_chip(tmp_path):
     session = proj / "11111111-2222.jsonl"
     # a1 last wrote at 05:01:05; the stop notice came right after
     session.write_text(jl(agent_notice("a1", "killed", "2026-10-29T05:01:05.006Z")))
-    res = agents.scan(proj, index=agents.SessionIndex())
+    res = agents.scan(proj, index=agents.SessionIndex(), stale_after=1e12)
     assert [a["id"] for a in res["active"]] == ["a3"]
     assert "a1" in [a["id"] for a in res["finished"]]
     # resumed after the notice (newer transcript lines): active again
@@ -123,7 +133,7 @@ def test_scan_killed_agent_notice_ends_the_chip(tmp_path):
             "message": {"content": "go on"},
         }
         f.write(jl(resume))
-    res = agents.scan(proj, index=agents.SessionIndex())
+    res = agents.scan(proj, index=agents.SessionIndex(), stale_after=1e12)
     assert [a["id"] for a in res["active"]] == ["a1", "a3"]
 
 
@@ -137,7 +147,7 @@ def test_scan_agent_transcript_ending_in_an_interrupt_is_finished(tmp_path):
     }
     with log.open("a") as f:
         f.write(jl(stop))
-    res = agents.scan(proj, index=agents.SessionIndex())
+    res = agents.scan(proj, index=agents.SessionIndex(), stale_after=1e12)
     assert [a["id"] for a in res["active"]] == ["a3"]
     assert "a1" in [a["id"] for a in res["finished"]]
     with log.open("a") as f:
@@ -147,7 +157,7 @@ def test_scan_agent_transcript_ending_in_an_interrupt_is_finished(tmp_path):
             "message": {"content": "go on"},
         }
         f.write(jl(resume))
-    res = agents.scan(proj, index=agents.SessionIndex())
+    res = agents.scan(proj, index=agents.SessionIndex(), stale_after=1e12)
     assert [a["id"] for a in res["active"]] == ["a1", "a3"]
 
 
