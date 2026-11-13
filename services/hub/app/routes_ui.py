@@ -57,6 +57,7 @@ from .core import (
     work_on_check,
 )
 from .models import Delivery, Host, Link, Message, Setting, Thread
+from .render import TAP_MAX, openui_strings, render, tap_text
 from .routes_settings import hidden_hosts
 from .schemas import (
     AnswerIn,
@@ -911,15 +912,23 @@ async def answer(mid: int, body: AnswerIn, request: Request, s: Session = Depend
         if not m.form or not isinstance(body.value, dict):
             raise HTTPException(400, "not a form")
         text = json.dumps(body.value, ensure_ascii=False, separators=(",", ":"))
+    elif body.type == "openui":
+        # a tap on an OpenUI card or Button: its action text, reaching the assistant as a button
+        text = tap_text(body.value) if isinstance(body.value, str) else ""
+        if not text or len(body.value) > TAP_MAX * 2:
+            raise HTTPException(400, "invalid action")
+        if text not in openui_strings(m.html or render(m.text or "")):
+            raise HTTPException(400, "unknown action")
     else:
         if not m.select or not isinstance(body.value, list):
             raise HTTPException(400, "not a selection")
         text = ", ".join(map(str, body.value))
     h = s.get(Host, m.host_id)
-    m.answer = {"type": body.type, "value": body.value}
+    m.answer = {"type": body.type, "value": text if body.type == "openui" else body.value}
     s.commit()
     publish_msg(request, m, h)
-    sent = user_message(request, s, h, body.type, text, reply_to=m.id, thread_id=m.thread_id)
+    kind = "button" if body.type == "openui" else body.type
+    sent = user_message(request, s, h, kind, text, reply_to=m.id, thread_id=m.thread_id)
     return {"message": msg_json(m, h.name), "sent": msg_json(sent, h.name)}
 
 

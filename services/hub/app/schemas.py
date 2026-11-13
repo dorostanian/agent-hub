@@ -257,7 +257,7 @@ class PrefsIn(BaseModel):
 
 
 class AnswerIn(BaseModel):
-    type: Literal["button", "form", "select"]
+    type: Literal["button", "form", "select", "openui"]
     value: str | dict | list
 
 

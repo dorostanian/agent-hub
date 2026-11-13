@@ -865,11 +865,13 @@ export function restartSession(host: string) {
     control('restart', {}, host);
 }
 
-export async function answer(m: Msg, type: string, value: unknown) {
+export async function answer(m: Msg, type: string, value: unknown): Promise<boolean> {
   try {
     await api.answer(m.id, type, value);
+    return true;
   } catch (e) {
     toast(String(e));
+    return false;
   }
 }
 

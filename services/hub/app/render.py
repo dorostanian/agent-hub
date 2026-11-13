@@ -1,6 +1,7 @@
 """Telegram-style HTML (or plain text with light markdown) to safe HTML."""
 
 import html
+import json
 import re
 
 import nh3
@@ -229,3 +230,26 @@ def push_text(html_text: str) -> str:
     """Plain text for a push body, without quoted parts (the user's own words)."""
     text = re.sub(r"<blockquote\b.*?</blockquote>", " ", html_text, flags=re.S | re.I)
     return " ".join(plain(text).split())
+
+
+OPENUI_PRE = re.compile(r'<pre class="openui">(.*?)</pre>', re.S)
+OPENUI_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+TAP_MAX = 200
+
+
+def tap_text(text: str) -> str:
+    """An OpenUI tap's action as sent: whitespace collapsed, at most TAP_MAX chars."""
+    return " ".join(text.split())[:TAP_MAX]
+
+
+def openui_strings(safe_html: str) -> set[str]:
+    """Every string literal of the message's OpenUI blocks, as tap texts: a tap on a card or
+    Button can only send text the message itself holds."""
+    found = set()
+    for block in OPENUI_PRE.findall(safe_html or ""):
+        for lit in OPENUI_STRING.findall(html.unescape(block)):
+            try:
+                found.add(tap_text(json.loads(f'"{lit}"')))
+            except ValueError:
+                continue
+    return found

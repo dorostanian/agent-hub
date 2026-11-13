@@ -10,7 +10,7 @@
   import { clock, copy, enhance, fileSize, longpress, plain, relTime, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
   import { layout } from '../lib/rich';
-  import { openui, openuiBlocks } from '../lib/openui.svelte';
+  import { msgTap, openui, openuiBlocks } from '../lib/openui.svelte';
   import FormView from './FormView.svelte';
   import MsgButtons from './MsgButtons.svelte';
   import MsgItems from './MsgItems.svelte';
@@ -21,6 +21,8 @@
   // assistant-to-assistant messages sit on the left in both chats: never the user's own
   const peer = $derived(m.kind === 'peer');
   const mine = $derived(m.direction === 'in' && !peer);
+  // OpenUI cards and Buttons with an action: a tap answers this message like a button
+  const tap = msgTap(() => m, (msg, action) => answer(msg, 'openui', action));
   // peer messages start as a one-line row; a tap expands, a tap on the bubble folds it again
   let open = $state(false);
   const peerWho = $derived(m.direction === 'in' ? `from ${m.peer}` : `to ${m.peer}`);
@@ -251,7 +253,7 @@
         <audio controls preload="none" src={m.audio_url} class="h-9 w-60 max-w-full"></audio>
         <div class="mt-1 text-[12.5px] {m.text ? '' : 'text-mute italic'}" data-msg-text>{m.text || 'Transcribing…'}</div>
       {:else}
-        <div class="rich" data-msg-text use:enhance={refOpts(m.host)} use:openuiBlocks={openui.on}>{@html body}</div>
+        <div class="rich" data-msg-text use:enhance={refOpts(m.host)} use:openuiBlocks={{ on: openui.on, tap: m.direction === 'out' && !peer ? tap : undefined }}>{@html body}</div>
       {/if}
       {#if !mine && m.audio_url}
         <audio controls preload="none" src={m.audio_url} class="mt-2 h-9 w-60 max-w-full"></audio>

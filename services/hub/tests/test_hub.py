@@ -95,6 +95,26 @@ def test_button_and_select(client):
     assert kinds == [("button", "B"), ("select", "a, c")]
 
 
+def test_openui_tap_sends_action_as_button(client):
+    client.post(f"{N}/register", json={})
+    prog = 'root = Card("Deploy", [b], "deploy  now")\nb = Button("Skip", "skip \\"it\\" & wait")'
+    m = client.post(f"{N}/messages", json={"html": f'Pick<pre class="openui">{prog}</pre>'}).json()
+    url = f"/api/messages/{m['id']}/answer"
+    for bad in ["not in the block", "", "x" * 500, ["deploy now"]]:
+        assert client.post(url, json={"type": "openui", "value": bad}).status_code in (400, 422)
+    r = client.post(url, json={"type": "openui", "value": 'skip "it" & wait'})
+    assert r.status_code == 200
+    assert r.json()["message"]["answer"] == {"type": "openui", "value": 'skip "it" & wait'}
+    [d] = pending(client)
+    assert d["kind"] == "button" and d["text"] == 'skip "it" & wait' and d["reply_to"] == m["id"]
+    # one tap per message
+    assert client.post(url, json={"type": "openui", "value": "deploy now"}).status_code == 409
+    # plain-text fence works the same, whitespace collapsed
+    t = client.post(f"{N}/messages", json={"html": '```openui\nroot = Button("Go", "go  on")\n```'})
+    url = f"/api/messages/{t.json()['id']}/answer"
+    assert client.post(url, json={"type": "openui", "value": "go on"}).status_code == 200
+
+
 def test_status_react_and_state(client, app):
     client.post(f"{N}/register", json={})
     q = app.state.broker.subscribe()
