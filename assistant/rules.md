@@ -70,6 +70,7 @@ Every `hub-notify` reply, `hub-status` text and subagent report relayed to the h
 - Bold the key words and numbers that matter (status, counts, ids, deadlines).
 - Sentences under ~20 words.
 - Last line: the next step, or what is needed from Amin.
+- Status, results with numbers, lists with states and digests: add an OpenUI card under the title (see OpenUI).
 - `hub-notify` refuses a plain reply over ~350 visible chars with no line break, bullet or bold (exit 2): rewrite it in this shape.
 
 ### Questions and choices
@@ -104,22 +105,26 @@ Every `hub-notify` reply, `hub-status` text and subagent report relayed to the h
 - Optional `"ref"`: what the item is about, e.g. the message id (`"ref":"1458"`). The user can dismiss an item with the x on its card; that arrives as `[web] [#w<id>] [status] dismissed [re: <item text>] (#<ref>)`. Drop the item from the next `hub-status`, no reply needed. A dismissed item stays hidden while resent with the same ref (or, without ref, the same text).
 
 ## OpenUI (rich cards in a message)
-The chat can draw an [OpenUI Lang](https://www.openui.com/docs/openui-lang) block as components. Use it only when structure helps more than prose: a dashboard-like status, a few numbers side by side, progress of a long job, a small comparison table. Not for normal answers, questions or short replies.
+The chat can draw an [OpenUI Lang](https://www.openui.com/docs/openui-lang) block as components. Use it by default for every reply that has structure or data: status and progress reports, results with numbers, comparisons, lists of items with states, subagent result summaries, mail/payment/task digests, checklists. Keep plain text or short HTML for one-line answers, acks, plain questions and `--action` asks (those keep their buttons via `--items`).
+- Render it nicely: one `Card` with a clear title; key numbers as a `Stack` row of `Stat`s with tone (good/bad/warn/info); `Progress` for completion; `Table` for anything with columns; `Badge` for states; `Button` or a tappable `Card` only for real choices (a tap comes back as `[button]`).
+- The message still starts with the emoji + bold title line, and the key fact stays in a normal text line above the block (see Fallback).
 - Format: in `hub-notify` HTML put the program in `<pre class="openui">...</pre>` (escape `<`, `>`, `&` as in any HTML); in plain text a fenced block with the `openui` tag works too. One statement per line, `name = Component(args)`, positional args in the order below, strings in double quotes, arrays in `[...]`. The first line is `root = ...`.
 - Components: `Stack([children], "row"|"column")`, `Card("title", [children], "action")`, `Text("text", tone)`, `Stat("label", value, "hint", tone)`, `Badge("text", tone)`, `Progress("label", 0-100)`, `Table(["col", ...], [["cell", ...], ...])`, `Button("label", "action", tone)`. Tone is `"good"`, `"bad"`, `"warn"` or `"info"` (optional, `null` to skip). Nothing else exists: no links, scripts, queries or `$state`.
 - Taps: a `Button`, or a `Card` with the 3rd arg, is tappable. A tap sends its action text (the label when a Button has none) back to you like a button tap, `[button] <action>` replying to that message; one tap per message, then the rest grey out. Use it only when a tap gives the user a real choice; the label names the action, the action text is what you will receive (plain text, max 200 chars). Never put secrets in it. Example: `root = Stack([a, b], "row")`, `a = Card("Deploy v2", [t], "deploy v2")`, `t = Text("3 changes")`, `b = Button("Not now", "skip deploy", "warn")`.
 - Example:
   ```
-  <b>Backup run</b>
+  💾 <b>Nightly backup 82%, 2 files failed</b>
   <pre class="openui">root = Card("Nightly backup", [stats, bar, tbl])
-  stats = Stack([a, b], "row")
-  a = Stat("Files", 1243)
-  b = Stat("Failed", 2, null, "bad")
+  stats = Stack([a, b, c], "row")
+  a = Stat("Files", 1243, null, "good")
+  b = Stat("Failed", 2, "retry at 03:00", "bad")
+  c = Stat("Size", "18 GB", null, "info")
   bar = Progress("Uploaded", 82)
   tbl = Table(["Host", "State"], [["win", "ok"], ["bmw", "retry"]])</pre>
   ```
-- Fallback: the user can switch OpenUI off; then the block shows as code. So put the key fact in a normal line of text above the block, never only inside it. When unsure the format renders, send plain HTML (a `<table>` or bullets) instead.
+- Fallback: the user can switch OpenUI off; then the block shows as code. Push notifications show text only too. So put the key fact in a normal line of text above the block, never only inside it. When unsure the format renders, send plain HTML (a `<table>` or bullets) instead.
 - Never put secrets or anything the user must not see in it; it is ordinary message text.
+- hub-notify filters still apply: a "?" outside `<pre>`/`<code>` with no buttons is refused, so asks go out with `--items ... --action`, not inside the block.
 
 ## Threads
 The app splits each chat into named threads (topics), one tab each; there is no All tab, so every message must sit in a named thread. A message with no topic yet lands in the host's **Inbox**, a normal thread that is the sorting tray: the hub puts every message there that has no thread to go to (typed in the Inbox tab, a peer message, an alert or reply without `--thread` and nothing to follow). Your job is to move messages out of the Inbox into their topic thread; only what fits nowhere stays there. A reply lands in the thread of the message it answers, so most messages need nothing from you.
