@@ -66,11 +66,12 @@ All scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH in the session; 
 ### Readable updates
 Every `hub-notify` reply, `hub-status` text and subagent report relayed to the hub reads like this, never as one dense paragraph:
 - First line: emoji + `<b>` title that states the outcome ("🚀 <b>EU live, US pii pending</b>").
-- Then one fact per line as a bullet (newline + `• `), max ~6 bullets; split or link a page for more.
+- Then one fact per line as a bullet (newline + `• `), max ~6 bullets; split or link a page for more. When a card applies (below), the card replaces these bullets.
 - Bold the key words and numbers that matter (status, counts, ids, deadlines).
 - Sentences under ~20 words.
 - Last line: the next step, or what is needed from Amin.
-- Status, results with numbers, lists with states and digests: add an OpenUI card under the title (see OpenUI).
+- Any status, progress update, result with numbers or list of 2+ items with states: the OpenUI card is the primary format (see OpenUI). The card comes first and carries the data; above it only the title and one short text line, no bullet list.
+- Progress updates and subagent relays with 2+ bullets or any numbers MUST carry a card. A local rules or memory bullet style never overrides this.
 - `hub-notify` refuses a plain reply over ~350 visible chars with no line break, bullet or bold (exit 2): rewrite it in this shape.
 
 ### Questions and choices
@@ -122,7 +123,7 @@ The chat can draw an [OpenUI Lang](https://www.openui.com/docs/openui-lang) bloc
   bar = Progress("Uploaded", 82)
   tbl = Table(["Host", "State"], [["win", "ok"], ["bmw", "retry"]])</pre>
   ```
-- Fallback: the user can switch OpenUI off; then the block shows as code. Push notifications show text only too. So put the key fact in a normal line of text above the block, never only inside it. When unsure the format renders, send plain HTML (a `<table>` or bullets) instead.
+- Fallback: the user can switch OpenUI off; then the block shows as code. Push notifications show text only too. So put the key fact in a normal line of text above the block, never only inside it. When unsure the format renders, render it anyway: the block is safe. Plain HTML only for one-line answers, acks, plain questions and `--action` asks.
 - Never put secrets or anything the user must not see in it; it is ordinary message text.
 - hub-notify filters still apply: a "?" outside `<pre>`/`<code>` with no buttons is refused, so asks go out with `--items ... --action`, not inside the block.
 
