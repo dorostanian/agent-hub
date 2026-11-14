@@ -317,7 +317,12 @@ SCRIPT = (
     'document.querySelectorAll("button.eye").forEach(b=>b.addEventListener("click",()=>{'
     "const i=document.getElementById(b.dataset.for),show=i.type==='password';"
     "i.type=show?'text':'password';b.setAttribute('aria-pressed',show);"
-    "b.setAttribute('aria-label',show?'Hide value':'Show value')}))"
+    "b.setAttribute('aria-label',show?'Hide value':'Show value')}));"
+    # Close on the done page: window.close() only works for script-opened tabs, else a hint
+    'const c=document.querySelector("button.close");if(c)c.addEventListener("click",()=>{'
+    "window.close();setTimeout(()=>{c.hidden=true;"
+    'document.getElementById("closehint").hidden=false;'
+    "setTimeout(()=>location.replace('/'),1500)},300)})"
 )
 SCRIPT_HASH = base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()
 
@@ -358,12 +363,21 @@ background:none;color:var(--mute)}button.eye:hover{color:var(--ink)}
 button.eye .off,button.eye[aria-pressed=true] .on{display:none}
 button.eye[aria-pressed=true] .off{display:block}form>button[type=submit]{margin-top:4px}
 .err{color:var(--danger)}.small{font-size:11px}
+button.close{margin-top:12px;display:flex;gap:6px;align-items:center;justify-content:center;
+color:var(--ink);background:var(--bg);border:1px solid var(--line)}button.close:hover{
+border-color:var(--accent)}button.close[hidden],[hidden]{display:none}
 """
 
 KEY_ICON = (
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
     'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" '
     'r="4.5"/><path d="m10.7 12.3 9.3-9.3"/><path d="m16 7 3 3"/><path d="m19 4 2 2"/></svg>'
+)
+
+CLOSE_ICON = (
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/>'
+    '<path d="m6 6 12 12"/></svg>'
 )
 
 
@@ -492,5 +506,7 @@ async def drop_submit(token: str, request: Request, s: Session = Depends(get_db)
     log.warning("secret %s for %s received", d.name, h.name)
     return page(
         f"<h1>{KEY_ICON}<span>Received</span></h1><p><code>{html.escape(d.name)}</code> "
-        "is with the assistant. You can close this page.</p>"
+        "is with the assistant.</p>"
+        f'<button type="button" class="close">{CLOSE_ICON}Close</button>'
+        '<p id="closehint" class="small" hidden>You can close this tab now.</p>'
     )

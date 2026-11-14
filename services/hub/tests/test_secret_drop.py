@@ -49,6 +49,11 @@ def test_link_is_single_use_and_never_stores_or_relays_the_value(app, node, brow
     assert page.headers["referrer-policy"] == "no-referrer"
     r = browser.post(path, data={"value": VALUE})
     assert r.status_code == 200 and "Received" in r.text and VALUE not in r.text
+    assert 'class="close"' in r.text and 'id="closehint"' in r.text
+    assert (
+        "window.close()" in routes_secrets.SCRIPT
+        and f"<script>{routes_secrets.SCRIPT}</script>" in r.text
+    )
     # dead after one submit, for GET and POST
     assert browser.get(path).status_code == 404
     assert browser.post(path, data={"value": "other"}).status_code == 404
