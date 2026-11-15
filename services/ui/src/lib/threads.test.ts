@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, defaultView, hasNew, inboxFirst, inView, isInboxShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, unreadFirst, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, defaultView, hasNew, inboxFirst, inView, isInboxShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -156,9 +156,13 @@ test('isInboxShortcut: Cmd or Ctrl + A outside text fields only', () => {
   assert.equal(isInboxShortcut(key({ metaKey: true, key: 'k' }), false), false);
 });
 
-test('unreadFirst: unread threads lead, both groups keep their order', () => {
-  const list = [1, 2, 3, 4].map((id) => ({ id }) as Thread);
-  assert.deepEqual(unreadFirst(list, (t) => t.id % 2 === 0).map((t) => t.id), [2, 4, 1, 3]);
+test('strip order: Inbox, then latest message first; unread or pins do not move a thread', () => {
+  const list = [
+    thread({ id: 1, last_at: '2026-10-29T09:00:00Z', last_out_id: 99, pins: [{ id: 1 }] as Thread['pins'] }),
+    thread({ id: 2, last_at: '2026-10-30T09:00:00Z' }),
+    thread({ id: 3, last_at: '2026-10-28T09:00:00Z', inbox: true }),
+  ];
+  assert.deepEqual(inboxFirst(sortThreads(list)).map((t) => t.id), [3, 2, 1]);
 });
 
 test('movePin: one pin to a new place, the rest keep their order; out of range clamps or is a no-op', () => {

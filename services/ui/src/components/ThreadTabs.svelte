@@ -1,21 +1,19 @@
 <script lang="ts">
   import { Inbox, Merge, Plus, Trash2 } from '@lucide/svelte';
   import { currentHost, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
-  import { hasNew, inboxFirst, mergeTargets, unreadFirst } from '../lib/threads';
+  import { hasNew, inboxFirst, mergeTargets } from '../lib/threads';
   import { ago, longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
   import DeleteThread from './DeleteThread.svelte';
   import MergeThreads from './MergeThreads.svelte';
 
-  // Inbox · threads (unread first, then latest activity) · +; a dot marks unseen assistant messages;
+  // Inbox · threads (latest message first) · +; a dot marks unseen assistant messages;
   // messages with no topic yet sit in the Inbox until the assistant files them; desktop tabs show
   // how long ago each thread changed (refreshed once a minute)
   const host = $derived(currentHost());
   const view = $derived(host ? viewOf(host.name) : 'all');
   const seen = $derived(host ? seenOf(host.name) : {});
-  const threads = $derived(
-    host ? inboxFirst(unreadFirst(store.threads[host.name] ?? [], (t) => hasNew(t, seen[t.id], host.last_read_id))) : [],
-  );
+  const threads = $derived(host ? inboxFirst(store.threads[host.name] ?? []) : []);
   // the thread being renamed, or 'new' for the "+" box, and its text
   let editing = $state<number | 'new' | null>(null);
   let draft = $state('');
