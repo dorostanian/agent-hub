@@ -71,6 +71,11 @@ tasks:
     desc: Is the backup account ready on this host (reads no secrets)
     cmd: services/node/bin/setup-account-b --check
 
+  assistant:audit:
+    desc: Score each assistant from hub.db (read-only); `-- --local` on a node, `-- --json`, `-- --notify`
+    dir: services/hub
+    cmd: uv run python -m app.audit {{.CLI_ARGS}}
+
   test:
     desc: Hub and node tests, UI type check
     cmds:

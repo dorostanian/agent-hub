@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Hourly assistant audit on the hub machine; posts a card to t4 only for new failures. Rendered by assistant/install.sh (__HOME__, __REPO__). -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agent-hub.assistant-audit</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>-lc</string>
+    <string>cd __REPO__/services/hub &amp;&amp; uv run python -m app.audit --notify</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/agent-hub-assistant/audit.err</string>
+</dict>
+</plist>
