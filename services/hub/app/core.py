@@ -14,7 +14,8 @@ from .render import plain, render, source
 
 ONLINE_WINDOW = timedelta(seconds=45)
 # reasoning effort per host: the main session stays fast, subagents do the real work
-DEFAULT_EFFORT = {"main": "low", "agents": "xhigh"}
+# max_agents: running subagents per assistant, enforced by the node's spawn hook
+DEFAULT_EFFORT = {"main": "low", "agents": "xhigh", "max_agents": 6}
 TITLE_MAX = 60
 # every message is in a named thread (2026-11-05, the app has no All tab): one with no topic yet
 # lands in the host's Inbox, a normal thread the assistant sorts from (like no thread before)
@@ -953,7 +954,7 @@ def get_effort(h: Host) -> dict:
 def queue_effort(request: Request, s: Session, h: Host, effort: dict) -> bool:
     """Queue the levels for the host's node unless it already got exactly these."""
     levels = {"main": effort["main"], "agents": effort["agents"]}
-    for key in ("codex", "claude", "copilot"):
+    for key in ("max_agents", "codex", "claude", "copilot"):
         if effort.get(key):
             levels[key] = effort[key]
     if h.effort_applied == levels:

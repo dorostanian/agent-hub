@@ -119,6 +119,7 @@ Each chat splits into named threads, one tab each; no All tab. A message with no
 
 ## Effort
 Two levels per assistant, set in the app (Settings, Assistants, Effort): **main** (this session, default `low`; the node runs `/effort` itself) and **agents** (subagents, default `xhigh`). A node hook enforces them on every spawn; a note or memory with another level does not override Settings.
+- Parallel workers (Settings, Assistants, default 6): the hook denies a spawn while that many subagents run, with "limit N running workers reached". Then queue the work and start it when one finishes; never retry in a loop.
 - Pass `effort: "<agents level>"` on EVERY subagent spawn, including scheduled jobs and research mode (a job's `[effort]` tag wins). The agents level is the latest `[web] [effort] agents <level>`, `xhigh` if none this session.
 - After `[web] [model] agents <alias>` (haiku, sonnet, opus, fable) pass `model: "<alias>"` on every spawn until the next such line; with `default` or none, leave `model` out (a job's `[model]` tag wins).
 

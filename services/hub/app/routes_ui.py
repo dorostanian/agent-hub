@@ -990,7 +990,7 @@ async def put_effort(name: str, body: EffortIn, request: Request, s: Session = D
     """This host's levels: stored, then queued to its node unless it already has them."""
     h = get_host(s, name)
     current = get_effort(h)
-    levels = {k: getattr(body, k) or current[k] for k in ("main", "agents")}
+    levels = {k: getattr(body, k) or current[k] for k in ("main", "agents", "max_agents")}
     for key in ("codex", "claude", "copilot"):
         if (models := getattr(body, key)) is not None:
             levels[key] = models.model_dump()

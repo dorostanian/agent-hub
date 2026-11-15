@@ -11,6 +11,11 @@ run on the main session's model and effort).
 The hook acts only in the assistant session: ASSISTANT_DIR is set in its tmux environment. Other
 sessions on the host, and hosts without the files, are left alone. Any error leaves the spawn
 unchanged. Only stdlib, so it runs without the node's environment.
+
+`max_agents` in the same file limits running subagents: SubagentStart and SubagentStop events
+keep `running-agents.json` ({agent id: start time}), and a spawn with `max_agents` or more running
+is denied with a reason telling the session to queue it. Entries older than STALE count no more,
+so a missed stop never blocks for long.
 """
 
 import json
@@ -19,6 +24,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 FILE = "subagent-settings.json"
@@ -28,6 +34,10 @@ LEVELS = ("low", "medium", "high", "xhigh", "max")
 TOOLS = ("Agent", "Task")
 MATCHER = "Agent|Task"
 SCRIPT = Path(__file__).resolve()
+RUNNING_FILE = "running-agents.json"
+STALE = 20 * 60  # seconds a running entry counts
+MAX_AGENTS = (1, 10)
+LIFECYCLE = ("SubagentStart", "SubagentStop")
 
 
 def read_json(path: Path) -> dict:
@@ -47,16 +57,29 @@ def write_json(path: Path, data: dict, indent: int | None = None) -> None:
     os.replace(tmp, path)
 
 
-def save(directory: Path, model: str | None = None, level: str | None = None) -> bool:
+def valid_max(value) -> bool:
+    return type(value) is int and MAX_AGENTS[0] <= value <= MAX_AGENTS[1]
+
+
+def save(
+    directory: Path,
+    model: str | None = None,
+    level: str | None = None,
+    max_agents: int | None = None,
+) -> bool:
     """Store the Subagents setting. `model` is an alias or "default"; None or an unknown value
-    keeps what is stored, as does an unknown level. True when the file changed."""
+    keeps what is stored, as does an unknown level or max_agents. True when the file changed."""
     path = directory / FILE
     old = read_json(path)
     new = {"model": old.get("model"), "effort": old.get("effort")}
+    if valid_max(old.get("max_agents")):
+        new["max_agents"] = old["max_agents"]
     if model == "default" or model in MODELS:
         new["model"] = None if model == "default" else model
     if level in LEVELS:
         new["effort"] = level
+    if valid_max(max_agents):
+        new["max_agents"] = max_agents
     if new == old:
         return False
     write_json(path, new)
@@ -107,13 +130,53 @@ def rewrite(tool_input: dict, subagents: dict, jobs: dict) -> dict | None:
     return out if out != tool_input else None
 
 
-def handle(event: dict, directory: Path) -> dict | None:
-    """The hook output for one PreToolUse event, or None to leave the spawn alone."""
+def running(directory: Path, now: float) -> dict:
+    """Running subagents {id: start time}, without stale entries."""
+    data = read_json(directory / RUNNING_FILE)
+    return {k: v for k, v in data.items() if isinstance(v, (int, float)) and now - v < STALE}
+
+
+def track(event: dict, directory: Path, now: float) -> None:
+    """Record a SubagentStart or SubagentStop event."""
+    agent = str(event.get("agent_id") or "")
+    if not agent:
+        return
+    data = running(directory, now)
+    if event.get("hook_event_name") == "SubagentStart":
+        data[agent] = now
+    else:
+        data.pop(agent, None)
+    write_json(directory / RUNNING_FILE, data)
+
+
+def deny(subagents: dict, directory: Path, now: float) -> dict | None:
+    """A deny output when `max_agents` subagents already run, else None."""
+    limit = subagents.get("max_agents")
+    if not valid_max(limit) or len(running(directory, now)) < limit:
+        return None
+    reason = f"limit {limit} running workers reached: queue this and start it when one finishes"
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
+def handle(event: dict, directory: Path, now: float | None = None) -> dict | None:
+    """The hook output for one PreToolUse event, or None to leave the spawn alone. Subagent
+    start and stop events only update the running list."""
+    now = time.time() if now is None else now
+    if event.get("hook_event_name") in LIFECYCLE:
+        track(event, directory, now)
+        return None
     if event.get("tool_name") not in TOOLS or not isinstance(event.get("tool_input"), dict):
         return None
-    out = rewrite(
-        event["tool_input"], read_json(directory / FILE), read_json(directory / JOBS_FILE)
-    )
+    subagents = read_json(directory / FILE)
+    if blocked := deny(subagents, directory, now):
+        return blocked
+    out = rewrite(event["tool_input"], subagents, read_json(directory / JOBS_FILE))
     if out is None:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": out}}
@@ -148,9 +211,17 @@ def install(settings: Path, script: Path = SCRIPT) -> bool:
             for h in group.get("hooks") or []
         )
 
+    changed = False
+    for event in LIFECYCLE:
+        old = hooks.get(event) if isinstance(hooks.get(event), list) else []
+        mine = {"hooks": [{"type": "command", "command": command(script), "timeout": 10}]}
+        want = [*[g for g in old if not is_ours(g)], mine]
+        if want != old:
+            hooks[event] = want
+            changed = True
     kept = [g for g in groups if not is_ours(g)]
     new = [*kept, ours]
-    if new == groups:
+    if new == groups and not changed:
         return False
     hooks["PreToolUse"] = new
     if path.exists():
@@ -180,6 +251,7 @@ def status(settings: Path | None, directory: Path | None) -> dict:
         "settings": str(settings) if settings else None,
         "model": saved.get("model") if saved.get("model") in MODELS else None,
         "effort": saved.get("effort") if saved.get("effort") in LEVELS else None,
+        "max_agents": saved.get("max_agents") if valid_max(saved.get("max_agents")) else None,
     }
 
 

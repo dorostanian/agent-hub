@@ -24,7 +24,12 @@ def url(host="test-node"):
 
 def test_defaults_are_not_pushed_until_saved(client):
     client.post(f"{N}/register", json={"features": ["effort"]})
-    assert client.get(url()).json() == {"main": "low", "agents": "xhigh", "saved": False}
+    assert client.get(url()).json() == {
+        "main": "low",
+        "agents": "xhigh",
+        "max_agents": 6,
+        "saved": False,
+    }
     assert effort_cmds(client) == []
     assert client.get(url("nope")).status_code == 404
 
@@ -43,7 +48,12 @@ def test_put_queues_only_to_its_host_once(client, app):
         True,
     )
     hosts = [d for e, d in drain(q) if e == "host" and d["name"] == "test-node"]
-    assert hosts[-1]["effort"] == {"main": "medium", "agents": "xhigh", "saved": True}
+    assert hosts[-1]["effort"] == {
+        "main": "medium",
+        "agents": "xhigh",
+        "max_agents": 6,
+        "saved": True,
+    }
     assert effort_cmds(client) == [("medium", "xhigh")]
     assert effort_cmds(client, "other") == []
     assert client.get(url("other")).json()["saved"] is False
@@ -115,7 +125,7 @@ def test_claude_models_saved_queued_and_kept_next_to_codex(client):
 
 def test_register_returns_the_levels_for_the_spawn_hook(client):
     first = client.post(f"{N}/register", json={"features": ["effort"]}).json()
-    assert first["effort"] == {"main": "low", "agents": "xhigh", "saved": False}
+    assert first["effort"] == {"main": "low", "agents": "xhigh", "max_agents": 6, "saved": False}
     client.put(url(), json={"agents": "high", "claude": {"agents": "claude-opus-5-5"}})
     again = client.post(f"{N}/register", json={"features": ["effort"]}).json()["effort"]
     assert again["agents"] == "high" and again["claude"]["agents"] == "claude-opus-5-5"
@@ -224,3 +234,16 @@ def test_copilot_models_saved_queued_and_kept_next_to_claude(client):
     assert client.put(url(), json={"copilot": {"agents": "auto"}}).status_code == 422
     # Copilot ids use dots: the Claude Code ids are not Copilot models
     assert client.put(url(), json={"copilot": {"main": "claude-opus-5-5"}}).status_code == 422
+
+
+def test_max_agents_saved_and_queued(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    r = client.put(url(), json={"max_agents": 3})
+    assert r.status_code == 200 and r.json()["max_agents"] == 3
+    cmds = [d for d in pending(client) if d["cmd"] == "effort"]
+    assert cmds[-1]["max_agents"] == 3
+    assert client.get(url()).json()["max_agents"] == 3
+    client.put(url(), json={"main": "high"})
+    assert client.get(url()).json()["max_agents"] == 3
+    assert client.put(url(), json={"max_agents": 11}).status_code == 422
+    assert client.put(url(), json={"max_agents": 0}).status_code == 422

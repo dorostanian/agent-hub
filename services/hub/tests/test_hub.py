@@ -13,7 +13,7 @@ def pending(client):
 
 def test_register_node_lists_host(client):
     r = client.post(f"{N}/register", json={"commands": CMDS})
-    effort = {"main": "low", "agents": "xhigh", "saved": False}
+    effort = {"main": "low", "agents": "xhigh", "max_agents": 6, "saved": False}
     assert r.status_code == 200 and r.json() == {"prefs": {}, "jobs": {}, "effort": effort}
     hosts = client.get("/api/hosts").json()
     assert [h["name"] for h in hosts] == ["test-node"]
@@ -205,7 +205,7 @@ def test_voice_upload_transcript_and_prefs(client):
     assert client.post(f"{N}/register", json={}).json() == {
         "prefs": {"voice_replies": True},
         "jobs": {},
-        "effort": {"main": "low", "agents": "xhigh", "saved": False},
+        "effort": {"main": "low", "agents": "xhigh", "max_agents": 6, "saved": False},
     }
     out = client.post(f"{N}/messages", json={"html": "spoken"}).json()
     a = client.post(

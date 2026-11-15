@@ -69,6 +69,7 @@ export const DEFAULT_COPILOT_MODELS: { main: CopilotModel; agents: CopilotModel 
 export type Effort = {
   main: Level;
   agents: Level;
+  max_agents?: number;
   saved: boolean;
   codex?: { main: CodexModel; agents: CodexModel };
   claude?: { main: ClaudeModel; agents: ClaudeModel };
@@ -87,7 +88,7 @@ export function hookProblem(hook: AgentHook | null | undefined, effort: Effort):
   return null;
 }
 
-export const DEFAULT_EFFORT: Effort = { main: 'low', agents: 'xhigh', saved: false };
+export const DEFAULT_EFFORT: Effort = { main: 'low', agents: 'xhigh', max_agents: 6, saved: false };
 
 export const LEVEL_HINT: Record<Level, string> = {
   low: 'fastest, light reasoning',

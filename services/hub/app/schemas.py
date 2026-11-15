@@ -229,6 +229,7 @@ class AgentHookIn(BaseModel):
     settings: str | None = Field(None, max_length=500)
     model: str | None = Field(None, max_length=40)
     effort: str | None = Field(None, max_length=20)
+    max_agents: int | None = None
     session_env: bool | None = None
 
 
@@ -419,6 +420,7 @@ class EffortIn(BaseModel):
     codex: CodexModels | None = None
     main: EffortLevel | None = None
     agents: EffortLevel | None = None
+    max_agents: int | None = Field(None, ge=1, le=10)
 
 
 CLOCK = r"^([01]\d|2[0-3]):([0-5]\d)$"

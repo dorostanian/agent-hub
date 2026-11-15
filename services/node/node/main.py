@@ -407,7 +407,12 @@ class Node:
         await self.apply_jobs(r.json().get("jobs"))
         levels = r.json().get("effort")  # an older hub sends none
         if isinstance(levels, dict):
-            await asyncio.to_thread(self.save_subagents, levels.get("agents"), levels.get("claude"))
+            await asyncio.to_thread(
+                self.save_subagents,
+                levels.get("agents"),
+                levels.get("claude"),
+                levels.get("max_agents"),
+            )
 
     def shorten(self, text: str) -> str:
         """The text itself, or for a long one: its tag line plus the file holding the full text."""
@@ -1042,7 +1047,12 @@ class Node:
             self.prefs = p["prefs"]
         elif cmd == "effort":
             await self.apply_effort(
-                p.get("main"), p.get("agents"), p.get("codex"), p.get("claude"), p.get("copilot")
+                p.get("main"),
+                p.get("agents"),
+                p.get("codex"),
+                p.get("claude"),
+                p.get("copilot"),
+                p.get("max_agents"),
             )
         elif cmd == "jobs":
             await self.apply_jobs(p.get("jobs"))
@@ -1192,14 +1202,16 @@ class Node:
         if applied.get("agents_model") != settings["agents_model"]:
             await self.inject(f"[model] agents {settings['agents_model']}")
 
-    def save_subagents(self, level: str | None, claude: dict | None) -> None:
+    def save_subagents(
+        self, level: str | None, claude: dict | None, max_agents: int | None = None
+    ) -> None:
         """The Subagents model and effort for the Agent spawn hook (agent_hook.py)."""
         if not self.cfg.assistant_dir:
             return
         model = (claude or {}).get("agents") if isinstance(claude, dict) else None
         alias = "default" if model == "default" else effort.CLAUDE_MODELS.get(model or "")
         try:
-            agent_hook.save(self.cfg.assistant_dir, alias, level)
+            agent_hook.save(self.cfg.assistant_dir, alias, level, max_agents)
         except OSError as e:
             log.warning("subagent settings not saved: %s", e)
 
@@ -1259,6 +1271,7 @@ class Node:
         models: dict | None = None,
         claude: dict | None = None,
         copilot_models: dict | None = None,
+        max_agents: int | None = None,
     ) -> None:
         """Main level: `/effort <level>` in the session, after `/model <id>` when a Claude main
         model is picked. Both levels also go to the assistant as `[web] [effort] main|agents
@@ -1266,7 +1279,7 @@ class Node:
         subagents with those."""
         if self.work and agents_level in effort.LEVELS:
             self.work.set_effort(agents_level)
-        await asyncio.to_thread(self.save_subagents, agents_level, claude)
+        await asyncio.to_thread(self.save_subagents, agents_level, claude, max_agents)
         if self.cfg.assistant_dir and not self.cfg.inbox_log and self.provider() == "codex":
             await self.apply_codex_settings(main, agents_level, models)
             return

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { CLAUDE_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, bars, hostState, isLevel, levelTone, shortModel, needsYouCount, processCounts, workCount } from './effort.ts';
 
 test('defaults: main low, agents xhigh, not saved', () => {
-  assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', saved: false });
+  assert.deepEqual(DEFAULT_EFFORT, { main: 'low', agents: 'xhigh', max_agents: 6, saved: false });
   assert.deepEqual([...LEVELS], ['low', 'medium', 'high', 'xhigh', 'max']);
 });
 

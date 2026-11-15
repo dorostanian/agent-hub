@@ -170,6 +170,7 @@ def test_status_reports_install_and_the_enforced_setting(tmp_path):
         "settings": str(settings),
         "model": None,
         "effort": None,
+        "max_agents": None,
     }
     agent_hook.install(settings)
     agent_hook.save(tmp_path, "opus", "high")
@@ -222,3 +223,58 @@ def test_set_environment_targets_the_session(monkeypatch):
 
     tmux.set_environment("claude:0.1", "ASSISTANT_DIR", "/a")
     assert calls == [("set-environment", "-t", "claude", "ASSISTANT_DIR", "/a")]
+
+
+def test_max_agents_saved_and_kept(tmp_path):
+    from node import agent_hook
+
+    assert agent_hook.save(tmp_path, "opus", "high", 3)
+    assert agent_hook.read_json(tmp_path / agent_hook.FILE)["max_agents"] == 3
+    agent_hook.save(tmp_path, None, "low")
+    assert agent_hook.read_json(tmp_path / agent_hook.FILE)["max_agents"] == 3
+    agent_hook.save(tmp_path, None, None, 99)  # out of range: kept
+    assert agent_hook.read_json(tmp_path / agent_hook.FILE)["max_agents"] == 3
+
+
+def test_spawn_denied_over_limit_and_stale_expires(tmp_path):
+    from node import agent_hook
+
+    agent_hook.save(tmp_path, None, "high", 2)
+    spawn = {"tool_name": "Agent", "tool_input": {"prompt": "x"}}
+    for i in ("a", "b"):
+        agent_hook.handle({"hook_event_name": "SubagentStart", "agent_id": i}, tmp_path, 1000)
+    out = agent_hook.handle(spawn, tmp_path, 1001)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert (
+        "limit 2 running workers reached" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    )
+    agent_hook.handle({"hook_event_name": "SubagentStop", "agent_id": "a"}, tmp_path, 1002)
+    out = agent_hook.handle(spawn, tmp_path, 1003)
+    assert out is None or "permissionDecision" not in out["hookSpecificOutput"]
+    agent_hook.handle({"hook_event_name": "SubagentStart", "agent_id": "c"}, tmp_path, 1004)
+    assert agent_hook.handle(spawn, tmp_path, 1005)["hookSpecificOutput"].get("permissionDecision")
+    # entries older than STALE no longer count
+    late = 1004 + agent_hook.STALE + 1
+    out = agent_hook.handle(spawn, tmp_path, late)
+    assert out is None or "permissionDecision" not in out["hookSpecificOutput"]
+
+
+def test_no_limit_or_unreadable_state_fails_open(tmp_path):
+    from node import agent_hook
+
+    spawn = {"tool_name": "Agent", "tool_input": {"prompt": "x"}}
+    agent_hook.save(tmp_path, None, "high", 1)
+    (tmp_path / agent_hook.RUNNING_FILE).write_text("garbage")
+    out = agent_hook.handle(spawn, tmp_path, 1)
+    assert out is None or "permissionDecision" not in out["hookSpecificOutput"]
+
+
+def test_install_adds_lifecycle_hooks(tmp_path):
+    from node import agent_hook
+
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"theme": "dark"}')
+    assert agent_hook.install(settings)
+    hooks = agent_hook.read_json(settings)["hooks"]
+    assert {"PreToolUse", "SubagentStart", "SubagentStop"} <= set(hooks)
+    assert not agent_hook.install(settings)

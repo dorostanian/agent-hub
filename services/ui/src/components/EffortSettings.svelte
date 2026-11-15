@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bot, MessageSquare, TriangleAlert } from '@lucide/svelte';
+  import { Bot, MessageSquare, TriangleAlert, Users } from '@lucide/svelte';
   import { CLAUDE_MODELS, CODEX_MODELS, COPILOT_MODELS, DEFAULT_CLAUDE_MODELS, DEFAULT_CODEX_MODELS, DEFAULT_COPILOT_MODELS, DEFAULT_EFFORT, LEVELS, hookProblem, LEVEL_HINT, levelTone, type ClaudeModel, type CodexModel, type CopilotModel, type Level } from '../lib/effort';
   import { setEffort } from '../lib/store.svelte';
   import type { Host } from '../lib/types';
@@ -32,6 +32,15 @@
   async function pickCopilot(key: 'main' | 'agents', model: CopilotModel) {
     busy = `${key}:model`;
     await setEffort(host.name, { copilot: { ...(effort.copilot ?? DEFAULT_COPILOT_MODELS), [key]: model } });
+    busy = null;
+  }
+
+  const MAX_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+
+  async function pickMax(n: number) {
+    if (effort.max_agents === n && effort.saved) return;
+    busy = `max:${n}`;
+    await setEffort(host.name, { max_agents: n });
     busy = null;
   }
 
@@ -133,5 +142,26 @@
         </div>
       </div>
     {/each}
+    <div class="rounded-lg border border-line bg-raised p-2.5">
+      <div class="mb-1.5 flex items-center gap-1.5 text-[12px]">
+        <Users size={13} class="text-accent" />
+        <span class="font-medium">Parallel workers</span>
+        <span class="truncate text-[11px] text-mute">· Most subagents running at once; more wait in a queue.</span>
+      </div>
+      <div class="grid grid-cols-5 gap-1 sm:grid-cols-10" role="radiogroup" aria-label="Parallel workers">
+        {#each MAX_CHOICES as n (n)}
+          {@const on = (effort.max_agents ?? 6) === n}
+          <button
+            role="radio"
+            aria-checked={on}
+            disabled={busy !== null}
+            class="rounded-md border px-1 py-1.5 text-[11px] transition-colors disabled:opacity-60
+              {on ? 'border-accent/50 bg-accent-soft font-semibold text-accent' : 'border-transparent text-mute hover:bg-line/40'}
+              {busy === `max:${n}` ? 'animate-pulse' : ''}"
+            onclick={() => pickMax(n)}
+          >{n}</button>
+        {/each}
+      </div>
+    </div>
   </div>
 </div>
