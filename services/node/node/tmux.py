@@ -194,9 +194,10 @@ def send_text(target: str, text: str, retries: int = 3) -> None:
 
 
 def queued_visible(pane: str, tag: str) -> bool:
-    """While compacting, the CLI logs a queued message with empty content; it shows above the
-    prompt box instead."""
-    return master_state(pane) == "compacting" and tag in "\n".join(_chat_lines(pane))
+    """The message shows above the prompt box: queued while busy or compacting (the CLI may log
+    it late or with empty content), or already taken. Tags are unique per message, so seeing
+    one there means it was submitted (2026-11-15: queued messages were typed up to 3 times)."""
+    return tag in "\n".join(_chat_lines(pane))
 
 
 class PaneMissing(Exception):

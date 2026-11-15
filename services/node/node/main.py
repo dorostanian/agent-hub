@@ -58,11 +58,12 @@ log = logging.getLogger("agent-hub-node")
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 # seconds the hub keeps a knowledge listing (and this node keeps it current)
 KNOWLEDGE_WATCH = 600
-# a typed message counts as taken once its tag shows in the transcript within this time; the
-# TUI sometimes drops one, so it is typed again up to DELIVERY_RETRIES times
+# a typed message counts as taken once its tag shows in the transcript (or above the prompt box)
+# within this time; the TUI sometimes drops one, so it is typed again, at most DELIVERY_RETRIES
+# times and only when the input box is empty (2026-11-15: queued messages were typed 3 times)
 CONFIRM_SECONDS = 4.0
 CONFIRM_POLL = 0.25
-DELIVERY_RETRIES = 2
+DELIVERY_RETRIES = 1
 TAG = re.compile(r"\[#[wp]\d+\]")
 # Longer messages go to a file and the pane gets one short line pointing at it: the agent CLI
 # folds a long typed message into a paste, and the delivery check then never finds it.
@@ -650,18 +651,18 @@ class Node:
         except Exception:  # noqa: BLE001
             return None
 
-    async def confirmed(self, path: Path, offset: int, needle: str, tag: str) -> tuple[bool, bool]:
-        """Poll the transcript (and, while compacting, the pane) for the message. Returns
-        (taken, still in the input box)."""
+    async def confirmed(self, path: Path, offset: int, needle: str, tag: str) -> tuple[bool, str]:
+        """Poll the transcript and the pane (queued above the prompt box) for the message.
+        Returns (taken, text in the input box)."""
         deadline = time.monotonic() + CONFIRM_SECONDS
         while True:
             await asyncio.sleep(CONFIRM_POLL)
             found, offset = await asyncio.to_thread(agents.find_message, path, offset, needle)
             pane = await asyncio.to_thread(self.pane)
             if found or tmux.queued_visible(pane, tag):
-                return True, False
+                return True, ""
             if time.monotonic() >= deadline:
-                return False, tag in tmux.input_line(pane)
+                return False, tmux.input_line(pane)
 
     async def deliver(self, mid: int, line: str, prefix: str = "[web] ") -> None:
         """Type a tagged message, confirm the agent CLI took it (retype if it was dropped) and
@@ -674,19 +675,27 @@ class Node:
             return
         tag = m.group(0)
         needle = text[: m.end()]
-        target, waiting = self.cfg.tmux_target, False
+        target, box = self.cfg.tmux_target, ""
         for attempt in range(DELIVERY_RETRIES + 1):
-            if waiting:
+            if tag in box:
                 # still in the input box: only Enter, typing again would double it
                 await asyncio.to_thread(tmux.send_key, target, "Enter")
+            elif attempt and box.strip():
+                # something else in the box: uncertain, never type over it
+                log.info("%s input box not empty, not typed again", tag)
+                break
             else:
                 await asyncio.to_thread(tmux.send_text, target, text)
-            ok, waiting = await self.confirmed(*point, needle, tag)
+            # every check reads the transcript from where it was before the first typing, so a
+            # late logged (queued) message still counts; a new transcript (restart) from its end
+            ok, box = await self.confirmed(*point, needle, tag)
             if ok:
                 await self.report("post", f"/messages/{mid}/seen")
                 return
             log.info("%s not in the transcript yet (attempt %d)", tag, attempt + 1)
-            point = await asyncio.to_thread(self.watch_point) or point
+            now = await asyncio.to_thread(self.watch_point)
+            if now and now[0] != point[0]:
+                point = now
         log.warning("%s may not have reached the assistant", tag)
         alert = f"⚠️ {html.escape(tag[1:-1])} may not have reached the assistant"
         await self.report("post", "/messages", json={"html": alert, "reply_to": mid})

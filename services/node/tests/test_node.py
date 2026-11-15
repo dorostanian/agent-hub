@@ -1667,7 +1667,7 @@ def test_delivery_never_taken_alerts_the_user(typed, caplog):
     posts = []
     with caplog.at_level("WARNING"):
         stream_once(typed["node"], DELIVER, posts)
-    assert len(typed["typed"]) == 3
+    assert len(typed["typed"]) == 2
     assert "[#w12] may not have reached the assistant" in caplog.text
     alert = {"html": "⚠️ #w12 may not have reached the assistant", "reply_to": 12}
     assert ("POST", "/messages", alert) in posts
@@ -1680,7 +1680,54 @@ def test_delivery_stuck_in_input_box_gets_enter_not_retyped(typed, monkeypatch):
     pane = "done\n────\n❯ [web] [#w12] hi\n────"
     monkeypatch.setattr("node.tmux.capture", lambda target: pane)
     asyncio.run(typed["node"].handle(DELIVER))
-    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == ["Enter", "Enter"]
+    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == ["Enter"]
+
+
+def test_delivery_queued_above_the_box_while_busy_is_not_retyped(typed, monkeypatch):
+    typed["drop"] = 99
+    pane = "✻ Working… (12s)\n[web] [#w12] hi\n────\n❯ \n────"
+    monkeypatch.setattr("node.tmux.capture", lambda target: pane)
+    posts = []
+    stream_once(typed["node"], DELIVER, posts)
+    assert typed["typed"] == ["[web] [#w12] hi"]
+    assert ("POST", "/messages/12/seen", None) in posts
+
+
+def test_delivery_not_retyped_over_other_text_in_the_box(typed, monkeypatch, caplog):
+    typed["drop"] = 99
+    monkeypatch.setattr("node.tmux.capture", lambda target: "done\n────\n❯ half typed\n────")
+    posts = []
+    with caplog.at_level("WARNING"):
+        stream_once(typed["node"], DELIVER, posts)
+    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == []
+    alerts = [p for p in posts if p[1] == "/messages"]
+    assert len(alerts) == 1 and "may not have reached" in alerts[0][2]["html"]
+
+
+def test_delivery_rechecks_the_transcript_from_before_the_first_typing(typed, monkeypatch):
+    typed["drop"] = 99
+    offsets = []
+    real = agents.find_message
+
+    def spy(path, offset, needle):
+        offsets.append(offset)
+        return real(path, offset, needle)
+
+    monkeypatch.setattr("node.agents.find_message", spy)
+    session = typed["node"].cfg.project_dir / "s1.jsonl"
+    start = session.stat().st_size
+
+    def send_text(target, text):
+        # the TUI is busy: other lines land in the transcript, the message is not logged yet
+        typed["typed"].append(text)
+        with session.open("a") as f:
+            f.write(jl({"type": "assistant", "message": {"content": "working"}}))
+
+    monkeypatch.setattr("node.tmux.send_text", send_text)
+    asyncio.run(typed["node"].handle(DELIVER))
+    assert len(typed["typed"]) == 2
+    # the first poll of each attempt starts at the offset taken before the first typing
+    assert offsets.count(start) >= 2
 
 
 def test_delivery_queued_while_busy_or_compacting(tmp_path):
@@ -1711,7 +1758,10 @@ def test_delivery_queued_while_busy_or_compacting(tmp_path):
     # while compacting the enqueue is logged empty: the queued line shows above the prompt box
     pane = "✻ Compacting conversation…\n[web] [#w9] hi\n────\n❯ \n────"
     assert tmux.queued_visible(pane, "[#w9]") and not tmux.queued_visible(pane, "[#w1]")
-    assert not tmux.queued_visible("[web] [#w9] hi\n────\n❯ \n────", "[#w9]")
+    # busy or idle too: the tag above the prompt box means it was submitted
+    assert tmux.queued_visible("[web] [#w9] hi\n────\n❯ \n────", "[#w9]")
+    # in the input box only: not submitted yet
+    assert not tmux.queued_visible("done\n────\n❯ [web] [#w9] hi\n────", "[#w9]")
 
 
 def test_delivery_unconfirmable_types_once(tmp_path, monkeypatch):
