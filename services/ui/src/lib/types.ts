@@ -83,6 +83,8 @@ export type Host = {
   capabilities?: Capabilities | null;
   /** this assistant's reasoning effort (and Codex, Claude or Copilot models) */
   effort?: Effort;
+  /** model and effort the main session actually runs (null when the node cannot tell) */
+  main_run?: { model?: string | null; effort?: string | null };
   /** CPU and memory of the node's machine (null until the node sends it) */
   system?: SystemStats | null;
   /** connectors the last check found failing or could not check (top bar warning) */

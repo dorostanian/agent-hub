@@ -144,6 +144,7 @@ def host_json(s: Session, broker: Broker, h: Host) -> dict:
         "muted": bool(h.muted),
         "capabilities": h.capabilities,
         "effort": get_effort(h),
+        "main_run": main_run(h),
         "system": broker.system.get(h.name),
         "connector_alerts": connector_alerts(h.info),
         "unread": unread,
@@ -933,6 +934,15 @@ def user_message(
         payload = {"cmd": "deliver", "id": m.id, "kind": kind, "text": deliver or text, **ctx}
         enqueue(request, s, h, payload)
     return m
+
+
+def main_run(h: Host) -> dict:
+    """Model and effort the main session actually runs, as the node last read them."""
+    info = (h.info or {}).get("host") or {}
+    return {
+        "model": info.get("model"),
+        "effort": (h.agents or {}).get("effort") or info.get("effort"),
+    }
 
 
 def get_effort(h: Host) -> dict:

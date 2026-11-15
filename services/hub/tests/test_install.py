@@ -35,4 +35,4 @@ def test_install_script_adds_the_compact_timer_on_linux(anon):
     linux = text.split('local unit_dir="$HOME/.config/systemd/user"')[1]
     assert 'bash "$DIR/assistant/install.sh" compact' in linux
     mac = text.split('local unit_dir="$HOME/.config/systemd/user"')[0]
-    assert "assistant/install.sh\" compact" not in mac
+    assert 'assistant/install.sh" compact' not in mac

@@ -2,7 +2,8 @@
   // one slim line above the composer, not clickable: Working on, Done today and the master's
   // last activity sit in the checklist panel, subagents and processes in the header strip
   import { Bot, Check, Clock, Hourglass } from '@lucide/svelte';
-  import { hostState } from '../lib/effort';
+  import EffortIcon from './EffortIcon.svelte';
+  import { hostState, levelTone, shortModel } from '../lib/effort';
   import { hostLine, stateDot, workAgents } from '../lib/status';
   import { currentHost, store } from '../lib/store.svelte';
   import { clock, ts } from '../lib/util';
@@ -24,6 +25,18 @@
   // scheduled jobs only surface when no real work is running
   const schedOnly = $derived(!active.length && (!working || masterSched));
 
+  // the main session's model and effort: what it actually runs, else the Settings values
+  const run = $derived.by(() => {
+    if (!host || !working) return null;
+    const settingsModel = host.effort?.claude?.main;
+    const actual = { model: host.main_run?.model, effort: host.main_run?.effort };
+    const model = actual.model || (settingsModel && settingsModel !== 'default' ? settingsModel : null);
+    const effort = actual.effort || host.effort?.main || null;
+    if (!model && !effort) return null;
+    const fromSettings = !actual.model || !actual.effort;
+    return { model: shortModel(model), effort, fromSettings };
+  });
+
   const doing = $derived.by(() => {
     if (!host) return '';
     if (mode === 'offline') return host.last_seen ? `last seen ${clock(host.last_seen)}` : '';
@@ -41,6 +54,18 @@
       >
         <span class="size-1.5 shrink-0 rounded-full {dot} {mode === 'busy' ? 'animate-pulse' : 'opacity-70'}"></span>
         <span class="shrink-0 font-medium">{label}</span>
+        {#if run}
+          <span
+            class="flex shrink-0 items-center gap-0.5 rounded-full border border-mute/20 px-1.5 text-[10px] leading-4 {run.fromSettings ? 'opacity-60' : ''}"
+            data-main-run
+            title={run.fromSettings ? 'Main session (from Settings, not confirmed running)' : 'Main session model and effort'}
+          >
+            {#if run.model}<span>{run.model}</span>{/if}
+            {#if run.model && run.effort}<span class="opacity-60">·</span>{/if}
+            {#if run.effort}<span class="inline-flex items-center gap-0.5 {levelTone(run.effort)}"><EffortIcon level={run.effort} size={9} />{run.effort}</span>{/if}
+            {#if run.fromSettings}<span class="opacity-70">*</span>{/if}
+          </span>
+        {/if}
         {#if doing || line?.agents}
           <span class="flex min-w-0 items-center gap-1 {line?.sched ? 'opacity-60' : ''}">
             ·
