@@ -214,6 +214,8 @@ def test_master_state_and_input_line():
     assert master_state("✻ Thinking… (12s · esc to interrupt)\n❯ ") == "busy"
     assert master_state("✶ Pondering… (3s)\n❯ ") == "busy"
     assert master_state("✻ Compacting conversation…") == "compacting"
+    # a chat line about compacting is not the CLI compacting (it fired false rules re-reads)
+    assert master_state("⏺ Compacting at 220k, see t4.\n────\n❯ \n────") == "idle"
     assert input_line("x\n────\n❯ [web] [#w1] hi\n────\nfoot") == "[web] [#w1] hi"
     assert input_line(idle) == ""
 

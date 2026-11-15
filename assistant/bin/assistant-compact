@@ -14,7 +14,7 @@ tmux has-session -t "$t" 2>/dev/null || { log "skipped: no session"; exit 0; }
 pane=$(tmux capture-pane -p -t "$t" | tail -20)
 
 # Stuck check: "Compacting" still on screen after 15 min.
-if grep -q 'Compacting conversation' <<<"$pane"; then
+if grep -qE '^[[:space:]]*([✻✶✳✢✽·*][[:space:]]+)?Compacting conversation' <<<"$pane"; then
   [ -f "$STATE" ] || date +%s >"$STATE"
   since=$(cat "$STATE")
   if [ $(($(date +%s) - since)) -gt 900 ] && [ ! -f "$STATE.alerted" ]; then

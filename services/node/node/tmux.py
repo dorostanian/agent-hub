@@ -6,6 +6,8 @@ import threading
 import time
 
 SPINNER = re.compile(r"^\s*[✻✶✳✢✽·]\s+\S[^\n]*…", re.M)
+# The CLI's own compacting line; a chat line that only mentions compacting is not one.
+COMPACTING = re.compile(r"^\s*(?:[✻✶✳✢✽·*]\s+)?Compacting conversation", re.M)
 SPINNER_TEXT = re.compile(r"^\s*[✻✶✳✢✽·]\s+(\S[^\n]*?…)")
 TOOL_CALL = re.compile(r"^⏺ ([A-Za-z][\w .:-]*?)\((.*?)\)?\s*$")
 TOOL_SUMMARY = re.compile(
@@ -93,7 +95,7 @@ def master_state(pane: str) -> str:
         footers = [line.strip() for line in lines if line.strip().startswith("▣")]
         return "compacting" if footers and "Compaction ·" in footers[-1] else "busy"
     bottom = "\n".join(pane.rstrip().splitlines()[-30:])
-    if "Compacting" in bottom:
+    if COMPACTING.search(bottom):
         return "compacting"
     if "esc to interrupt" in bottom.lower() or SPINNER.search(bottom):
         return "busy"
