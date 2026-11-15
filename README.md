@@ -540,6 +540,15 @@ For the launcher:
 - The reasoning variant per model is stored in `~/.local/state/opencode/model.json` (`variant` map).
 - Instructions come from `AGENTS.md` (or `CLAUDE.md`) plus the `instructions` key in the opencode config.
 
+## Assistant audit
+
+`task assistant:audit` scores each host from `services/hub/data/hub.db` (opened read-only) over the last 24 hours: reply format (OpenUI cards, titles, bare `#N` refs), unanswered messages and reply latency, rules sha vs `origin/main`, effort/model vs Settings, context size, offline time, KB sync, and thread hygiene (Inbox, pins, notes, summaries, checklists). It prints a pass/fail table per host and exits 1 on any failure.
+
+- `-- --local`: checks this node instead (memory index and forbidden patterns, compact loop, tool calls per `[web]` turn).
+- `-- --json`, `-- --hours 6`.
+- `-- --notify`: posts one card to thread t4 for failures that were not failing last run (state in `~/.local/state/agent-hub/`). Add `--dry-run` to only print the card.
+- Hourly on the hub machine: `assistant/install.sh audit` installs `com.agent-hub.assistant-audit` (runs `--notify`).
+
 ## Development
 
 ```sh
