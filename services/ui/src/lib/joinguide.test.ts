@@ -21,6 +21,7 @@ test('every variant fills in the hub URL and holds no secret or banned words', (
     assert.ok(!t.includes(`${HUB}//`), id);
     assert.ok(t.includes('hub-token'), id);
     assert.ok(t.includes('task node:update'), id);
+    assert.ok(t.includes('WHISPER_MODEL=') && t.includes('stt-default'), id);
     assert.doesNotMatch(t, /claude|—|gated/i, id);
     assert.doesNotMatch(t, /Bearer|TOKEN=|PASSWORD|API_KEY/, id);
   }

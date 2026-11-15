@@ -220,7 +220,7 @@ sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__UV__#$(command -v uv)
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.node.plist
 ```
 
-Or let the hub do it: `curl -fsSL <hub>/install.sh | NODE_NAME=<name> bash` (Settings, Devices, + on Assistant nodes shows it for macOS, Linux and Windows). The script comes from `services/hub/app/install-node.sh` with the hub's URL filled in, served without a session since it holds no secrets. It prints its plan, checks git, tmux, python3, curl and uv (it installs none of them) and that the hub answers, clones or updates `~/workspace/agent-hub` (`AGENT_HUB_DIR`), sets `NODE_NAME` and `HUB_URL` in `services/node/.env` (other lines kept), runs `uv sync` and installs the node as the launchd job above on macOS or as a systemd user service (`agent-hub-node`, with linger) on Linux. Safe to run again. Native Windows is not supported (tmux, bash): run it inside WSL 2 with systemd on. The Steps tab there has the full setup, assistant included, as text for a coding agent.
+Or let the hub do it: `curl -fsSL <hub>/install.sh | NODE_NAME=<name> bash` (Settings, Devices, + on Assistant nodes shows it for macOS, Linux and Windows). The script comes from `services/hub/app/install-node.sh` with the hub's URL filled in, served without a session since it holds no secrets. It prints its plan, checks git, tmux, python3, curl and uv (it installs none of them) and that the hub answers, clones or updates `~/workspace/agent-hub` (`AGENT_HUB_DIR`), sets `NODE_NAME` and `HUB_URL` in `services/node/.env` (other lines kept), runs `uv sync`, sets up speech to text ([Voice](#voice)) and installs the node as the launchd job above on macOS or as a systemd user service (`agent-hub-node`, with linger) on Linux. Safe to run again. Native Windows is not supported (tmux, bash): run it inside WSL 2 with systemd on. The Steps tab there has the full setup, assistant included, as text for a coding agent.
 
 Update later with `task node:update` (or `deploy/update-node.sh`): fast-forward pull, `uv sync`, node tests, and a restart of the launchd job when node code changed. It prints the new commits and any changed rules or config, so the assistant can adapt its instructions.
 
@@ -236,6 +236,8 @@ Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute
 | `NODE_PORT` | `8791` | Local API for the hub-* scripts (127.0.0.1 only) |
 | `COMMANDS_FILE` | `services/node/commands.json` | Shortcut commands (created from `commands.default.json`) |
 | `STT_CMD` | `bin/stt-default` | Receives an audio file path, prints the transcript |
+| `WHISPER_MODEL`, `WHISPER_BIN` | set by `/install.sh` | ggml model file and whisper.cpp binary for `bin/stt-default` ([Voice](#voice)) |
+| `PARAKEET_DIR` | unset | Optional Parakeet MLX (`stt.py`, `.venv`), tried before whisper.cpp |
 | `TTS_CMD` | `bin/tts-default` | Reads text on stdin, prints an audio file path |
 | `PHOTO_DIR` | `services/node/data/photos` | Where photos from the web app are saved (`w<id>-<n>.<ext>`); files go to `files/w<id>/<name>` next to it |
 | `CLAUDE_SETTINGS` | `~/.claude/settings.json` | `/effort` and `/model` also save the value as the CLI default for new sessions; the node puts the saved `effortLevel` and `model` keys back so your own sessions keep theirs. Empty: leave the file alone |
@@ -310,7 +312,18 @@ How the switch works:
 
 ### Voice
 
-`bin/stt-default <file>` tries Parakeet MLX first (`PARAKEET_DIR` with `stt.py` and `.venv`), then falls back to ffmpeg plus whisper.cpp (`WHISPER_MODEL`, optional `WHISPER_BIN`). `bin/tts-default` uses Kokoro ONNX from `KOKORO_DIR` (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, `.venv` with `kokoro-onnx`) and writes an `.m4a`. Any other command with the same contract works.
+`bin/stt-default <file>` tries Parakeet MLX first (`PARAKEET_DIR` with `stt.py` and `.venv`), then falls back to ffmpeg plus whisper.cpp (`WHISPER_MODEL`, optional `WHISPER_BIN`).
+
+Speech to text is set up by `/install.sh` on every node, and running it again repairs a missing piece:
+
+- macOS: `brew install ffmpeg whisper-cpp` (Parakeet MLX stays optional: it needs your own `PARAKEET_DIR` with `stt.py`; when set it is tried first).
+- Linux and WSL: ffmpeg, cmake and g++ with `apt-get` (or `dnf`), only when sudo needs no prompt, else it prints the `sudo` command to run; then whisper.cpp is built into `~/.local/share/agent-hub/whisper.cpp` (`whisper-cli`).
+- Both: the multilingual `ggml-base.bin` model (148 MB) into `~/.local/share/agent-hub/models`, unless `WHISPER_MODEL` already names a model file. It writes `WHISPER_MODEL` and `WHISPER_BIN` into `services/node/.env`; `STT_CMD` stays at its default.
+- Last it runs a self-test (a 1 s tone made with ffmpeg through whisper.cpp) and prints `STT ready` or the missing piece. A failed STT step never stops the install.
+
+`bin/stt-default` finds `whisper-cli`, `whisper-cpp` or an old `main` on PATH, in Homebrew or in the installer's build. Test: `services/node/bin/stt-default file.wav` prints the transcript. "transcription failed" on a voice note means this command failed, almost always ffmpeg, whisper.cpp or the model missing: run `curl -fsSL <hub>/install.sh | bash` again (`task node:update` does not set up STT) and read its `STT` line.
+
+`bin/tts-default` uses Kokoro ONNX from `KOKORO_DIR` (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, `.venv` with `kokoro-onnx`) and writes an `.m4a`. Any other command with the same contract works.
 
 Spoken replies happen when the assistant passes `--voice`, or for every message when "Voice replies" is on in the host settings. The node first asks the hub (`POST /api/nodes/<name>/messages/<id>/speak`), which speaks the message with Gemini TTS; without a Gemini key, on a Gemini error or with an older hub it uses `TTS_CMD`.
 

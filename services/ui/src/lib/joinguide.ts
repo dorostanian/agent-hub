@@ -47,6 +47,19 @@ const common = (hub: string) => [
    uv sync`,
 ];
 
+const stt: Record<'mac' | 'linux', string> = {
+  mac: `Speech to text for voice notes: brew install ffmpeg whisper-cpp (whisper-cli).
+   Model: curl -L --create-dirs -o ~/.local/share/agent-hub/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+   In services/node/.env set WHISPER_MODEL=<that file, full path> and WHISPER_BIN=<full path of whisper-cli>.
+   Test: ffmpeg -f lavfi -i sine=frequency=440:duration=1 /tmp/t.wav && services/node/bin/stt-default /tmp/t.wav exits 0. Without this, voice notes show "transcription failed".`,
+  linux: `Speech to text for voice notes: sudo apt install -y ffmpeg cmake g++ (dnf: ffmpeg-free cmake gcc-c++), then build whisper.cpp:
+   git clone --depth 1 https://github.com/ggml-org/whisper.cpp ~/.local/share/agent-hub/whisper.cpp
+   cd ~/.local/share/agent-hub/whisper.cpp && cmake -B build -DBUILD_SHARED_LIBS=OFF && cmake --build build -j --target whisper-cli
+   Model: curl -L --create-dirs -o ~/.local/share/agent-hub/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+   In services/node/.env set WHISPER_MODEL=<that file, full path> and WHISPER_BIN=<full path of whisper-cli>.
+   Test: ffmpeg -f lavfi -i sine=frequency=440:duration=1 /tmp/t.wav && services/node/bin/stt-default /tmp/t.wav exits 0. Without this, voice notes show "transcription failed".`,
+};
+
 const service: Record<'mac' | 'linux', string> = {
   mac: `Run the node at login (launchd), from ${DIR}:
    sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" -e "s#__UV__#$(command -v uv)#g" deploy/com.agent-hub.node.plist > ~/Library/LaunchAgents/com.agent-hub.node.plist
@@ -116,6 +129,7 @@ export function joinGuide(hub: string, os: JoinOs): string {
     ...(os === 'windows' ? windowsPre : []),
     requirements[base],
     ...common(hub),
+    stt[base],
     service[base],
     approve,
     rules,

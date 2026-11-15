@@ -44,6 +44,135 @@ ask() {
   printf '%s' "$reply"
 }
 
+# value of KEY in an env file, empty when missing
+get_env() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1; }
+
+# root without a prompt: as root, or sudo that needs no typing
+can_root() { [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null; }
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
+
+STT_HOME="${STT_HOME:-$HOME/.local/share/agent-hub}"
+WHISPER_URL="${WHISPER_URL:-https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin}"
+
+# first whisper.cpp binary found: PATH, Homebrew, then our own build
+find_whisper() {
+  local b
+  for b in "$(command -v whisper-cli 2>/dev/null)" "$(command -v whisper-cpp 2>/dev/null)" \
+    /opt/homebrew/bin/whisper-cli /usr/local/bin/whisper-cli \
+    "$STT_HOME/whisper.cpp/build/bin/whisper-cli" "$STT_HOME/whisper.cpp/build/bin/main"; do
+    [ -n "$b" ] && [ -x "$b" ] && {
+      printf '%s' "$b"
+      return 0
+    }
+  done
+  return 1
+}
+
+# speech to text for voice notes: ffmpeg + whisper.cpp + a multilingual model; never fails the install
+setup_stt() {
+  local os="$1" env="$2" model bin pkgs=()
+  if [ -n "$(get_env "$env" PARAKEET_DIR)" ] && [ -x "$(get_env "$env" PARAKEET_DIR)/.venv/bin/python" ]; then
+    say "   Parakeet is set (PARAKEET_DIR), whisper.cpp stays the fallback"
+  fi
+  command -v ffmpeg >/dev/null 2>&1 || pkgs+=(ffmpeg)
+  if [ "$os" = mac ]; then
+    find_whisper >/dev/null || pkgs+=(whisper-cpp)
+    if [ ${#pkgs[@]} -gt 0 ]; then
+      if command -v brew >/dev/null 2>&1; then
+        brew install -q "${pkgs[@]}" </dev/null || say "   brew install ${pkgs[*]} failed"
+      else
+        say "   no Homebrew: install it, then brew install ${pkgs[*]}"
+      fi
+    fi
+  else
+    find_whisper >/dev/null || {
+      command -v cmake >/dev/null 2>&1 || pkgs+=(cmake)
+      command -v g++ >/dev/null 2>&1 || pkgs+=(g++ make)
+    }
+    if [ ${#pkgs[@]} -gt 0 ]; then
+      local pm=""
+      if command -v apt-get >/dev/null 2>&1; then
+        pm=apt-get
+      elif command -v dnf >/dev/null 2>&1; then
+        pm=dnf
+        pkgs=("${pkgs[@]/#ffmpeg/ffmpeg-free}")
+        pkgs=("${pkgs[@]/#g++/gcc-c++}")
+      fi
+      if [ -z "$pm" ]; then
+        say "   no apt-get or dnf: install ${pkgs[*]} yourself"
+      elif ! can_root; then
+        say "   sudo asks for a login, so run: sudo $pm install -y ${pkgs[*]}"
+      elif [ "$pm" = apt-get ]; then
+        as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}" </dev/null >/dev/null 2>&1 ||
+          { as_root apt-get update -q </dev/null >/dev/null 2>&1 &&
+            as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "${pkgs[@]}" </dev/null >/dev/null 2>&1; } ||
+          say "   apt-get install ${pkgs[*]} failed"
+      else
+        as_root dnf install -y -q "${pkgs[@]}" </dev/null >/dev/null 2>&1 || say "   dnf install ${pkgs[*]} failed"
+      fi
+    fi
+    if ! find_whisper >/dev/null && command -v cmake >/dev/null 2>&1 && command -v g++ >/dev/null 2>&1; then
+      say "   building whisper.cpp in $STT_HOME/whisper.cpp (a few minutes)"
+      mkdir -p "$STT_HOME"
+      if [ -d "$STT_HOME/whisper.cpp/.git" ] || git clone -q --depth 1 https://github.com/ggml-org/whisper.cpp "$STT_HOME/whisper.cpp"; then
+        (cd "$STT_HOME/whisper.cpp" &&
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF >/dev/null &&
+          cmake --build build -j "$(nproc 2>/dev/null || echo 2)" --target whisper-cli >/dev/null) ||
+          say "   whisper.cpp build failed"
+      fi
+    fi
+  fi
+
+  model=$(get_env "$env" WHISPER_MODEL)
+  if [ -z "$model" ] || [ ! -s "$model" ]; then
+    model="$STT_HOME/models/ggml-base.bin"
+    if [ ! -s "$model" ]; then
+      say "   downloading whisper model (ggml-base, multilingual, 148 MB)"
+      mkdir -p "$(dirname "$model")"
+      if curl -fsSL -o "$model.part" "$WHISPER_URL"; then
+        mv "$model.part" "$model"
+      else
+        rm -f "$model.part"
+        say "   model download failed: curl -L -o $model $WHISPER_URL"
+      fi
+    fi
+    [ -s "$model" ] && set_env "$env" WHISPER_MODEL "$model"
+  fi
+  if bin=$(find_whisper); then
+    [ -n "$(get_env "$env" WHISPER_BIN)" ] || set_env "$env" WHISPER_BIN "$bin"
+  fi
+  check_stt "$env"
+}
+
+# self-test: a 1 s tone through ffmpeg and whisper.cpp; names the missing piece otherwise
+check_stt() {
+  local env="$1" model bin tmp
+  model=$(get_env "$env" WHISPER_MODEL)
+  bin=$(get_env "$env" WHISPER_BIN)
+  [ -n "$bin" ] || bin=$(find_whisper || true)
+  local fix="see Voice in $DIR/README.md, then run the installer again"
+  command -v ffmpeg >/dev/null 2>&1 || {
+    say "STT not ready: ffmpeg missing ($fix)"
+    return 0
+  }
+  [ -n "$bin" ] && [ -x "$bin" ] || {
+    say "STT not ready: whisper.cpp (whisper-cli) missing ($fix)"
+    return 0
+  }
+  [ -n "$model" ] && [ -s "$model" ] || {
+    say "STT not ready: whisper model missing, set WHISPER_MODEL in $env ($fix)"
+    return 0
+  }
+  tmp=$(mktemp -d)
+  if ffmpeg -loglevel error -f lavfi -i "sine=frequency=440:duration=1" -ar 16000 -ac 1 "$tmp/t.wav" </dev/null &&
+    "$bin" -m "$model" -l auto -nt -np -f "$tmp/t.wav" </dev/null >/dev/null 2>&1; then
+    say "STT ready ($bin, $model)"
+  else
+    say "STT not ready: test run failed, try: $bin -m $model -f <file.wav>"
+  fi
+  rm -rf "$tmp"
+}
+
 main() {
   local os
   case "$(uname -s)" in
@@ -91,6 +220,11 @@ main() {
   if [ -f "$env" ]; then say "  2. set NODE_NAME and HUB_URL in $env (other lines kept)"; else say "  2. create $env from .env.example"; fi
   say "  3. uv sync in services/node"
   if [ "$os" = mac ]; then
+    say "     speech to text: ffmpeg + whisper.cpp (brew), whisper model in $STT_HOME/models"
+  else
+    say "     speech to text: ffmpeg (sudo only without a prompt), whisper.cpp built in $STT_HOME, model in $STT_HOME/models"
+  fi
+  if [ "$os" = mac ]; then
     say "  4. launchd job $LABEL (~/Library/LaunchAgents), started now and at login"
   else
     say "  4. systemd user service $UNIT, started now and at boot (linger)"
@@ -108,6 +242,8 @@ main() {
   set_env "$env" HUB_URL "$HUB_URL"
   [ -z "${NODE_DESCRIPTION:-}" ] || set_env "$env" NODE_DESCRIPTION "$NODE_DESCRIPTION"
   (cd "$DIR/services/node" && uv sync -q </dev/null)
+  say "Speech to text"
+  setup_stt "$os" "$env" || say "STT not ready: setup stopped early, see Voice in $DIR/README.md"
 
   local uv_bin
   uv_bin=$(command -v uv)

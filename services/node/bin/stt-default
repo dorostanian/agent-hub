@@ -2,11 +2,16 @@
 # Speech to text: stt-default <audio file>  -> prints the transcript.
 # Any input ffmpeg reads (webm, ogg, m4a/mp4 from iOS Safari, wav) is first converted to 16 kHz mono wav.
 # 1) Parakeet (MLX) if PARAKEET_DIR is set (needs $PARAKEET_DIR/stt.py and $PARAKEET_DIR/.venv).
-# 2) Fallback: whisper.cpp (WHISPER_BIN, WHISPER_MODEL).
+# 2) Fallback: whisper.cpp (WHISPER_BIN, WHISPER_MODEL), both set in .env by the installer.
 set -euo pipefail
 in="${1:?usage: stt-default <audio file>}"
-FFMPEG="${FFMPEG:-$(command -v ffmpeg || echo /opt/homebrew/bin/ffmpeg)}"
-WHISPER_BIN="${WHISPER_BIN:-$(command -v whisper-cli || echo /opt/homebrew/bin/whisper-cli)}"
+first() { for f in "$@"; do [[ -n "$f" && -x "$f" ]] && { echo "$f"; return; }; done; true; }
+FFMPEG="${FFMPEG:-$(first "$(command -v ffmpeg)" /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg)}"
+FFMPEG="${FFMPEG:-ffmpeg}"
+# whisper-cli (Homebrew, current builds), whisper-cpp (some packages), main (old builds); the installer builds into ~/.local/share/agent-hub
+w="$HOME/.local/share/agent-hub/whisper.cpp/build/bin"
+WHISPER_BIN="${WHISPER_BIN:-$(first "$(command -v whisper-cli)" "$(command -v whisper-cpp)" /opt/homebrew/bin/whisper-cli /usr/local/bin/whisper-cli "$w/whisper-cli" "$w/main")}"
+WHISPER_BIN="${WHISPER_BIN:-whisper-cli}"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
