@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compacts the assistant early, while it is idle, so auto-compact never starts mid-task.
 # Also alerts via the hub if a compact looks stuck. launchd runs this every 5 min.
-# Each run logs one line to stderr (launchd's compact.err): "<date> <time> skipped|compacted: <reason>".
+# Each run logs one line to stderr (launchd's compact.err): "<date> <time> skipped|compacted|restarted: <reason>".
 # The node shows the last one in the app's Jobs tab (info.py last_result), keep the format.
 # shellcheck source=_env.sh
 . "$(dirname "$0")/_env.sh"
@@ -53,8 +53,11 @@ for line in sys.stdin:
 print(n)")
 # Same text as COMPACT_HINT in services/node/node/formatting.py: the summary keeps the threads apart.
 hint="Keep one line per active hub thread: t<id> <title>: decisions, open items, next step."
-used="context $((${ctx:-0} / 1000))k/$((COMPACT_AT / 1000))k"
-if [ "${ctx:-0}" -lt "$COMPACT_AT" ]; then
+fresh=${ASSISTANT_RESTART_INSTEAD_OF_COMPACT:-0}
+at=$COMPACT_AT
+[ "$fresh" = 1 ] && at=${RESTART_AT:-$COMPACT_AT}
+used="context $((${ctx:-0} / 1000))k/$((at / 1000))k"
+if [ "${ctx:-0}" -lt "$at" ]; then
   log "skipped: $used below threshold"
   exit 0
 fi
@@ -63,6 +66,47 @@ last=$(cat "$STATE.last" 2>/dev/null || echo 0)
 if [ $(($(date +%s) - last)) -lt "$COMPACT_MIN_GAP" ]; then
   log "skipped: $used, last compact under $((COMPACT_MIN_GAP / 60)) min ago"
   exit 0
+fi
+# Fresh restart instead of a compaction (ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1): the session
+# saves its thread notes, then the node starts a new chat; any failure falls back to /compact.
+node_url=${AGENT_HUB_NODE_URL:-http://127.0.0.1:${NODE_PORT:-8791}}
+node_restart() { # $1: true = only check that a restart may go now
+  curl -sS -m 60 -X POST "$node_url/restart" -H 'Content-Type: application/json' \
+    -d "{\"fresh\": true, \"check\": $1}" 2>&1 | tr -d '\n' | head -c 200
+}
+busy() { tmux capture-pane -p -t "$t" | tail -20 | grep -qiE '…[[:space:]]*\([0-9]+[ms]|esc to interrupt'; }
+wait_idle() { # idle on two checks in a row, at most RESTART_PREP_WAIT seconds
+  local poll=${RESTART_POLL:-10} end=$(($(date +%s) + ${RESTART_PREP_WAIT:-300})) calm=0
+  sleep "$poll"
+  while [ "$(date +%s)" -lt "$end" ]; do
+    if busy; then calm=0; else calm=$((calm + 1)); [ "$calm" -ge 2 ] && return 0; fi
+    sleep "$poll"
+  done
+  return 1
+}
+if [ "$fresh" = 1 ]; then
+  r=$(node_restart true)
+  if [[ "$r" != *'"ok":true'* ]]; then
+    why="node: ${r:-no answer}"
+  elif ! "$(dirname "$0")/assistant-prompt" "[restart-prep] update the note of every active thread (hub-thread note), reply nothing"; then
+    why="prep not sent"
+  elif ! wait_idle; then
+    why="prep not idle in time"
+  elif r=$(node_restart false) && [[ "$r" == *'"ok":true'* ]]; then
+    date +%s >"$STATE.last"
+    log "restarted: $used"
+    exit 0
+  else
+    why="node: ${r:-no answer}"
+  fi
+  why=${why:0:60}
+  if [ "${ctx:-0}" -lt "$COMPACT_AT" ]; then
+    # prep was typed (or the node said no): wait for the next run, not a compact below COMPACT_AT
+    [[ "$why" == node:* ]] || date +%s >"$STATE.last"
+    log "skipped: $used, restart not done ($why)"
+    exit 0
+  fi
+  used="$used, restart not done ($why)"
 fi
 if "$(dirname "$0")/assistant-prompt" "/compact $hint"; then
   date +%s >"$STATE.last"

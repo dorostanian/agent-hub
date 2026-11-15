@@ -311,7 +311,7 @@ def job_prompts(launch_agents: Path) -> dict[str, str]:
 
 # a run's outcome, as assistant-compact logs it: "2026-11-03 20:40:01 skipped: not idle"
 RESULT_LINE = re.compile(
-    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (skipped|compacted|failed): (.{1,120})$"
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (skipped|compacted|restarted|failed): (.{1,120})$"
 )
 LOG_TAIL = 64 * 1024
 

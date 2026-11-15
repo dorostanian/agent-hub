@@ -3201,3 +3201,55 @@ def test_hub_checklist_list_marks_old_items():
         note,
     ]
     assert "c4 [R] [x] Old" in hc.run(hc.parse(["list", "t5", "--all"]), now)
+
+
+def test_fresh_restart_starts_a_new_chat_only_when_idle(tmp_path, monkeypatch):
+    """assistant-compact's restart instead of a compaction: POST /restart {fresh} starts a new
+    chat (no --resume) with the fresh boot prompt, and refuses while anything runs."""
+    from fastapi.testclient import TestClient
+
+    calls = []
+    screen = {"pane": "❯ \n"}
+    monkeypatch.setattr("node.tmux.capture", lambda t: screen["pane"])
+    monkeypatch.setattr("node.tmux.pane_process", lambda t: (42, "/w", BOOT))
+    monkeypatch.setattr("node.tmux.children", lambda pid: [])
+    monkeypatch.setattr("node.tmux.respawn", lambda *a: calls.append(a))
+    node = restart_node(tmp_path, [])
+    node.cfg.assistant_dir = tmp_path / "assistant"
+    monkeypatch.setattr(node, "spawn", lambda c: c.close())
+    api = TestClient(node.local_api(), base_url="http://127.0.0.1:8791")
+
+    screen["pane"] = "✻ Thinking… (12s · esc to interrupt)\n"
+    assert api.post("/restart", json={"fresh": True}).json() == {
+        "ok": False,
+        "reason": "session busy",
+    }
+    screen["pane"] = "❯ \n"
+    node.backlog.append({"id": 1})
+    assert api.post("/restart", json={"fresh": True}).json()["reason"] == "messages queued"
+    node.backlog.clear()
+    monkeypatch.setattr("node.agents.scan", lambda *a, **k: {"active": [{"id": "a1"}]})
+    assert api.post("/restart", json={"fresh": True}).json()["reason"] == "subagents running"
+    monkeypatch.setattr("node.agents.scan", lambda *a, **k: {"active": []})
+    assert api.post("/restart", json={"fresh": True, "check": True}).json() == {"ok": True}
+    assert calls == []
+    assert api.post("/restart", json={"fresh": True}).json() == {"ok": True}
+    [(_, cwd, cmd)] = calls
+    argv = shlex.split(cmd)
+    assert argv[:2] == ["claude", "--dangerously-skip-permissions"]
+    assert "--resume" not in argv and "--continue" not in argv
+    assert argv[-1] == restart.FRESH_PROMPT.format(dir=tmp_path / "assistant")
+    assert api.post("/restart", json={"fresh": False}).status_code == 400
+
+
+def test_resume_argv_fresh():
+    assert restart.resume_argv(
+        ["claude", "--model", "x", "--resume", "s1", "hi"], None, "go", True
+    ) == [
+        "claude",
+        "--model",
+        "x",
+        "go",
+    ]
+    with pytest.raises(restart.RestartError):
+        restart.resume_argv(["opencode"], None, "go", True)

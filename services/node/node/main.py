@@ -104,6 +104,11 @@ ORDER_WAIT = 5.0
 RESTART_CHECK = 15
 
 
+class RestartIn(BaseModel):
+    fresh: bool = False
+    check: bool = False
+
+
 class NotifyIn(BaseModel):
     html: str = ""
     reply_to: int | None = None
@@ -800,10 +805,14 @@ class Node:
         except httpx.HTTPError as e:
             log.warning("%s %s failed: %s", method.upper(), path, e)
 
-    async def restart(self, to: str | None = None, prompt: str = restart.PROMPT) -> bool:
+    async def restart(
+        self, to: str | None = None, prompt: str = restart.PROMPT, fresh: bool = False
+    ) -> bool:
         """Kill the agent CLI in its pane and start it again on the same chat: the pane's own
         command line (flags, env prefix), its directory and the tmux session env stay. `to`
-        picks the account: B sets CLAUDE_CONFIG_DIR to the backup's dir, A drops it."""
+        picks the account: B sets CLAUDE_CONFIG_DIR to the backup's dir, A drops it. `fresh`
+        starts a new chat instead (Claude only, assistant-compact's restart instead of a
+        compaction)."""
         if self.cfg.inbox_log:
             return False
         target = self.cfg.tmux_target
@@ -827,7 +836,9 @@ class Node:
                 # started from a shell: the agent's args from ps (values with spaces split)
                 args = [a.split() for p in pids if (a := tmux.process_args(p))]
                 argv = next((a for a in args if restart.agent_name(a)), [])
-            if restart.agent_name(argv) == "opencode":
+            if fresh:
+                sid = None
+            elif restart.agent_name(argv) == "opencode":
                 # the main chat, never a hub-work job's session (--continue picks those)
                 env = self.session_env(start)
                 sid = await asyncio.to_thread(
@@ -839,12 +850,12 @@ class Node:
                 sid = restart.session_id(self.cfg.claude_sessions, pids)
                 if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
                     sid = newest.stem
-            argv = restart.resume_argv(argv, sid, prompt)
+            argv = restart.resume_argv(argv, sid, prompt, fresh)
             await asyncio.to_thread(self.ensure_assistant_env)
             if to:
                 argv = account.with_config_dir(argv, self.cfg.account_b if to == "B" else None)
             await asyncio.to_thread(tmux.respawn, target, cwd, shlex.join(argv))
-            log.info("restarted %s (session %s)", target, sid or "latest")
+            log.info("restarted %s (session %s)", target, "new" if fresh else sid or "latest")
             self.spawn(self.check_restarted())
             return True
         except Exception as e:  # noqa: BLE001
@@ -852,6 +863,39 @@ class Node:
             msg = f"⚠️ Restart failed: {html.escape(str(e)[:200])}"
             await self.report("post", "/messages", json={"html": msg})
             return False
+
+    def fresh_restart_blocker(self) -> str | None:
+        """Why a fresh restart must wait (None when it may go): only an idle Claude pane with
+        no running subagents or hub-work jobs, no background tasks and no kept messages."""
+        if self.cfg.inbox_log:
+            return "no local session"
+        try:
+            pane = tmux.capture(self.cfg.tmux_target)
+        except Exception:  # noqa: BLE001
+            return "no session"
+        if self.provider(pane) != "claude":
+            return "provider is not claude"
+        if (state := tmux.master_state(pane)) != "idle":
+            return f"session {state}"
+        if self.backlog:
+            return "messages queued"
+        if tmux.background_tasks(pane):
+            return "background tasks running"
+        active = agents.scan(self.cfg.project_dir, pattern=self.scheduled_re)["active"]
+        if active or (self.work and self.work.chips(self.scheduled_re)["active"]):
+            return "subagents running"
+        return None
+
+    async def fresh_restart(self, check: bool = False) -> dict:
+        """POST /restart from assistant-compact: a new chat instead of a compaction."""
+        if reason := await asyncio.to_thread(self.fresh_restart_blocker):
+            return {"ok": False, "reason": reason}
+        if check:
+            return {"ok": True}
+        prompt = restart.FRESH_PROMPT.format(dir=self.cfg.assistant_dir or "assistant")
+        if not await self.restart(prompt=prompt, fresh=True):
+            return {"ok": False, "reason": "restart failed"}
+        return {"ok": True}
 
     async def check_restarted(self) -> None:
         """The resumed agent CLI can exit right away, and with it the tmux session (remain-on-exit
@@ -1702,6 +1746,12 @@ class Node:
         @api.get("/health")
         async def health():
             return {"name": self.cfg.name, "hub": self.cfg.hub_url, "prefs": self.prefs}
+
+        @api.post("/restart")
+        async def fresh_restart(body: RestartIn):
+            if not body.fresh:
+                raise HTTPException(400, "only fresh restarts here")
+            return await self.fresh_restart(body.check)
 
         @api.post("/notify")
         async def notify(body: NotifyIn):

@@ -83,12 +83,15 @@ Set in the environment or in `assistant.env`. launchd runs read `assistant.env`.
 | `AGENT_TRANSCRIPTS_DIR` | derived from `ASSISTANT_CWD` | Folder with the agent's `*.jsonl` session transcripts (used by compact) |
 | `ASSISTANT_STATE_DIR` | `~/.local/state/assistant` | Compact state and `*-told.log` files |
 | `COMPACT_AT` | `120000` | Context tokens at which an idle session is compacted |
+| `ASSISTANT_RESTART_INSTEAD_OF_COMPACT` | `0` | `1`: start a fresh chat instead of compacting (see below), Claude only |
+| `RESTART_AT` | `COMPACT_AT` | Context tokens at which the fresh restart runs |
+| `RESTART_PREP_WAIT` | `300` | Seconds to wait for the session to finish saving its thread notes |
 | `ASSISTANT_PATH_EXTRA` | unset | Extra PATH entries (prepended) |
 | `ASSISTANT_WAIT_PORTS` | unset | Local ports (e.g. `"8080 8001"`) to wait for, max 120 s, before the agent starts, so MCP servers behind docker are up. Logged to `$ASSISTANT_STATE_DIR/session-wait.log` |
 
 The scripts add `services/node/bin`, the newest nvm node, `~/.local/bin` and Homebrew to PATH, since launchd starts with a bare PATH.
 
-Each compact run logs its outcome to `~/Library/Logs/agent-hub-assistant/compact.err`, one line per run: `2026-11-03 18:30:01 skipped: context 95k/120k below threshold` (also `not idle`, `no new activity`, `compact in progress`, `no session`), `compacted: context 124k/120k` or `failed: ...`. The app's Jobs tab shows the newest one and the last real compaction, and counts runs as checks.
+Each compact run logs its outcome to `~/Library/Logs/agent-hub-assistant/compact.err`, one line per run: `2026-11-03 18:30:01 skipped: context 95k/120k below threshold` (also `not idle`, `no new activity`, `compact in progress`, `no session`), `compacted: context 124k/120k`, `restarted: ...` or `failed: ...`. The app's Jobs tab shows the newest one and the last real compaction, and counts runs as checks.
 
 ## Rules: generic plus local
 
@@ -114,6 +117,8 @@ The web app can set a model and effort per job (Settings, Assistants, Jobs). `bi
 Change times in `launchd/*.plist` and run `./install.sh` again, or set them per job in the web app (Settings, Assistants, Jobs), which rewrites the installed plist from the node; a schedule from the app is applied again when the node reconnects after an `install.sh` run. To add a job, copy a plist, change the label, schedule and prompt, and describe the job in the rules. A shortcut command in the web app can send the same `[scheduled] ...` text on demand.
 
 `assistant-compact` runs every 5 min. When the session is idle and its context is past `COMPACT_AT`, it types `/compact` with a hint to keep one line per active thread, so automatic compaction never starts mid-task. If "Compacting" stays on screen for 15+ min it posts an alert to the hub.
+
+With `ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1` it starts a fresh chat instead, once the context is past `RESTART_AT`: it asks the node whether a restart may go (`POST 127.0.0.1:8791/restart` `{"fresh": true, "check": true}`: the pane is idle, no messages queued, no background tasks, no subagents or hub-work jobs running), types `[restart-prep] update the note of every active thread (hub-thread note), reply nothing`, waits until the session is idle again (at most `RESTART_PREP_WAIT` seconds), then calls the same endpoint without `check`. The node respawns the pane with its own start command, no `--resume`, and a boot prompt that reads `rules.md` and `rules.local.md`, rebuilds the pinned status and waiting items from `hub-thread list`, `hub-thread note` and `hub-checklist list`, and sends one short "back online" message. It logs `restarted: context 152k/150k`. When the node says no, the prep never goes idle or the restart fails, it falls back to `/compact` if the context is past `COMPACT_AT`, else waits for a later run.
 
 ## Guidelines (summary)
 

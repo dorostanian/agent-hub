@@ -45,6 +45,13 @@ PROMPT = (
     "[web] [restart] The user restarted this session from the app. "
     'Send a short "back online" message with hub-notify.'
 )
+# a fresh chat instead of a compaction (assistant-compact, ASSISTANT_RESTART_INSTEAD_OF_COMPACT)
+FRESH_PROMPT = (
+    "[restart] Fresh session instead of a compaction. Read {dir}/rules.md and "
+    "{dir}/rules.local.md (if it exists) and follow them from now on. Rebuild the pinned status "
+    "and waiting items from `hub-thread list`, `hub-thread note` and `hub-checklist list`. "
+    'Then send one short "back online" message with hub-notify, nothing else.'
+)
 
 
 class RestartError(Exception):
@@ -140,17 +147,22 @@ def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | No
     return best["id"] if best else None
 
 
-def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[str]:
+def resume_argv(
+    argv: list[str], sid: str | None, prompt: str = PROMPT, fresh: bool = False
+) -> list[str]:
     """The pane's command line with its flags and env prefix kept, the boot prompt and any old
     session choice dropped, plus `--resume <id>` (opencode: `--session <id>`, copilot:
     `--resume=<id> -i <prompt>`), `--continue` without an id. A shell-wrapped start stays in its
-    shell: `zsh -ic 'exec "$0" "$@"' claude ... --resume <id> <prompt>`."""
+    shell: `zsh -ic 'exec "$0" "$@"' claude ... --resume <id> <prompt>`. `fresh` (Claude only):
+    a new chat, no resume flag at all."""
     if wrapped := shell_wrapper(argv):
-        return [*wrapped[0], REWRAP, *resume_argv(wrapped[1], sid, prompt)]
+        return [*wrapped[0], REWRAP, *resume_argv(wrapped[1], sid, prompt, fresh)]
     at = agent_at(argv)
     if at is None:
         raise RestartError("no supported agent command found in the pane")
     out, args = argv[: at + 1], argv[at + 1 :]
+    if fresh and Path(argv[at]).name != "claude":
+        raise RestartError("a fresh restart is only supported for claude")
     if Path(argv[at]).name == "codex":
         return codex_resume(out, args, prompt)
     if copilot.command_name(argv[at]) == "copilot":
@@ -181,6 +193,8 @@ def resume_argv(argv: list[str], sid: str | None, prompt: str = PROMPT) -> list[
         i += 1
     if opencode:
         return [*out, *(["--session", sid] if sid else ["--continue"])]
+    if fresh:
+        return [*out, prompt]
     return [*out, *(["--resume", sid] if sid else ["--continue"]), prompt]
 
 

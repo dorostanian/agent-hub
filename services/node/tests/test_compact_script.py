@@ -28,7 +28,12 @@ def compact(tmp_path):
     fake.mkdir()
     pane = tmp_path / "pane.txt"
     (fake / "tmux").write_text(f'#!/bin/bash\n[ "$1" = capture-pane ] && cat "{pane}"\nexit 0\n')
-    for f in (bin_dir / "assistant-prompt", fake / "tmux"):
+    # the node's POST /restart: answers from curl-answers.txt in order (one line per call)
+    answers, calls = tmp_path / "curl-answers.txt", tmp_path / "curl-calls.txt"
+    (fake / "curl").write_text(
+        f'#!/bin/bash\necho "$*" >>"{calls}"\nn=$(wc -l <"{calls}")\nsed -n "${{n}}p" "{answers}"\n'
+    )
+    for f in (bin_dir / "assistant-prompt", fake / "tmux", fake / "curl"):
         f.chmod(0o755)
     transcripts = tmp_path / "transcripts"
     transcripts.mkdir()
@@ -60,7 +65,7 @@ def compact(tmp_path):
         [line] = r.stderr.splitlines()
         return line
 
-    run.sent = sent
+    run.sent, run.env, run.answers, run.calls = sent, env, answers, calls
     return run
 
 
@@ -81,3 +86,50 @@ def test_compact_logs_why_it_skipped_or_compacted(compact):
     assert outcome(compact(idle, 130_000)) == "compacted: context 130k/120k"
     assert re.match(r"^/compact Keep one line per active hub thread", compact.sent.read_text())
     assert outcome(compact("Compacting conversation…\n")) == "skipped: compact in progress"
+
+
+def test_restart_instead_of_compact(compact, tmp_path):
+    """ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1: at RESTART_AT the session saves its notes, then
+    the node starts a fresh chat; when the node says no it waits, above COMPACT_AT it compacts."""
+    compact.env.update(
+        ASSISTANT_RESTART_INSTEAD_OF_COMPACT="1",
+        RESTART_AT="100000",
+        RESTART_POLL="0",
+        COMPACT_MIN_GAP="0",
+    )
+    idle = "❯ \n"
+    ok, busy = '{"ok":true}', '{"ok":false,"reason":"subagents running"}'
+    assert outcome(compact(idle, 95_000)) == "skipped: context 95k/100k below threshold"
+    compact.answers.write_text(f"{ok}\n{ok}\n")
+    assert outcome(compact(idle, 110_000)) == "restarted: context 110k/100k"
+    assert compact.sent.read_text().startswith("[restart-prep] update the note")
+    calls = compact.calls.read_text().splitlines()
+    assert '"check": true' in calls[0] and '"check": false' in calls[1]
+    assert all("/restart" in c for c in calls)
+    # the node refuses: no prep typed, wait for the next run below COMPACT_AT
+    compact.calls.unlink()
+    compact.sent.unlink()
+    compact.answers.write_text(f"{busy}\n")
+    line = outcome(compact(idle, 115_000))
+    assert line.startswith("skipped: context 115k/100k, restart not done (node:"), line
+    assert not compact.sent.exists()
+    # above COMPACT_AT a failed restart falls back to /compact
+    compact.calls.unlink()
+    compact.answers.write_text(f"{busy}\n")
+    line = outcome(compact(idle, 130_000))
+    assert line.startswith("compacted: context 130k/100k, restart not done"), line
+    assert compact.sent.read_text().startswith("/compact ")
+
+
+def test_restart_prep_that_never_goes_idle_falls_back(compact):
+    compact.env.update(
+        ASSISTANT_RESTART_INSTEAD_OF_COMPACT="1",
+        RESTART_POLL="0",
+        RESTART_PREP_WAIT="0",
+    )
+    compact.answers.write_text('{"ok":true}\n')
+    line = outcome(compact("❯ \n", 130_000))
+    assert line == "compacted: context 130k/120k, restart not done (prep not idle in time)"
+    [prep, comp] = compact.sent.read_text().splitlines()
+    assert prep.startswith("[restart-prep]") and comp.startswith("/compact ")
+    assert len(compact.calls.read_text().splitlines()) == 1  # only the check
