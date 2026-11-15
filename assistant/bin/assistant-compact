@@ -31,8 +31,20 @@ rm -f "$STATE" "$STATE.alerted"
 # Busy (spinner with timer): wait for the next run.
 grep -qE '…[[:space:]]*\([0-9]+[ms]' <<<"$pane" && { log "skipped: not idle"; exit 0; }
 
+# The pane's own chat (<config>/sessions/<pid>.json), not the newest transcript: interactive sessions
+# in the same directory share AGENT_TRANSCRIPTS_DIR and would hide the assistant's real size.
+f=""
+pids=$(tmux display -p -t "$t" '#{pane_pid}' 2>/dev/null)
+for _ in 1 2 3; do
+  for p in $pids; do pids="$pids $(pgrep -P "$p" 2>/dev/null | tr '\n' ' ')"; done
+done
+for p in $pids; do
+  sid=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("sessionId", ""))' \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$p.json" 2>/dev/null)
+  [ -n "$sid" ] && [ -f "$AGENT_TRANSCRIPTS_DIR/$sid.jsonl" ] && { f="$AGENT_TRANSCRIPTS_DIR/$sid.jsonl"; break; }
+done
 # shellcheck disable=SC2012
-f=$(ls -t "$AGENT_TRANSCRIPTS_DIR"/*.jsonl 2>/dev/null | head -1)
+[ -n "$f" ] || f=$(ls -t "$AGENT_TRANSCRIPTS_DIR"/*.jsonl 2>/dev/null | head -1)
 [ -z "$f" ] && { log "skipped: no transcript"; exit 0; }
 # No new activity since the last check: nothing to do.
 mt=$(date -r "$f" +%s) # portable mtime: BSD stat -f breaks on Linux CI
@@ -59,12 +71,6 @@ at=$COMPACT_AT
 used="context $((${ctx:-0} / 1000))k/$((at / 1000))k"
 if [ "${ctx:-0}" -lt "$at" ]; then
   log "skipped: $used below threshold"
-  exit 0
-fi
-# Min gap: the context right after a compact is already large, so never repeat within COMPACT_MIN_GAP seconds.
-last=$(cat "$STATE.last" 2>/dev/null || echo 0)
-if [ $(($(date +%s) - last)) -lt "$COMPACT_MIN_GAP" ]; then
-  log "skipped: $used, last compact under $((COMPACT_MIN_GAP / 60)) min ago"
   exit 0
 fi
 # Fresh restart instead of a compaction (ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1, the default): the session
@@ -107,6 +113,13 @@ if [ "$fresh" = 1 ]; then
     exit 0
   fi
   used="$used, restart not done ($why)"
+fi
+# Min gap (only for /compact; a fresh restart empties the context): the context right after a compact is
+# already large, so never repeat within COMPACT_MIN_GAP seconds.
+last=$(cat "$STATE.last" 2>/dev/null || echo 0)
+if [ $(($(date +%s) - last)) -lt "$COMPACT_MIN_GAP" ]; then
+  log "skipped: $used, last compact under $((COMPACT_MIN_GAP / 60)) min ago"
+  exit 0
 fi
 if "$(dirname "$0")/assistant-prompt" "/compact $hint"; then
   date +%s >"$STATE.last"

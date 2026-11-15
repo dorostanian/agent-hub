@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,10 @@ def compact(tmp_path):
     fake = tmp_path / "fakebin"
     fake.mkdir()
     pane = tmp_path / "pane.txt"
-    (fake / "tmux").write_text(f'#!/bin/bash\n[ "$1" = capture-pane ] && cat "{pane}"\nexit 0\n')
+    (fake / "tmux").write_text(
+        f'#!/bin/bash\n[ "$1" = capture-pane ] && cat "{pane}"\n'
+        '[ "$1" = display ] && echo "$FAKE_PANE_PID"\nexit 0\n'
+    )
     # the node's POST /restart: answers from curl-answers.txt in order (one line per call)
     answers, calls = tmp_path / "curl-answers.txt", tmp_path / "curl-calls.txt"
     (fake / "curl").write_text(
@@ -140,3 +144,66 @@ def test_restart_prep_that_never_goes_idle_falls_back(compact):
 def test_restart_is_the_default(compact):
     del compact.env["ASSISTANT_RESTART_INSTEAD_OF_COMPACT"]
     assert outcome(compact("❯ \n", 140_000)) == "skipped: context 140k/150k below threshold"
+
+
+def test_restart_ignores_the_compact_min_gap(compact):
+    """2026-11-15: the 60 min gap after a /compact kept a fresh restart away while the context
+    grew from 189k to 665k. Only /compact waits for the gap."""
+    compact.env.update(
+        ASSISTANT_RESTART_INSTEAD_OF_COMPACT="1", RESTART_AT="100000", RESTART_POLL="0"
+    )
+    state = Path(compact.env["ASSISTANT_STATE_DIR"])
+    state.mkdir()
+    (state / "compact.state.last").write_text(str(int(time.time())))
+    compact.answers.write_text('{"ok":true}\n{"ok":true}\n')
+    assert outcome(compact("❯ \n", 300_000)) == "restarted: context 300k/100k"
+    # the node refuses and the gap is still on: no /compact
+    compact.answers.write_text('{"ok":false,"reason":"session busy"}\n')
+    compact.calls.unlink()
+    line = outcome(compact("❯ \n", 310_000))
+    assert line.startswith("skipped: context 310k/100k, restart not done (node:"), line
+    line = outcome(compact("❯ \n", 320_000))
+    assert "last compact under 60 min ago" in line, line
+
+
+def test_reads_the_panes_own_transcript(compact, tmp_path):
+    """The newest transcript can be an interactive session in the same directory."""
+    transcripts = Path(compact.env["AGENT_TRANSCRIPTS_DIR"])
+    (transcripts / "mine.jsonl").write_text(
+        json.dumps({"message": {"usage": {"input_tokens": 500_000}}}) + "\n"
+    )
+    sessions = tmp_path / ".claude" / "sessions"
+    sessions.mkdir(parents=True)
+    (sessions / "4242.json").write_text(json.dumps({"sessionId": "mine"}))
+    compact.env["FAKE_PANE_PID"] = "4242"
+    # s.jsonl (130k) is written last, so it is the newest; the pane's chat says 500k
+    assert outcome(compact("❯ \n", 130_000)) == "compacted: context 500k/120k"
+
+
+def test_session_start_never_resumes_a_saved_chat(tmp_path):
+    """2026-11-15: provider-state.json kept `--resume <id>` from a provider switch, so every
+    launchd start resumed a 945 MB chat that exited at once. A dead session starts a new chat."""
+    d = tmp_path / "assistant"
+    (d / "bin").mkdir(parents=True)
+    for name in ("assistant-session", "_env.sh"):
+        shutil.copy(BIN / name, d / "bin" / name)
+    saved = "claude --dangerously-skip-permissions --resume abc '[web] [restart] back'"
+    (d / "provider-state.json").write_text(json.dumps({"active": "claude", "command": saved}))
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    args = tmp_path / "tmux-args.txt"
+    (fake / "tmux").write_text(
+        f'#!/bin/bash\n[ "$1" = has-session ] && exit 1\nprintf "%s\\n" "$@" >"{args}"\n'
+    )
+    (fake / "tmux").chmod(0o755)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "ASSISTANT_PATH_EXTRA": str(fake),
+        "AGENT_HUB_DIR": str(BIN.parents[1]),
+        "ASSISTANT_STATE_DIR": str(tmp_path / "state"),
+    }
+    subprocess.run(["/bin/bash", str(d / "bin" / "assistant-session")], env=env, check=True)
+    command = args.read_text().splitlines()[-1]
+    assert "--resume" not in command and "[restart]" not in command, command
+    assert command.startswith("claude --dangerously-skip-permissions 'Read "), command
