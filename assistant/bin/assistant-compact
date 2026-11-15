@@ -58,7 +58,14 @@ if [ "${ctx:-0}" -lt "$COMPACT_AT" ]; then
   log "skipped: $used below threshold"
   exit 0
 fi
+# Min gap: the context right after a compact is already large, so never repeat within COMPACT_MIN_GAP seconds.
+last=$(cat "$STATE.last" 2>/dev/null || echo 0)
+if [ $(($(date +%s) - last)) -lt "$COMPACT_MIN_GAP" ]; then
+  log "skipped: $used, last compact under $((COMPACT_MIN_GAP / 60)) min ago"
+  exit 0
+fi
 if "$(dirname "$0")/assistant-prompt" "/compact $hint"; then
+  date +%s >"$STATE.last"
   log "compacted: $used"
 else
   log "failed: $used, /compact not sent"
