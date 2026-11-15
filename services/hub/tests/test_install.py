@@ -27,3 +27,12 @@ def test_install_script_holds_no_secrets(anon):
     text = anon.get("/install.sh").text.lower()
     for word in ("bearer", "password", "api_key", "claude", "—"):
         assert word not in text
+
+
+def test_install_script_adds_the_compact_timer_on_linux(anon):
+    # launchd jobs are macOS only: Linux gets the assistant compact timer as a systemd unit
+    text = anon.get("/install.sh").text
+    linux = text.split('local unit_dir="$HOME/.config/systemd/user"')[1]
+    assert 'bash "$DIR/assistant/install.sh" compact' in linux
+    mac = text.split('local unit_dir="$HOME/.config/systemd/user"')[0]
+    assert "assistant/install.sh\" compact" not in mac

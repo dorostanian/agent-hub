@@ -41,7 +41,8 @@ assistant/
     assistant-session       starts the tmux session with the boot prompt
     assistant-prompt        types a prompt into the session
     assistant-compact       compacts early while idle, alerts if stuck
-  launchd/                  plist templates (__HOME__, __REPO__)
+  launchd/                  plist templates (__HOME__, __REPO__), macOS
+  systemd/                  systemd user unit + timer templates (__HOME__, __REPO__), Linux
   install.sh                renders the templates and loads them
 ```
 
@@ -69,6 +70,12 @@ Requirements: tmux, Python 3, the agent CLI, and a running hub (see the root REA
 6. Set `TMUX_TARGET` in `services/node/.env` to the same session name.
 
 To remove a job: `launchctl bootout gui/$(id -u)/com.agent-hub.assistant-<name>` and delete its plist from `~/Library/LaunchAgents`.
+
+### Linux
+
+launchd is macOS only. On Linux `./install.sh` renders `systemd/agent-hub-assistant-<name>.{service,timer}` into `~/.config/systemd/user`, runs `daemon-reload` and enables the timer (`enable --now`). Today only `compact` has a unit (every 5 min, same `_env.sh` and `assistant.env` loading as the launchd job), so the fresh restart instead of compaction runs on Linux too. The node installer runs `assistant/install.sh compact` on Linux for you. Safe to run again: unchanged units are skipped. It also runs `loginctl enable-linger $USER` so timers keep running after logout; if that fails, run `sudo loginctl enable-linger $USER`. The log is `~/.local/state/agent-hub-assistant/compact.err`. Check with `systemctl --user list-timers 'agent-hub-assistant-*'`.
+
+To remove a Linux job: `./install.sh --remove compact` (disables the timer and deletes its units). The session itself is not a unit here yet: start it with `bin/assistant-session` or your own unit.
 
 ## Environment
 

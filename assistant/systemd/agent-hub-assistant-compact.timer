@@ -1,0 +1,11 @@
+# Runs agent-hub-assistant-compact.service every 5 min, like the launchd StartInterval 300.
+[Unit]
+Description=agent-hub assistant compact every 5 min
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

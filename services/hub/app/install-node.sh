@@ -228,6 +228,7 @@ main() {
     say "  4. launchd job $LABEL (~/Library/LaunchAgents), started now and at login"
   else
     say "  4. systemd user service $UNIT, started now and at boot (linger)"
+    say "     and the assistant compact timer (assistant/install.sh compact, every 5 min)"
   fi
   say ""
 
@@ -282,6 +283,8 @@ EOF
     systemctl --user restart "$UNIT"
     loginctl enable-linger "$USER" 2>/dev/null || say "   could not enable linger: the node stops at logout (sudo loginctl enable-linger $USER)"
     say "Node running (log: journalctl --user -u ${UNIT%.service})"
+    # launchd jobs are macOS only: the compact timer (fresh restart instead of compaction) is a systemd unit here
+    bash "$DIR/assistant/install.sh" compact || say "   assistant compact timer not installed: run $DIR/assistant/install.sh compact"
   fi
 
   say ""

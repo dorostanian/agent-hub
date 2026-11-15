@@ -1,0 +1,9 @@
+# Compacts (or freshly restarts) the assistant while idle. Linux twin of launchd/com.agent-hub.assistant-compact.plist.
+# Rendered by assistant/install.sh (__HOME__, __REPO__) into ~/.config/systemd/user. Env comes from assistant/bin/_env.sh.
+[Unit]
+Description=agent-hub assistant compact
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash __REPO__/assistant/bin/assistant-compact
+StandardError=append:__HOME__/.local/state/agent-hub-assistant/compact.err
