@@ -61,6 +61,7 @@ from .core import (
     title_taken,
 )
 from .hostinfo import clean_part, with_knowledge, with_local
+from .hostremove import removed_hosts
 from .models import Delivery, Host, Message, NodeToken, Thread
 from .peers import allowed, blocked_detail, get_policy
 from .render import plain, push_text, render
@@ -106,6 +107,8 @@ JOB_THREADS = {"morningbrief", "mailwatch", "checkin", "update"}
 def node_host(s: Session, name: str):
     if not NAME.match(name):
         raise HTTPException(400, "invalid node name")
+    if name in removed_hosts(s):
+        raise HTTPException(410, f"{name} was removed from the hub: enroll again to rejoin")
     h = get_host(s, name, create=True)
     h.last_seen = now()
     return h
@@ -207,6 +210,8 @@ async def stream(name: str, request: Request):
             while not await request.is_disconnected():
                 ev.clear()
                 with app.state.Session() as s:
+                    if not s.get(Host, host_id):
+                        break  # removed from the hub
                     items = pending(s, host_id, last)
                 for d in items:
                     last = d.id
@@ -218,7 +223,9 @@ async def stream(name: str, request: Request):
         finally:
             broker.connected[name] -= 1
             with app.state.Session() as s:
-                publish_host(request, s, get_host(s, name))
+                h = s.scalar(select(Host).where(Host.name == name))
+                if h:
+                    publish_host(request, s, h)
 
     return StreamingResponse(
         gen(),

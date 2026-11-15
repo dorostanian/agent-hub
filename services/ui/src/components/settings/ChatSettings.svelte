@@ -9,6 +9,7 @@
   import type { Command, Host } from '../../lib/types';
   import Icon, { ICON_NAMES } from '../Icon.svelte';
   import NotifySettings from '../NotifySettings.svelte';
+  import RemoveHost from './RemoveHost.svelte';
 
   let { host }: { host: Host } = $props();
   let draft = $state<Command[]>([]);
@@ -199,6 +200,7 @@
       {/each}
     </div>
   </div>
+  {#key host.name}<RemoveHost {host} />{/key}
 </div>
 <div class="safe-bottom flex items-center gap-2 border-t border-line px-4 pt-2">
   {#if !valid}<span class="text-[11px] text-danger">Names: unique, a-z 0-9 _ -</span>{/if}

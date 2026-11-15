@@ -12,6 +12,7 @@ import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
+import { dropHost } from './removehost';
 import { bundleOf, isNewBuild } from './build';
 import type { Ref, RefOpts } from './links';
 import type { AppLink, ChecklistStatus, Command, Host, Msg, Thread, View } from './types';
@@ -155,6 +156,31 @@ function markSeen(host: string, last: number) {
   if (!changed) return;
   store.seen[host] = seen;
   ls.set(`seen:${host}`, JSON.stringify(seen));
+}
+
+/** A host removed from the hub (here or on another device): gone from the list and views. */
+function onHostRemoved(name: string) {
+  const next = dropHost(store.hosts, name, store.current);
+  store.hosts = next.hosts;
+  delete store.messages[name];
+  delete store.threads[name];
+  if (panel.host === name) panel.host = next.hosts[0]?.name ?? null;
+  if (next.current !== store.current) {
+    if (next.current) select(next.current);
+    else store.current = null;
+  }
+}
+
+export async function removeHost(name: string, force: boolean): Promise<boolean> {
+  try {
+    await api.removeHost(name, force);
+  } catch (e) {
+    toast(`Remove failed: ${e}`);
+    return false;
+  }
+  onHostRemoved(name);
+  toast(`${name} removed from the hub`);
+  return true;
 }
 
 function upsertHost(h: Host) {
@@ -635,6 +661,7 @@ function connect() {
   src.addEventListener('host_info', (e) => onHostInfo(JSON.parse((e as MessageEvent).data)));
   src.addEventListener('peers', (e) => onPeers(JSON.parse((e as MessageEvent).data)));
   src.addEventListener('host', (e) => upsertHost(JSON.parse((e as MessageEvent).data)));
+  src.addEventListener('host_removed', (e) => onHostRemoved(JSON.parse((e as MessageEvent).data).host));
   src.addEventListener('threads', (e) => {
     const d = JSON.parse((e as MessageEvent).data);
     setThreads(d.host, d.threads);

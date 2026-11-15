@@ -159,6 +159,11 @@ export const api = {
   putHidden: (host: string, hidden: boolean) => req<string[]>('PUT', '/api/settings/hidden', { host, hidden }),
   putDisplayName: (host: string, display_name: string) =>
     req<{ display_name: string | null }>('PUT', `/api/hosts/${encodeURIComponent(host)}/display-name`, { display_name }),
+  removeHost: (host: string, force: boolean) =>
+    req<{ ok: boolean; messages: number; threads: number }>(
+      'DELETE',
+      `/api/hosts/${encodeURIComponent(host)}${force ? '?force=true' : ''}`,
+    ),
   pushTest: (device_id: string) =>
     req<{ ok: boolean; status: number | null }>('POST', '/api/push/test', { device_id }),
   pushDevices: () =>

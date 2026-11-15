@@ -40,6 +40,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 from .core import iso, now
+from .hostremove import set_removed
 from .models import BrowserSession, DeviceRequest, NodeToken, PinLockout, Setting, TrustedDevice
 
 log = logging.getLogger("agent-hub.auth")
@@ -269,6 +270,7 @@ def approve(s: Session, req: DeviceRequest) -> TrustedDevice | NodeToken:
             name=req.name, token_hash=req.token_hash, created_at=now(), last_seen=now()
         )
         s.add(node)
+        set_removed(s, req.name, False)
         s.delete(req)
         s.commit()
         return node

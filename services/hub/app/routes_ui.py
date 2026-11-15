@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import auth
 from .auth import check_session
 from .core import (
     add_checks,
@@ -56,6 +57,7 @@ from .core import (
     user_message,
     work_on_check,
 )
+from .hostremove import remove_host
 from .models import Delivery, Host, Link, Message, Setting, Thread
 from .render import TAP_MAX, openui_strings, render, tap_text
 from .routes_settings import hidden_hosts
@@ -894,6 +896,27 @@ async def put_display_name(
     s.commit()
     publish_host(request, s, h)
     return {"display_name": h.display_name}
+
+
+@router.delete("/hosts/{name}")
+async def delete_host(
+    name: str, request: Request, force: bool = False, s: Session = Depends(get_db)
+):
+    """Remove an assistant from the hub: its messages, threads, pins, checklists, secrets and
+    queued commands go, its node token is revoked and the node API refuses the name until a new
+    enroll for it is approved. An online host needs force (the app asks twice)."""
+    h = get_host(s, name)
+    broker = request.app.state.broker
+    if host_json(s, broker, h)["online"] and not force:
+        raise HTTPException(409, f"{name} is online: confirm again to remove it")
+    counts = remove_host(s, h)
+    auth.log.warning(
+        "host %s removed by %s: %s", name, auth.who(request.headers, request.client), counts
+    )
+    broker.wake(name)
+    broker.publish("host_removed", {"host": name})
+    broker.publish("hidden", {"hosts": hidden_hosts(s)})
+    return {"ok": True, **counts}
 
 
 @router.post("/messages/{mid}/answer")
