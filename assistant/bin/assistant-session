@@ -13,6 +13,9 @@ elif [ "$AGENT_PROVIDER" = opencode ]; then
 else
   command="$AGENT_CMD $(printf '%q' "$boot")"
 fi
+# Optional: wait in the pane for local ports (e.g. docker stacks behind MCP servers) first.
+[ -n "${ASSISTANT_WAIT_PORTS:-}" ] &&
+  command="$(printf '%q' "$ASSISTANT_DIR/bin/assistant-wait-ports") $ASSISTANT_WAIT_PORTS; $command"
 tmux new-session -d -s "$ASSISTANT_SESSION" -x 200 -y 50 -c "$ASSISTANT_CWD" \
   -e "PATH=$PATH" -e "AGENT_HUB_DIR=$AGENT_HUB_DIR" -e "ASSISTANT_DIR=$ASSISTANT_DIR" \
   -e "ASSISTANT_STATE_DIR=$ASSISTANT_STATE_DIR" \

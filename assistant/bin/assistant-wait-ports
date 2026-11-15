@@ -1,0 +1,26 @@
+#!/bin/bash
+# Waits until each local TCP port answers on 127.0.0.1, at most 120 s, then returns anyway.
+# assistant-session runs it before the agent when ASSISTANT_WAIT_PORTS is set, so MCP servers
+# behind local docker stacks are up when the agent connects to them. Logs to session-wait.log.
+# Usage: assistant-wait-ports 8080 8001 8002
+log="${ASSISTANT_STATE_DIR:-$HOME/.local/state/assistant}/session-wait.log"
+mkdir -p "$(dirname "$log")"
+say() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$log"; }
+
+up() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+end=$((SECONDS + 120))
+say "waiting for ports: $*"
+while :; do
+  down=()
+  for p in "$@"; do up "$p" || down+=("$p"); done
+  if [ ${#down[@]} -eq 0 ]; then
+    say "all up after ${SECONDS}s: $*"
+    exit 0
+  fi
+  if [ "$SECONDS" -ge "$end" ]; then
+    say "gave up after ${SECONDS}s, still down: ${down[*]}"
+    exit 0
+  fi
+  sleep 2
+done

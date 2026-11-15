@@ -84,6 +84,7 @@ Set in the environment or in `assistant.env`. launchd runs read `assistant.env`.
 | `ASSISTANT_STATE_DIR` | `~/.local/state/assistant` | Compact state and `*-told.log` files |
 | `COMPACT_AT` | `120000` | Context tokens at which an idle session is compacted |
 | `ASSISTANT_PATH_EXTRA` | unset | Extra PATH entries (prepended) |
+| `ASSISTANT_WAIT_PORTS` | unset | Local ports (e.g. `"8080 8001"`) to wait for, max 120 s, before the agent starts, so MCP servers behind docker are up. Logged to `$ASSISTANT_STATE_DIR/session-wait.log` |
 
 The scripts add `services/node/bin`, the newest nvm node, `~/.local/bin` and Homebrew to PATH, since launchd starts with a bare PATH.
 
