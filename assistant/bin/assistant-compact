@@ -53,9 +53,9 @@ for line in sys.stdin:
 print(n)")
 # Same text as COMPACT_HINT in services/node/node/formatting.py: the summary keeps the threads apart.
 hint="Keep one line per active hub thread: t<id> <title>: decisions, open items, next step."
-fresh=${ASSISTANT_RESTART_INSTEAD_OF_COMPACT:-0}
+fresh=$ASSISTANT_RESTART_INSTEAD_OF_COMPACT
 at=$COMPACT_AT
-[ "$fresh" = 1 ] && at=${RESTART_AT:-$COMPACT_AT}
+[ "$fresh" = 1 ] && at=$RESTART_AT
 used="context $((${ctx:-0} / 1000))k/$((at / 1000))k"
 if [ "${ctx:-0}" -lt "$at" ]; then
   log "skipped: $used below threshold"
@@ -67,7 +67,7 @@ if [ $(($(date +%s) - last)) -lt "$COMPACT_MIN_GAP" ]; then
   log "skipped: $used, last compact under $((COMPACT_MIN_GAP / 60)) min ago"
   exit 0
 fi
-# Fresh restart instead of a compaction (ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1): the session
+# Fresh restart instead of a compaction (ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1, the default): the session
 # saves its thread notes, then the node starts a new chat; any failure falls back to /compact.
 node_url=${AGENT_HUB_NODE_URL:-http://127.0.0.1:${NODE_PORT:-8791}}
 node_restart() { # $1: true = only check that a restart may go now

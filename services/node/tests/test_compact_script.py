@@ -44,6 +44,7 @@ def compact(tmp_path):
         "AGENT_TRANSCRIPTS_DIR": str(transcripts),
         "ASSISTANT_STATE_DIR": str(tmp_path / "state"),
         "COMPACT_AT": "120000",
+        "ASSISTANT_RESTART_INSTEAD_OF_COMPACT": "0",
     }
 
     writes = []
@@ -124,6 +125,7 @@ def test_restart_instead_of_compact(compact, tmp_path):
 def test_restart_prep_that_never_goes_idle_falls_back(compact):
     compact.env.update(
         ASSISTANT_RESTART_INSTEAD_OF_COMPACT="1",
+        RESTART_AT="120000",
         RESTART_POLL="0",
         RESTART_PREP_WAIT="0",
     )
@@ -133,3 +135,8 @@ def test_restart_prep_that_never_goes_idle_falls_back(compact):
     [prep, comp] = compact.sent.read_text().splitlines()
     assert prep.startswith("[restart-prep]") and comp.startswith("/compact ")
     assert len(compact.calls.read_text().splitlines()) == 1  # only the check
+
+
+def test_restart_is_the_default(compact):
+    del compact.env["ASSISTANT_RESTART_INSTEAD_OF_COMPACT"]
+    assert outcome(compact("❯ \n", 140_000)) == "skipped: context 140k/150k below threshold"
