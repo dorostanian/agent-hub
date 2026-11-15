@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from app import audit
 
@@ -132,3 +132,10 @@ def test_local_tool_calls(tmp_path):
     (proj / "s.jsonl").write_text("\n".join(json.dumps(x) for x in lines))
     c = audit.tool_calls_check(tmp_path / ".claude/projects", NOW - timedelta(days=9999))
     assert "turns=2" in c["value"] and not c["ok"]
+
+
+def test_origin_sha_grace():
+    ct = int(NOW.replace(tzinfo=UTC).timestamp())
+    assert audit.origin_sha(f"abc {ct - 3600}\n", NOW) is None
+    assert audit.origin_sha(f"abc {ct - 3 * 3600}\n", NOW) == "abc"
+    assert audit.origin_sha("", NOW) is None

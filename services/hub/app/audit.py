@@ -17,6 +17,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 DB = REPO / "services/hub/data/hub.db"
 STATE = Path.home() / ".local/state/agent-hub/audit-state.json"
+SHA_GRACE = timedelta(hours=2)  # nodes get time to pull a fresh origin/main
 RESTART_AT = 150_000  # real restart threshold; the hub shows compact_at 120000
 EMOJI = re.compile(r"^[^\x00-\x7F]")
 BARE = re.compile(r"(?<![\w/-])#\d{2,5}\b")
@@ -289,6 +290,16 @@ def notify(results: dict[str, list], state: Path, dry_run: bool) -> str | None:
     return msg
 
 
+def origin_sha(git_out: str, now: datetime) -> str | None:
+    """`git log -1 --format='%H %ct'` output -> sha, or None while inside SHA_GRACE."""
+    if not git_out.strip():
+        return None
+    sha, ct = git_out.split()
+    if now - datetime.fromtimestamp(int(ct), UTC).replace(tzinfo=None) < SHA_GRACE:
+        return None
+    return sha
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=int, default=24)
@@ -303,9 +314,11 @@ def main(argv: list[str] | None = None) -> int:
         results = local_audit(Path.home(), datetime.now(), a.hours)
     else:
         r = subprocess.run(
-            ["git", "-C", str(REPO), "rev-parse", "origin/main"], capture_output=True, text=True
+            ["git", "-C", str(REPO), "log", "-1", "--format=%H %ct", "origin/main"],
+            capture_output=True,
+            text=True,
         )
-        results = hub_audit(a.db, a.hours, now, r.stdout.strip() or None)
+        results = hub_audit(a.db, a.hours, now, origin_sha(r.stdout, now))
     print(json.dumps(results, indent=1) if a.json else table(results))
     if a.notify:
         msg = notify(results, STATE.with_suffix(".local.json") if a.local else STATE, a.dry_run)

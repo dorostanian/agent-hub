@@ -69,6 +69,11 @@ fi
 for tpl in "${templates[@]}"; do
   [ -f "$tpl" ] || { echo "no template: $tpl" >&2; exit 1; }
   label="$(basename "$tpl" .plist)"
+  # the audit reads hub.db, so only the hub host runs it
+  if [ "$label" = com.agent-hub.assistant-audit ] && [ ! -f "${HUB_DB:-$repo/services/hub/data/hub.db}" ]; then
+    echo "skipped    $label (not the hub host)"
+    continue
+  fi
   dest="$agents/$label.plist"
   rendered="$(sed -e "s#__HOME__#$HOME#g" -e "s#__REPO__#$repo#g" "$tpl")"
 
