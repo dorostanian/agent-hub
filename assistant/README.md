@@ -127,7 +127,7 @@ Change times in `launchd/*.plist` and run `./install.sh` again, or set them per 
 - Timed requests ("at 13", "this afternoon") wait for that time: confirm it, store it with `hub-later` (the node types `[later] <task>` then, also after restarts), show `⏰ 13:00 <task>` in Working on. A ` ↵ ` in a message is a typed line break, not a cut-off.
 - Independent pieces run as parallel subagents and go all the way to merged and deployed, within what the user approved; a blocker or human step is asked one at a time with buttons and holds only its own piece.
 - Batches are ranked first: several unrelated items get one ranked order (what first, why, effort) with "Order is good" / "Change order" buttons, and work starts only after the user signs off the order.
-- Checklist sweep: on session start and after every compaction, `hub-checklist list` across all threads; items 2+ days old (marked `(4d)`) are checked against git, PRs, the thread and tasks, then ticked, removed, merged or reworded. UI- or hub-only pushes need no peer node:update.
+- Checklist sweep: on session start and on a rules re-read, at most once a day (`<state dir>/last-sweep`), `hub-checklist list` across all threads; items 2+ days old (marked `(4d)`) are checked against git, PRs, the thread and tasks, then ticked, removed, merged or reworded. UI- or hub-only pushes need no peer node:update.
 - Goal check: verify the user's goal was met (the result, not just the steps), report it, and ask follow-ups with buttons if unmet or unclear; on long silent work, check in once it looks done or stalled.
 - Subagents are read only: no sending, paying, deleting, committing or pushing.
 - Subagents never message the user: they send their result to the main session, which formats it into one readable reply and posts it.
@@ -215,3 +215,48 @@ transcript (typed once, as on Codex). Account failover, plan usage, subagent chi
 connector switches and early automatic compaction are not applied. Hooks and MCP
 servers are Copilot's own (`assistant/.copilot/mcp-config.json`, `hooks/`).
 See the [Copilot CLI reference](https://docs.github.com/copilot/how-tos/copilot-cli).
+
+### Assistant rules on OpenCode and Copilot
+
+`rules.md` is written for Claude Code. These replace its subagent steps on the other CLIs.
+
+OpenCode: the task tool blocks the main turn, so never use it in the main session. Step (2) of
+Stay responsive is `hub-work "<3-5 word title>" --reply-to <id> - <<'EOF'`, the full
+self-contained prompt (ids, paths, what to return, any outward action the user approved), then
+`EOF`. It prints `j<id>` at once and the node runs the job in the background with its own effort;
+leave out the progress-update line (the job chips show progress). `[work j<id> done] [re #w<id>]
+<summary> (full: <path>)` (or `failed`) = a job ended: one Bash call with `hub-notify` to the
+original id plus `hub-status`; read the full file first when the summary is not enough.
+`[web] stop agent j<id>` = `hub-work stop j<id>`; `hub-work list` shows the jobs.
+
+GitHub Copilot: the Agent tool is `task`: step (2) is `task` with `agent_type: "general-purpose"`,
+`mode: "background"` and the full prompt; it returns an agent id at once. `read_agent <id>` reads
+its output so far, `write_agent <id>` sends it a message (`[web] tell agent <id>: ...`),
+`list_agents` lists them; `[web] stop agent <id>` = `write_agent <id>` telling it to stop now and
+return what it has. Copilot subagents cannot message the main session, so their prompt says: "At
+least every minute, end your latest output with one line `progress: <what you did, what's
+next>`" and "end with your final result" instead of SendMessage. When a message arrives while
+subagents run, `read_agent` each (within the 2 calls) and refresh `hub-status` from their last
+progress line. The node sets both effort levels and models: `task` has no `effort` parameter, so
+leave it out. After `[web] [model] agents <id>` (a Copilot id such as `claude-opus-5.5`) pass
+`model: "<id>"` on every `task` spawn; with `auto` leave it out. A scheduled job's `[model]`
+alias maps to haiku `claude-haiku-5.5`, sonnet `claude-sonnet-5.5`, opus `claude-opus-5.5`,
+fable `claude-fable-5.1`; ignore `[effort]`. On Codex ignore both job tags.
+
+## Thread backfill (one-off)
+
+When the user asks to sort the chat history into threads:
+
+1. Reply "on it" and start one background subagent at the agents effort. It only reads:
+   `hub-thread unsorted --limit 300`, then the next page with `--after w<last id>` while it prints
+   a "more" line (at most ~4 pages). It groups messages into topics following the
+   `(reply to w<id>)` chains, puts each scheduled job's messages in its fixed thread (reuse the
+   titles in `hub-thread list`), and leaves one-offs and chit-chat in the Inbox. It writes the
+   plan to `<state dir>/threads-plan.json` as `[{"title": "<2-5 words>", "ids": ["w12", "w13"]}]`
+   and returns one line per thread (title, message count, date range).
+2. Send that summary with buttons `"✅ Apply|❌ Cancel"`. Nothing moves before the user taps Apply.
+3. On ✅ Apply: `hub-thread apply <state dir>/threads-plan.json` and reply with the counts. On
+   ❌ Cancel: delete the plan file and say so.
+
+`hub-thread unsorted` lists only the messages in the Inbox, so a second backfill only touches what
+is left.
