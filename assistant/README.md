@@ -166,6 +166,24 @@ For initial setup without the UI, set `AGENT_PROVIDER=codex` (or `opencode`) in
 `assistant/assistant.env`. `AGENT_CMD` may override the default startup command. An app selection
 in `provider-state.json` takes precedence; remove that file to return to the env default.
 Keep `ASSISTANT_SESSION` and the node's `TMUX_TARGET` pointing to the same tmux session.
+
+### Trimming the MCP tool list
+
+Every connected MCP server adds its tool names to each request. To start the assistant with
+only the servers it uses, put deny rules for the others in a local settings file (gitignored),
+for example `assistant/assistant-settings.local.json`:
+
+```json
+{"permissions": {"deny": ["mcp__plugin_small-business_*", "mcp__claude_ai_Notion"]}}
+```
+
+and add `--settings $ASSISTANT_DIR/assistant-settings.local.json` to `AGENT_CMD` in
+`assistant/assistant.env`. Denied tools are removed from the session and from its subagents;
+account connectors you still need keep working. Restarts from the app reuse the pane's own
+command line, and `provider-state.json` overrides `AGENT_CMD`, so add the same flag to its
+`commands.claude` and `command` entries too. It applies once the pane is started again from that
+command (the tmux session is recreated by `assistant-session`). Rollback: drop the flag from
+both places and start the session again.
 `CODEX_BIN` / `OPENCODE_BIN` / `COPILOT_BIN` can override binary discovery in the node environment.
 
 Codex supports hub messages, files, scheduled prompts, interrupt, manual compact and restart.

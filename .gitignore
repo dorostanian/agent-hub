@@ -13,6 +13,7 @@ services/node/commands.json
 assistant/rules.local.md
 assistant/connectors.local.json
 assistant/assistant.env
+assistant/assistant-settings.local.json
 
 assistant/provider-state.json
 assistant/provider-state.tmp
