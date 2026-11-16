@@ -822,19 +822,39 @@ def test_hub_notify_refuses_wall_of_text(capsys):
         "is built but traffic is still on the old one. Infra #709 should be merged by you only "
         "after US pii is green."
     )
-    for text in (wall, wall + "\n", "&amp; " + wall):
+    seoul = (
+        'A "row" is one coin on one variant (Main has 8: ZEC/HYPE/AVAX on w10h30, ZEC/SUI/AVAX '
+        "on w5h15). Done: autosize now covers all of them. • TOP_N 5 → 20, min trades 10 → 1, "
+        "so every Main row goes to 550 USD • Hot config change, no restart; takes effect at the "
+        "next hourly autosize run • Caps still apply: MAX_EXPOSURE Main is 2600 • Rollback: "
+        "restore the backup."
+    )
+    long_lines = (
+        wall,
+        wall + "\n",
+        "&amp; " + wall,
+        seoul,
+        "🚀 <b>Deploy</b> " + wall,
+        "🚀 <b>Deploy</b>\n• " + wall,
+        "🚀 <b>Deploy</b><br>" + wall,
+        "<pre>x</pre>" + wall,
+    )
+    for text in long_lines:
         with pytest.raises(SystemExit) as e:
             notify.parse([text])
         assert e.value.code == 2
         assert "wall of text" in capsys.readouterr().err
+    bullets = "\n• ".join(s.strip() + "." for s in wall.split(". ") if s.strip())
+    card = '<pre class="openui">root = Card("Deploy", [t])\nt = Text("' + wall + '")</pre>'
     for ok in (
-        wall[:340],
-        "🚀 <b>Deploy</b> " + wall,
-        "🚀 Deploy\n• " + wall,
-        "🚀 Deploy\\n• " + wall,
-        "🚀 Deploy<br>" + wall,
-        "• " + wall,
+        wall[:290],
+        "🚀 <b>Deploy</b>\n• " + bullets,
+        "🚀 <b>Deploy</b>\\n• " + bullets.replace("\n", "\\n"),
+        "🚀 <b>Deploy</b><br>" + bullets.replace("\n", "<br>"),
+        "<ul><li>" + bullets.replace("\n• ", "</li><li>") + "</li></ul>",
+        "🚀 <b>Deploy</b>\n" + card,
         "<table><tr><td>" + wall + "</td></tr></table>",
+        "Run <code>" + wall + "</code>",
     ):
         assert notify.parse([ok])["html"] == ok
     items = [{"text": "Merge infra", "buttons": ["Merge", "Wait"], "input": True}]

@@ -160,14 +160,21 @@ def asks_approval(html: str) -> bool:
     return bool(ASKS_APPROVAL.search(text))
 
 
-# a wall of text: long visible text with no line break, bullet, bold or table to break it up
-WALL_CHARS = 350
-STRUCTURE = re.compile(r"\n|<br\b|<b>|<strong>|<li\b|<table\b|<pre\b|•|^\s*\|", re.I | re.M)
+# a wall of text: a visible line (paragraph or bullet) longer than LINE_CHARS; <pre>,
+# <code> and <table> blocks (OpenUI cards, tables) are not counted
+LINE_CHARS = 300
+_BLOCKS = re.compile(r"<(pre|code|table)\b.*?</\1>", re.I | re.S)
+_BREAK = re.compile(r"\n|<br\s*/?>|</?(?:p|div|li|ul|ol|tr|h\d|blockquote)\b[^>]*>", re.I)
+
+
+def longest_line(html: str) -> int:
+    html = _BLOCKS.sub("\n", html.replace("\\n", "\n"))
+    lines = (htmllib.unescape(re.sub(r"<[^>]*>", "", ln)).strip() for ln in _BREAK.split(html))
+    return max(map(len, lines), default=0)
 
 
 def wall_of_text(html: str) -> bool:
-    text = htmllib.unescape(plain_text(html)).strip()
-    return len(text) > WALL_CHARS and not STRUCTURE.search(html.replace("\\n", "\n").strip())
+    return longest_line(html) > LINE_CHARS
 
 
 def parse(argv: list[str]) -> dict:
@@ -245,9 +252,10 @@ def parse(argv: list[str]) -> dict:
         )
     if not (a.buttons or a.form or a.select or a.items) and wall_of_text(html):
         p.error(
-            f"the message is a wall of text (over {WALL_CHARS} chars, no line breaks): "
-            "start with an emoji + <b>title</b>, then one fact per line as \"\\n• \", "
-            "bold the key words, end with the next step (assistant/rules.md, Readable updates)"
+            f"the message is a wall of text (a line of {longest_line(html)} chars, max "
+            f"{LINE_CHARS}): start with an emoji + <b>title</b> line, then one short fact per "
+            "line as \"\\n• \" (a real newline, never an inline •), bold the key words, end "
+            "with the next step (assistant/rules.md, Readable updates)"
         )
 
     body = {"html": html, "voice": a.voice}

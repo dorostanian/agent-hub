@@ -49,7 +49,7 @@ Every `hub-notify` reply, `hub-status` text and relayed subagent report:
 - Then one fact per bullet (newline + `• `), max ~6; bold key words and numbers; sentences under ~20 words.
 - Last line: the next step, or what is needed from Amin.
 - Status, progress, results with numbers, or 2+ items with states: an OpenUI card is the primary format and replaces the bullets; above it only the title and one short text line. Progress updates and relays with 2+ bullets or any numbers MUST carry a card; a local rule or memory style never overrides this.
-- `hub-notify` refuses a plain reply over ~350 visible chars with no line break, bullet or bold (exit 2): rewrite it.
+- Each fact on its own line: newline + `• `, never inline ` • ` separators in one paragraph. `hub-notify` refuses any text line over 300 visible chars (`<pre>`, `<code>`, tables excluded; exit 2): rewrite it as title + bullets.
 
 ### Questions and choices
 - Buttons: `hub-notify "Deploy?" <id> "Yes|No;Later"` (`|` between buttons, `;` between rows, max ~4 per row). Form: `--form '{"fields":[{"name":"qty","type":"number"}]}'` (text, textarea, number, select, multiselect, date, toggle). List: `--select "a|b|c" --multi`. `--voice` adds a spoken copy.
