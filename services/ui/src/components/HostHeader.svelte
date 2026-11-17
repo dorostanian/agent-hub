@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Bot, Check, ChevronDown, Clock, ListChecks, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
-  import { currentHost, store, toggleChecklist, toggleSidebar, toggleTheme, viewOf } from '../lib/store.svelte';
+  import { Archive, Bot, Check, ChevronDown, Clock, ListChecks, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
+  import { clearSummarize, currentHost, store, toggleChecklist, toggleSidebar, toggleTheme, viewOf } from '../lib/store.svelte';
   import { checklistOf } from '../lib/checklist';
   import { hostLabel } from '../lib/sidebar';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
@@ -32,6 +32,11 @@
   const view = $derived(host ? viewOf(host.name) : 'all');
   const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
   const todo = $derived(checklistOf(thread).open.length);
+  function clearThread() {
+    if (!host || !thread) return;
+    const msg = `Clear + summarize "${thread.title}"?\n\n${hostLabel(host)} writes a summary of this thread as a new pin, then archives the messages. Archived messages stay searchable and can be restored (hub-thread unarchive t${thread.id}).`;
+    if (confirm(msg)) clearSummarize(host.name, thread.id);
+  }
   let showDone = $state(false);
   let showSched = $state(false);
   let showProcs = $state(false);
@@ -99,6 +104,11 @@
             <span class="pointer-events-none absolute -top-0.5 -right-0.5 min-w-[15px] rounded-full bg-accent px-1 text-center text-[9.5px] leading-[15px] font-semibold text-panel tabular-nums ring-2 ring-panel">{todo > 9 ? '9+' : todo}</span>
           {/if}
         </button>
+        {#if thread}
+          <button class="rounded-lg p-1.5 text-mute/70 hover:bg-line/50 hover:text-mute" onclick={clearThread} title="Clear + summarize" aria-label="Clear + summarize">
+            <Archive size={15} strokeWidth={1.75} />
+          </button>
+        {/if}
         <NeedsYouButton />
         <button class="rounded-lg p-1.5 text-mute hover:bg-line/50" onclick={() => (store.search = true)} title="Search messages" aria-label="Search messages">
           <Search size={15} />

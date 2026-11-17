@@ -102,6 +102,8 @@ export const api = {
   deleteCheck: (id: number, item: number) => req<Thread>('DELETE', `/api/threads/${id}/checklist/${item}`),
   // Work on this: the item goes in progress and the assistant gets a message in the thread
   workOnCheck: (id: number, item: number, comment = '') => req<Thread>('POST', `/api/threads/${id}/checklist/${item}/work`, { comment }),
+  // Clear + summarize: the assistant pins a summary, then archives the older messages
+  clearSummarize: (id: number) => req<Thread>('POST', `/api/threads/${id}/clear-summarize`),
   clearDismissed: (id: number) => req<Thread>('DELETE', `/api/threads/${id}/checklist?status=dismissed`),
   // null = to the Inbox; its replies in the same thread move along
   moveMessage: (id: number, thread_id: number | null) =>

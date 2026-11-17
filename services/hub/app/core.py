@@ -5,7 +5,7 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, Request
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .hostinfo import connector_alerts
@@ -654,6 +654,36 @@ def work_on_check(
     return pins_changed(request, s, h, t)
 
 
+def clear_summarize(request: Request, s: Session, h: Host, t: Thread) -> dict:
+    """Clear + summarize: the host's assistant gets `[threads] clear-summarize t<id>`, writes a
+    summary pin, then archives the messages before this request (hub-thread archive)."""
+    line = (
+        f"[threads] clear-summarize t{t.id}: write a summary pin (hub-thread pin t{t.id} -"
+        f' --title "Summary <date>"), then run hub-thread archive t{t.id} --before w{{mid}}'
+    )
+    user_message(request, s, h, "threads", "Clear + summarize", thread_id=t.id, deliver=line)
+    return thread_json(s, h, t)
+
+
+def archive_messages(
+    request: Request, s: Session, h: Host, t: Thread, before: int = 0, restore: bool = False
+) -> dict:
+    """Archive the thread's messages (those before message `before`, 0: all), or restore its
+    archived ones. Every device reloads the thread."""
+    q = update(Message).where(Message.thread_id == t.id)
+    if restore:
+        q = q.where(Message.archived_at.is_not(None)).values(archived_at=None)
+    else:
+        q = q.where(Message.archived_at.is_(None)).values(archived_at=now())
+        if before:
+            q = q.where(Message.id < before)
+    n = s.execute(q).rowcount
+    s.commit()
+    request.app.state.broker.publish("archived", {"host": h.name, "thread": t.id})
+    publish_threads(request, s, h)
+    return {"id": t.id, "title": t.title, "count": n}
+
+
 def clear_checks(request: Request, s: Session, h: Host, t: Thread, status: str) -> dict:
     """Clear dismissed: every item of the thread with this status goes."""
     s.execute(
@@ -932,7 +962,9 @@ def user_message(
         payload = {"cmd": "file", "id": m.id, "files": files, "text": text, **ctx}
         enqueue(request, s, h, payload)
     else:
-        payload = {"cmd": "deliver", "id": m.id, "kind": kind, "text": deliver or text, **ctx}
+        # `{mid}` in `deliver`: this message's own w<id>
+        line = (deliver or text).replace("{mid}", str(m.id))
+        payload = {"cmd": "deliver", "id": m.id, "kind": kind, "text": line, **ctx}
         enqueue(request, s, h, payload)
     return m
 

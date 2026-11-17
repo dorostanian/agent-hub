@@ -448,6 +448,7 @@ export const editCheck = (host: string, id: number, item: number, body: { text?:
   pinChange(host, () => api.editCheck(id, item, body));
 export const deleteCheck = (host: string, id: number, item: number) => pinChange(host, () => api.deleteCheck(id, item));
 export const workOnCheck = (host: string, id: number, item: number, comment = '') => pinChange(host, () => api.workOnCheck(id, item, comment));
+export const clearSummarize = (host: string, id: number) => pinChange(host, () => api.clearSummarize(id));
 export const clearDismissed = (host: string, id: number) => pinChange(host, () => api.clearDismissed(id));
 
 /** The checklist panel's refresh button: the host's threads (with their checklists) and its
@@ -674,6 +675,11 @@ function connect() {
     const m = JSON.parse((e as MessageEvent).data);
     announce(m);
     upsertMsg(m);
+  });
+  // Clear + summarize archived (or restored) a thread's messages: the open thread reloads
+  src.addEventListener('archived', (e) => {
+    const d = JSON.parse((e as MessageEvent).data);
+    if (viewOf(d.host) === d.thread) loadMessages(d.host).catch(() => {});
   });
   src.addEventListener('messages_deleted', (e) => onDeleted(JSON.parse((e as MessageEvent).data)));
 }

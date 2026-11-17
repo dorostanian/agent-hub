@@ -2661,6 +2661,7 @@ def test_local_api_threads(tmp_path):
     api.get("/threads/5/context", params={"limit": 0})
     api.post("/threads/5/note", json={"note": "next: pay"})
     api.post("/threads/5/summary", json={"summary": "Paid."})
+    api.post("/threads/5/archive", json={"before": 40})
     api.get("/threads/5/pins")
     api.post("/threads/5/pins", json={"text": "VAT due 31 Oct", "title": "VAT"})
     api.post("/threads/5/pins", json={"message_id": 12})
@@ -2678,6 +2679,7 @@ def test_local_api_threads(tmp_path):
         ("GET", "/api/nodes/n1/threads/5/context", "before=0&limit=0", None),
         ("PUT", "/api/nodes/n1/threads/5/note", "", {"note": "next: pay"}),
         ("PUT", "/api/nodes/n1/threads/5/summary", "", {"summary": "Paid."}),
+        ("POST", "/api/nodes/n1/threads/5/archive", "", {"before": 40, "restore": False}),
         ("GET", pins, "", None),
         ("POST", pins, "", {"text": "VAT due 31 Oct", "title": "VAT", "message_id": None}),
         ("POST", pins, "", {"text": "", "title": "", "message_id": 12}),
@@ -2840,6 +2842,20 @@ def test_compact_from_the_app_asks_to_keep_threads(tmp_path, monkeypatch):
     monkeypatch.setattr(tmux, "is_opencode", lambda pane: True)
     asyncio.run(node.handle({"cmd": "raw", "text": "/compact"}))
     assert typed == [f"/compact {COMPACT_HINT}", "/compact focus on x", "/compact"]
+
+
+def test_hub_thread_archive_and_unarchive():
+    ht = load_script("hub-thread")
+    calls = []
+    ht.post = lambda path, body: calls.append((path, body)) or {"id": 5, "title": "Car", "count": 3}
+    assert ht.run(ht.parse(["archive", "t5", "--before", "w40"])) == ["t5 Car: archived 3"]
+    assert ht.run(ht.parse(["archive", "t5"])) == ["t5 Car: archived 3"]
+    assert ht.run(ht.parse(["unarchive", "t5"])) == ["t5 Car: unarchived 3"]
+    assert calls == [
+        ("/threads/5/archive", {"before": 40, "restore": False}),
+        ("/threads/5/archive", {"before": 0, "restore": False}),
+        ("/threads/5/archive", {"before": 0, "restore": True}),
+    ]
 
 
 def test_hub_thread_summary():

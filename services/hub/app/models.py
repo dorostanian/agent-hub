@@ -93,6 +93,8 @@ class Message(Base):
     # the topic it belongs to inside its host's chat (no foreign key, like reply_to); since
     # 2026-11-05 always set: a message with no topic yet is in the host's Inbox thread
     thread_id: Mapped[int | None] = mapped_column(index=True)
+    # Clear + summarize: hidden from the thread view, still in the DB and in search
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Thread(Base):

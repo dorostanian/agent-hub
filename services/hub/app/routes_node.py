@@ -19,6 +19,7 @@ from .core import (
     NOTICE,
     add_checks,
     add_pin,
+    archive_messages,
     clear_checks,
     clear_pins,
     clip,
@@ -69,6 +70,7 @@ from .routes_auth import announce, who
 from .routes_ui import MAX_FILES, read_file, rename_thread, save_file, save_media
 from .schemas import (
     AckIn,
+    ArchiveIn,
     AssignIn,
     CheckAddIn,
     CheckEditIn,
@@ -537,6 +539,16 @@ async def node_summary(
     return summary_json(t)
 
 
+@router.post("/threads/{tid}/archive")
+async def node_archive(
+    name: str, tid: int, body: ArchiveIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-thread archive / unarchive: hide the thread's messages before w<before> (0: all)
+    from its view, or show the archived ones again (`restore`)."""
+    h = node_host(s, name)
+    return archive_messages(request, s, h, own_thread(s, h, tid), body.before, body.restore)
+
+
 @router.put("/threads/{tid}/pin")
 async def node_pin(
     name: str, tid: int, body: PinIn, request: Request, s: Session = Depends(get_db)
@@ -652,7 +664,7 @@ async def node_context(
     h = node_host(s, name)
     t = own_thread(s, h, tid)
     s.commit()
-    q = select(Message).where(Message.thread_id == t.id)
+    q = select(Message).where(Message.thread_id == t.id, Message.archived_at.is_(None))
     if before:
         q = q.where(Message.id < before)
     rows = list(s.scalars(q.order_by(Message.id.desc()).limit(max(0, min(limit, 50)))))

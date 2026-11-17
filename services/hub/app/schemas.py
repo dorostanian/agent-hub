@@ -141,6 +141,13 @@ class CheckEditIn(BaseModel):
         return None if self.done is None else "done" if self.done else "open"
 
 
+class ArchiveIn(BaseModel):
+    """hub-thread archive t<id> [--before w<id>] / unarchive t<id>."""
+
+    before: int = 0
+    restore: bool = False
+
+
 class CheckWorkIn(BaseModel):
     """Work on this, with the user's optional comment for the assistant."""
 

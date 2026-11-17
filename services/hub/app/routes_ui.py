@@ -19,9 +19,11 @@ from .auth import check_session
 from .core import (
     add_checks,
     add_pin,
+    archive_messages,
     clean_title,
     clear_checks,
     clear_pins,
+    clear_summarize,
     close_action,
     delete_checks,
     delete_pin,
@@ -175,11 +177,15 @@ async def messages(
     before: int | None = None,
     limit: int = 100,
     thread: str | None = Query(None, pattern=r"^(none|\d+)$"),
+    archived: bool = False,
     s: Session = Depends(get_db),
 ):
-    """`thread`: one thread's messages, or "none" for the Unsorted ones (left out: all)."""
+    """`thread`: one thread's messages, or "none" for the Unsorted ones (left out: all).
+    Archived messages (Clear + summarize) only with `archived`."""
     h = get_host(s, name)
     q = select(Message).where(Message.host_id == h.id)
+    if not archived:
+        q = q.where(Message.archived_at.is_(None))
     if before:
         q = q.where(Message.id < before)
     if thread == "none":
@@ -574,6 +580,21 @@ async def pin_edit(
 async def pin_delete(tid: int, pid: int, request: Request, s: Session = Depends(get_db)):
     h, t = pin_thread_host(s, tid)
     return delete_pin(request, s, h, t, pid)
+
+
+@router.post("/threads/{tid}/clear-summarize")
+async def thread_clear_summarize(tid: int, request: Request, s: Session = Depends(get_db)):
+    """Clear + summarize: the assistant writes a summary pin, then archives the older
+    messages."""
+    h, t = pin_thread_host(s, tid)
+    return clear_summarize(request, s, h, t)
+
+
+@router.post("/threads/{tid}/unarchive")
+async def thread_unarchive(tid: int, request: Request, s: Session = Depends(get_db)):
+    """Show the thread's archived messages again."""
+    h, t = pin_thread_host(s, tid)
+    return archive_messages(request, s, h, t, restore=True)
 
 
 @router.post("/threads/{tid}/checklist")

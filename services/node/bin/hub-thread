@@ -31,6 +31,10 @@
   hub-thread pin t<id> --rm N                      remove pin N
   hub-thread pin t<id> --move N TO                 move pin N to place TO (1 = top)
   hub-thread pin t<id> ""                          remove every pin
+  hub-thread archive t<id> [--before w<id>]        hide the thread's messages (before w<id>)
+                                                   from its view (Clear + summarize); kept in
+                                                   the DB and in search
+  hub-thread unarchive t<id>                       show the archived messages again
   hub-thread notes [--days N]                      pins and notes of threads active in the last
                                                    N days (default 3), for the after-compact hook
 
@@ -249,6 +253,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
     which.add_argument("--edit", type=int, metavar="N", help="edit pin N")
     which.add_argument("--rm", type=int, metavar="N", help="remove pin N")
     which.add_argument("--move", type=int, nargs=2, metavar=("N", "TO"), help="move pin N to TO")
+    archive = sub.add_parser("archive")
+    archive.add_argument("thread", type=thread_arg)
+    archive.add_argument("--before", type=id_arg, default=0)
+    unarchive = sub.add_parser("unarchive")
+    unarchive.add_argument("thread", type=thread_arg)
     notes = sub.add_parser("notes")
     notes.add_argument("--days", type=float, default=3)
     if argv[:1] == ["pin"]:
@@ -301,6 +310,11 @@ def run(a: argparse.Namespace) -> list[str]:
         return [f"t{r['id']} {r['title']}: summary {'set' if r['summary'] else 'cleared'}"]
     if a.cmd == "pin":
         return pin(a)
+    if a.cmd in ("archive", "unarchive"):
+        restore = a.cmd == "unarchive"
+        body = {"before": 0 if restore else a.before, "restore": restore}
+        r = post(f"/threads/{a.thread}/archive", body)
+        return [f"t{r['id']} {r['title']}: {a.cmd}d {r['count']}"]
     if a.cmd == "notes":
         since = (datetime.now(UTC) - timedelta(days=a.days)).isoformat()[:19]
         out = []

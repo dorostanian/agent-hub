@@ -1278,3 +1278,55 @@ def test_guess_kind_from_text():
     assert guess_kind("Send the saved Slack draft to Moe") == "human"
     assert guess_kind("Ask Moe if he kept a copy") == "human"
     assert guess_kind("Fix flaky draft_pro test order") == "robot"
+
+
+def test_clear_summarize_asks_the_assistant_then_archive_hides_and_unarchive_restores(client, app):
+    setup(client)
+    t = new_thread(client, "Hub")
+    old = [notify(client, f"old {i}", thread=t["id"])["id"] for i in range(3)]
+    ack_all(client)
+    client.post(f"/api/threads/{t['id']}/clear-summarize")
+    # the assistant gets the request like a message the user typed in the thread
+    [d] = pending(client)
+    mid = d["id"]
+    assert d["cmd"] == "deliver" and d["kind"] == "threads"
+    assert d["thread"] == {"id": t["id"], "title": "Hub"}
+    assert d["text"] == (
+        f"[threads] clear-summarize t{t['id']}: write a summary pin (hub-thread pin t{t['id']} -"
+        f' --title "Summary <date>"), then run hub-thread archive t{t["id"]} --before w{mid}'
+    )
+    ack_all(client)
+    q = app.state.broker.subscribe()
+    r = client.post(f"{N}/threads/{t['id']}/archive", json={"before": mid}).json()
+    assert (r["id"], r["count"]) == (t["id"], 3)
+    assert [e for e, _ in drain(q)] == ["archived", "threads"]
+    # the view keeps the request, the assistant's context too; archived ones stay in search
+    url = f"{H}/messages"
+    shown = client.get(url, params={"thread": t["id"]}).json()
+    assert [m["id"] for m in shown] == [mid]
+    ctx = client.get(f"{N}/threads/{t['id']}/context").json()
+    assert [m["id"] for m in ctx["messages"]] == [mid]
+    every = client.get(url, params={"thread": t["id"], "archived": True}).json()
+    assert [m["id"] for m in every] == [*old, mid]
+    hits = client.get("/api/search", params={"q": "old 1"}).json()
+    assert old[1] in [h["id"] for h in hits]
+    # restorable from the app and with hub-thread unarchive
+    assert client.post(f"/api/threads/{t['id']}/unarchive").json()["count"] == 3
+    assert len(client.get(url, params={"thread": t["id"]}).json()) == 4
+    client.post(f"{N}/threads/{t['id']}/archive", json={})
+    assert client.get(url, params={"thread": t["id"]}).json() == []
+    r = client.post(f"{N}/threads/{t['id']}/archive", json={"restore": True}).json()
+    assert r["count"] == 4
+
+
+def test_migration_adds_message_archived_at(tmp_path):
+    db = tmp_path / "hub.db"
+    cfg = Config()
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", f"sqlite:///{db}")
+    command.upgrade(cfg, "head")
+    with sqlite3.connect(db) as c:
+        assert "archived_at" in [r[1] for r in c.execute("PRAGMA table_info(messages)")]
+    command.downgrade(cfg, "0034")
+    with sqlite3.connect(db) as c:
+        assert "archived_at" not in [r[1] for r in c.execute("PRAGMA table_info(messages)")]

@@ -201,6 +201,11 @@ class SummaryIn(BaseModel):
     summary: str
 
 
+class ArchiveIn(BaseModel):
+    before: int = 0
+    restore: bool = False
+
+
 class PinIn(BaseModel):
     text: str = ""
     title: str = ""
@@ -1846,6 +1851,10 @@ class Node:
         @api.post("/threads/{tid}/summary")
         async def thread_summary(tid: int, body: SummaryIn):
             return await forward("PUT", f"/threads/{tid}/summary", body)
+
+        @api.post("/threads/{tid}/archive")
+        async def thread_archive(tid: int, body: ArchiveIn):
+            return await forward("POST", f"/threads/{tid}/archive", body)
 
         # hub-thread pin: the local API takes POST only, the hub gets the real method
         @api.get("/threads/{tid}/pins")
