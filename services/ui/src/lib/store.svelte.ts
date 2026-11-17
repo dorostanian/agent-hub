@@ -6,7 +6,7 @@ import { onHostInfo, onPeers, panel } from './settings.svelte';
 import { deviceId, resyncPush } from './push';
 import { shouldToast, withMute } from './notify';
 import { playBlip, shouldPlay, soundOn, unlockAudio } from './sound';
-import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, sortThreads } from './threads';
+import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, sortThreads, threadRefTarget } from './threads';
 import { hitView } from './search';
 import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
@@ -599,11 +599,15 @@ export async function openHit(host: string, hit: { id: number; thread_id: number
   flash(`m${hit.id}`);
 }
 
-/** Open a ref written in one of `host`'s messages: #w12 and #p12 jump to that message, t5 opens the thread. */
+/** Open a ref written in one of `host`'s messages: #w12 and #p12 jump to that message, t5 opens the
+ * thread (already open: scrolls to its latest message). */
 export function openRef(host: string, ref: Ref) {
   if (ref.kind === 'thread') {
     if (store.current !== host) select(host);
-    return setView(host, ref.id);
+    const to = threadRefTarget(viewOf(host), ref.id, store.messages[host] ?? []);
+    if (to && 'view' in to) setView(host, to.view);
+    else if (to) flash(`m${to.msg}`);
+    return;
   }
   // #p is the shared peer id; this chat's copy of that message may have its own id
   const id = ref.kind === 'peer' ? (store.messages[host]?.find((m) => m.peer_ref === ref.id)?.id ?? ref.id) : ref.id;

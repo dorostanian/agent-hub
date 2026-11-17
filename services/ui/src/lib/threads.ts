@@ -30,6 +30,13 @@ export function inView(m: Pick<Msg, 'thread_id'>, view: View): boolean {
   return view === 'all' || m.thread_id === view;
 }
 
+/** Where a click on a t<id> ref goes: that tab, or when it is the open one, its latest message. */
+export function threadRefTarget(open: View, id: number, msgs: Pick<Msg, 'id'>[]): { view: number } | { msg: number } | null {
+  if (open !== id) return { view: id };
+  const last = msgs.at(-1);
+  return last ? { msg: last.id } : null;
+}
+
 /** Query part for the messages request of a tab ('' while there is none). */
 export function viewQuery(view: View): string {
   return view === 'all' ? '' : `&thread=${view}`;

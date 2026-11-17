@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, defaultView, hasNew, inboxFirst, inView, isInboxShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, viewQuery } from './threads.ts';
+import { bumpThread, cleanTitle, deleteNote, dropMessages, groupNote, groupPlan, groupTarget, defaultView, hasNew, inboxFirst, inView, isInboxShortcut, mergeNote, mergeTargets, movePin, parseView, pinCount, sortThreads, summaryOf, threadRefTarget, viewQuery } from './threads.ts';
 import type { Thread } from './types.ts';
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -202,4 +202,12 @@ test('inboxFirst: the Inbox leads the strip, the rest keep their order', () => {
   const ids = (ts: { id: number; inbox?: boolean }[]) => inboxFirst(ts).map((t) => t.id);
   assert.deepEqual(ids([{ id: 1 }, { id: 2, inbox: true }, { id: 3 }]), [2, 1, 3]);
   assert.deepEqual(ids([{ id: 1 }, { id: 3 }]), [1, 3]);
+});
+
+test('threadRefTarget: another tab opens it, the open tab goes to its latest message', () => {
+  const msgs = [{ id: 10 }, { id: 12 }];
+  assert.deepEqual(threadRefTarget(4, 41, msgs), { view: 41 });
+  assert.deepEqual(threadRefTarget('all', 41, msgs), { view: 41 });
+  assert.deepEqual(threadRefTarget(41, 41, msgs), { msg: 12 });
+  assert.equal(threadRefTarget(41, 41, []), null);
 });
