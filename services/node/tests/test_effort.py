@@ -310,3 +310,16 @@ def test_register_applies_the_hub_main_model_and_effort(tmp_path, sent, monkeypa
     monkeypatch.setattr(tmux, "pane_process", lambda t: (1, "/", start))
     asyncio.run(node.register())
     assert sent == []
+
+
+def test_effort_keeps_main_flags_for_assistant_session(tmp_path, sent, monkeypatch):
+    """launchd's assistant-session starts claude with the hub's main model and effort, which the
+    node keeps in provider-state.json as `claude_flags`."""
+    monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: False)
+    node = make_node(tmp_path)
+    node.cfg.assistant_dir = tmp_path
+    monkeypatch.setattr(tmux, "pane_process", lambda t: (1, "/", "claude"))
+    claude = {**CLAUDE, "main": "claude-sonnet-5-5"}
+    asyncio.run(node.apply_effort("medium", "high", claude=claude, announce=False))
+    state = json.loads((tmp_path / "provider-state.json").read_text())
+    assert state["claude_flags"] == {"--model": "claude-sonnet-5-5", "--effort": "medium"}

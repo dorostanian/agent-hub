@@ -207,3 +207,33 @@ def test_session_start_never_resumes_a_saved_chat(tmp_path):
     command = args.read_text().splitlines()[-1]
     assert "--resume" not in command and "[restart]" not in command, command
     assert command.startswith("claude --dangerously-skip-permissions 'Read "), command
+
+
+def test_session_start_uses_hub_main_model(tmp_path):
+    """2026-11-17: launchd restarted a dead session on settings.json's model (opus) while the hub
+    Settings said sonnet. The node's `claude_flags` go on the new command line."""
+    d = tmp_path / "assistant"
+    (d / "bin").mkdir(parents=True)
+    for name in ("assistant-session", "_env.sh"):
+        shutil.copy(BIN / name, d / "bin" / name)
+    flags = {"--model": "claude-sonnet-5-5", "--effort": "medium"}
+    (d / "provider-state.json").write_text(json.dumps({"claude_flags": flags}))
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    args = tmp_path / "tmux-args.txt"
+    (fake / "tmux").write_text(
+        f'#!/bin/bash\n[ "$1" = has-session ] && exit 1\nprintf "%s\\n" "$@" >"{args}"\n'
+    )
+    (fake / "tmux").chmod(0o755)
+    env = {
+        "HOME": str(tmp_path),
+        "PATH": os.environ["PATH"],
+        "ASSISTANT_PATH_EXTRA": str(fake),
+        "AGENT_HUB_DIR": str(BIN.parents[1]),
+        "ASSISTANT_STATE_DIR": str(tmp_path / "state"),
+    }
+    subprocess.run(["/bin/bash", str(d / "bin" / "assistant-session")], env=env, check=True)
+    command = args.read_text().splitlines()[-1]
+    assert command.startswith(
+        "claude --model claude-sonnet-5-5 --effort medium --dangerously-skip-permissions 'Read "
+    ), command

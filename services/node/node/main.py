@@ -1319,6 +1319,8 @@ class Node:
         if main in effort.LEVELS:
             flags["--effort"] = main
         self.main_flags = flags
+        if self.cfg.assistant_dir:  # assistant-session (launchd) starts claude with them too
+            await asyncio.to_thread(self.save_main_flags, flags)
         if flags and not self.cfg.inbox_log:
             pane = await asyncio.to_thread(tmux.capture, self.cfg.tmux_target)
             if self.provider(pane) != "claude":
@@ -1347,6 +1349,12 @@ class Node:
         agents_model = (claude or {}).get("agents")
         if agents_model == "default" or agents_model in effort.CLAUDE_MODELS:
             await self.inject(f"[model] agents {effort.CLAUDE_MODELS.get(agents_model, 'default')}")
+
+    def save_main_flags(self, flags: dict[str, str]) -> None:
+        """Keep the main `--model`/`--effort` in provider-state.json as `claude_flags`."""
+        state = providers.load(self.cfg.assistant_dir)
+        if state.get("claude_flags") != flags:
+            providers.save(self.cfg.assistant_dir, {**state, "claude_flags": flags})
 
     def pane_has_flags(self, flags: dict[str, str]) -> bool:
         """The pane's claude was started with these flag values."""

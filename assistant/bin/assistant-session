@@ -6,14 +6,17 @@
 tmux has-session -t "$ASSISTANT_SESSION" 2>/dev/null && exit 0
 
 boot="Read $ASSISTANT_DIR/rules.md and $ASSISTANT_DIR/rules.local.md (if it exists) and follow them from now on. Then send a short \"online\" message with hub-notify."
-if [ -f "$PROVIDER_STATE" ] && [ -n "$saved" ] && [ "$AGENT_PROVIDER" = claude ]; then
+if [ -f "$PROVIDER_STATE" ] && [ "$AGENT_PROVIDER" = claude ]; then
   # The saved command can carry an old `--resume <id> <prompt>` (provider switch): a dead session
   # starts a new chat with the boot prompt, never resumes one that may be too big to load.
+  # The hub's main model and effort (`claude_flags`, written by the node) go on as --model/--effort.
   command=$(cd "$AGENT_HUB_DIR/services/node" && python3 -c '
-import shlex, sys
+import json, shlex, sys
 from node import restart
-print(shlex.join(restart.resume_argv(shlex.split(sys.argv[1]), None, sys.argv[2], fresh=True)))
-' "$AGENT_CMD" "$boot" 2>/dev/null) || command="$AGENT_CMD"
+argv = restart.resume_argv(shlex.split(sys.argv[1]), None, sys.argv[2], fresh=True)
+flags = json.load(open(sys.argv[3])).get("claude_flags") or {}
+print(shlex.join(restart.with_flags(argv, flags)))
+' "$AGENT_CMD" "$boot" "$PROVIDER_STATE" 2>/dev/null) || command="$AGENT_CMD"
 elif [ -f "$PROVIDER_STATE" ] && [ -n "$saved" ]; then
   command="$AGENT_CMD"
 elif [ "$AGENT_PROVIDER" = opencode ]; then
