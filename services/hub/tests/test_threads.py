@@ -449,7 +449,7 @@ def test_node_renames_a_thread(client, app):
     assert client.put(url, json={"title": "x" * 201}).status_code == 422
     assert client.put(f"{N}/threads/999", json={"title": "x"}).status_code == 404
     # a scheduled job's fixed thread keeps its title
-    for title in ("Morning brief", "Check-in", "update", "Mail-watch"):
+    for title in ("Morning brief", "Check-in", "update", "Mail-watch", "Monitoring"):
         job = new_thread(client, title)
         r = client.put(f"{N}/threads/{job['id']}", json={"title": "Other"})
         assert r.status_code == 409 and "scheduled job" in r.json()["detail"]

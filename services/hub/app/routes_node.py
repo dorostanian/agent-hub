@@ -103,7 +103,7 @@ NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 CONTEXT_TEXT = 200
 # the scheduled jobs' fixed threads (assistant/rules.md), by letters and digits ignoring case:
 # hub-thread rename leaves them alone, so the jobs keep landing in them
-JOB_THREADS = {"morningbrief", "mailwatch", "checkin", "update"}
+JOB_THREADS = {"morningbrief", "mailwatch", "checkin", "update", "monitoring"}
 
 
 def node_host(s: Session, name: str):

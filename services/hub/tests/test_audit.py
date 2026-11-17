@@ -112,7 +112,7 @@ def test_notify_only_new(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(audit.subprocess, "run", lambda cmd, check: sent.append(cmd))
     assert "openui" in audit.notify(res, state, dry_run=False)
-    assert sent[0][-2:] == ["--thread", "t4"]
+    assert sent[0][-2:] == ["--thread", "Monitoring"]
     assert audit.notify(res, state, dry_run=False) is None
     assert len(sent) == 1
 

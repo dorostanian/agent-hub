@@ -1,7 +1,8 @@
 """Assistant audit: scores each host from hub.db (read-only), or this node with --local.
 
 python -m app.audit [--hours 24] [--json] [--local] [--notify [--dry-run]]
-Exit 1 on any failure. --notify sends one OpenUI card to t4 for failures not seen last run.
+Exit 1 on any failure. --notify sends one OpenUI card to the "Monitoring" thread for failures
+not seen last run.
 """
 
 import argparse
@@ -360,7 +361,7 @@ def notify(results: dict[str, list], state: Path, dry_run: bool) -> str | None:
         return msg
     if msg:
         cmd = str(HUB_NOTIFY) if HUB_NOTIFY.exists() else "hub-notify"
-        subprocess.run([cmd, msg, "--thread", "t4"], check=True)
+        subprocess.run([cmd, msg, "--thread", "Monitoring"], check=True)
     # saved only after a successful send, so a failed send is retried next run
     state.parent.mkdir(parents=True, exist_ok=True)
     state.write_text(json.dumps(sorted(now_fail)))
