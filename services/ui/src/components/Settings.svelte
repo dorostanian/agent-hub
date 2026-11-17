@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AudioLines, Bot, Brain, CalendarClock, Gauge, KeyRound, LayoutGrid, LockKeyhole, MessageSquare, Network, Plug, ScrollText, Server, Smartphone, SquareMenu, UserRound, Users, X } from '@lucide/svelte';
+  import { Activity, AudioLines, Bot, Brain, CalendarClock, Gauge, KeyRound, LayoutGrid, LockKeyhole, MessageSquare, Network, Plug, ScrollText, Server, Smartphone, SquareMenu, UserRound, Users, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { HOST_TABS, tabState, type HostTab } from '../lib/hostinfo';
   import { loadHubTab, pickHubTab, saveHubTab, visibleHubTabs, type HubTab } from '../lib/hubtabs';
@@ -9,6 +9,7 @@
   import AppsSettings from './AppsSettings.svelte';
   import EffortSettings from './EffortSettings.svelte';
   import MessageMenuSettings from './MessageMenuSettings.svelte';
+  import MonitorSettings from './MonitorSettings.svelte';
   import DevicesSettings from './DevicesSettings.svelte';
   import PinSettings from './PinSettings.svelte';
   import SecretsSettings from './SecretsSettings.svelte';
@@ -66,6 +67,7 @@
     apps: { label: 'Apps', icon: LayoutGrid },
     pin: { label: 'PIN', icon: LockKeyhole },
     devices: { label: 'Devices', icon: Smartphone },
+    monitor: { label: 'Monitor', icon: Activity },
   };
   const hubTabs = $derived(visibleHubTabs(store.hosts.length));
   let hubSaved = $state(loadHubTab());
@@ -144,6 +146,8 @@
           <AppsSettings />
         {:else if hubTab === 'pin'}
           <PinSettings />
+        {:else if hubTab === 'monitor'}
+          <MonitorSettings />
         {:else}
           <DevicesSettings />
         {/if}

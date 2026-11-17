@@ -1,5 +1,6 @@
 // CPU, memory and battery of each assistant's machine, as sent by its node every ~30 s.
 
+import type { UsageStats } from './monitor.ts';
 import type { Account, PlanUsage } from './usage.ts';
 
 /** Laptops only; `secs_left` only while on battery and known. */
@@ -17,6 +18,8 @@ export type SystemStats = {
   usage?: PlanUsage | null;
   /** which subscription runs the assistant; only sent once a backup account is set up */
   account?: Account | null;
+  /** cost, compactions, spawns and tool calls; Claude nodes only */
+  usage_stats?: UsageStats | null;
   at: string;
 };
 

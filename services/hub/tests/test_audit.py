@@ -194,3 +194,14 @@ def test_compactions_day(tmp_path):
     (tmp_path / ".claude/projects").mkdir(parents=True)
     by = {c["check"]: c for c in audit.local_audit(tmp_path, now, 24)["local"]}
     assert not by["compactions_day"]["ok"] and by["compactions_day"]["value"] == "6"
+
+
+def test_ui_monitor_uses_audit_limits():
+    """The Monitor tab repeats the audit limits in TypeScript; keep them equal."""
+    import re
+
+    ts = (audit.REPO / "services/ui/src/lib/monitor.ts").read_text()
+    consts = dict(re.findall(r"export const (\w+) = ([\d.]+);", ts))
+    assert float(consts["COMPACTS_PER_DAY"]) == audit.COMPACTS_PER_DAY
+    assert float(consts["SPAWNS_PER_HOUR"]) == audit.SPAWNS_PER_HOUR
+    assert float(consts["COST_DAY_MIN"]) == audit.COST_DAY_MIN

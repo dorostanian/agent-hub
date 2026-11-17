@@ -1,5 +1,5 @@
 /** Sub tabs of the Agent-hub settings scope, one section each. */
-export const HUB_TABS = ['peers', 'menu', 'voice', 'apps', 'pin', 'devices'] as const;
+export const HUB_TABS = ['peers', 'menu', 'voice', 'apps', 'pin', 'devices', 'monitor'] as const;
 export type HubTab = (typeof HUB_TABS)[number];
 
 const KEY = 'settings-hub-tab';
