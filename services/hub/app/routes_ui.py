@@ -1043,7 +1043,7 @@ async def put_effort(name: str, body: EffortIn, request: Request, s: Session = D
     h.effort = levels
     s.commit()
     effort = get_effort(h)
-    queued = queue_effort(request, s, h, effort)
+    queued = queue_effort(request, s, h, effort, drift=True)
     publish_host(request, s, h)
     return {**effort, "queued": queued}
 

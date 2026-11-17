@@ -107,6 +107,23 @@ def test_codex_models_saved_queued_and_retained_on_effort_change(client):
     assert client.put(url(), json={"codex": {"main": "not-a-model"}}).status_code == 422
 
 
+def test_save_requeues_when_the_session_runs_other_model_or_effort(client):
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    models = {"main": "claude-sonnet-5-5", "agents": "claude-opus-5-5"}
+    assert client.put(url(), json={"claude": models, "main": "medium"}).json()["queued"] is True
+    host = {"model": "claude-sonnet-5-5", "effort": "medium"}
+    client.put(f"{N}/info", json={"parts": {"host": host}})
+    assert client.put(url(), json={"main": "medium"}).json()["queued"] is False
+    # a restart reverted the session: Save applies the same levels again
+    host = {"model": "claude-opus-5-5", "effort": "high"}
+    client.put(f"{N}/info", json={"parts": {"host": host}})
+    assert client.put(url(), json={"main": "medium"}).json()["queued"] is True
+    assert len(effort_cmds(client)) == 2
+    # a node reconnect does not re-queue on drift
+    client.post(f"{N}/register", json={"features": ["effort"]})
+    assert len(effort_cmds(client)) == 2
+
+
 def test_claude_models_saved_queued_and_kept_next_to_codex(client):
     client.post(f"{N}/register", json={"features": ["effort"]})
     models = {"main": "claude-haiku-5-5", "agents": "claude-opus-5-5"}

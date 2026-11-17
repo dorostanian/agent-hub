@@ -122,13 +122,14 @@ def test_claude_models_switch_main_and_tell_assistant(tmp_path, sent, monkeypatc
     ]
 
 
-def test_claude_models_typed_once_and_default_left_alone(tmp_path, sent, monkeypatch):
+def test_claude_models_typed_every_time_and_default_left_alone(tmp_path, sent, monkeypatch):
     monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: False)
     node = make_node(tmp_path)
-    for main in ("low", "medium"):  # an effort change alone does not retype the model
+    for main in ("low", "low"):  # a restart may have reverted the session: typed again
         p = {"cmd": "effort", "main": main, "agents": "xhigh", "claude": CLAUDE}
         asyncio.run(node.handle(p))
-    assert [t for _, t in sent].count("/model claude-haiku-5-5") == 1
+    assert [t for _, t in sent].count("/model claude-haiku-5-5") == 2
+    assert node.main_flags == {"--model": "claude-haiku-5-5", "--effort": "low"}
     sent.clear()
     claude = {"main": "default", "agents": "default"}
     asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh", "claude": claude}))
@@ -287,3 +288,25 @@ def test_register_announces_effort_feature(tmp_path):
     node.client = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://hub")
     asyncio.run(node.register())
     assert seen[0]["features"] == ["effort", "info"]
+
+
+def test_register_applies_the_hub_main_model_and_effort(tmp_path, sent, monkeypatch):
+    """A reconnect (after any restart) types the hub's main model and effort, quietly, unless
+    the pane's claude was started with them."""
+    monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: False)
+    levels = {"main": "medium", "agents": "high", "claude": {**CLAUDE, "main": "claude-sonnet-5-5"}}
+    node = make_node(tmp_path)
+    node.client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, json={"prefs": {}, "effort": levels})
+        ),
+        base_url="http://hub",
+    )
+    monkeypatch.setattr(tmux, "pane_process", lambda t: (1, "/", "claude --effort low"))
+    asyncio.run(node.register())
+    assert [t for _, t in sent] == ["/model claude-sonnet-5-5", "/effort medium"]
+    sent.clear()
+    start = "claude --model claude-sonnet-5-5 --effort medium --resume s1"
+    monkeypatch.setattr(tmux, "pane_process", lambda t: (1, "/", start))
+    asyncio.run(node.register())
+    assert sent == []

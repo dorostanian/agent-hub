@@ -23,6 +23,7 @@ VALUE_FLAGS = {
     "--append-system-prompt",
     "--disallowedTools",
     "--disallowed-tools",
+    "--effort",
     "--fallback-model",
     "--input-format",
     "--mcp-config",
@@ -145,6 +146,31 @@ def opencode_session(binary: str, cwd: str, env: dict | None = None) -> str | No
     here = [r for r in rows if os.path.realpath(str(r.get("directory"))) == os.path.realpath(cwd)]
     best = max(here or rows, key=lambda r: r.get("updated") or 0, default=None)
     return best["id"] if best else None
+
+
+def with_flags(argv: list[str], flags: dict[str, str]) -> list[str]:
+    """The command line with each flag in `flags` set to its value, right after the agent CLI
+    (any old value dropped), so a restart keeps the hub's main model and effort."""
+    if wrapped := shell_wrapper(argv):
+        return [*wrapped[0], REWRAP, *with_flags(wrapped[1], flags)]
+    at = agent_at(argv)
+    if at is None or not flags:
+        return argv
+    args, rest, i = argv[at + 1 :], [], 0
+    while i < len(args):
+        if args[i] in flags:
+            i += 2
+            continue
+        rest.append(args[i])
+        i += 1
+    added = [x for flag, value in flags.items() for x in (flag, value)]
+    return [*argv[: at + 1], *added, *rest]
+
+
+def flag_value(argv: list[str], flag: str) -> str | None:
+    """The value a flag has in the agent's command line (None: not set)."""
+    args = agent_argv(argv)
+    return next((args[i + 1] for i in range(len(args) - 1) if args[i] == flag), None)
 
 
 def resume_argv(

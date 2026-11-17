@@ -978,18 +978,26 @@ def main_run(h: Host) -> dict:
     }
 
 
+def runs_other(h: Host, levels: dict) -> bool:
+    """The main session runs another Claude model or effort than `levels` asks for."""
+    run, model = main_run(h), (levels.get("claude") or {}).get("main")
+    other_model = str(run["model"] or "").startswith("claude-") and model and run["model"] != model
+    return bool(other_model or (run["effort"] and run["effort"] != levels["main"]))
+
+
 def get_effort(h: Host) -> dict:
     """The host's levels plus `saved`: defaults only reach its session once someone saves them."""
     return {**DEFAULT_EFFORT, **(h.effort or {}), "saved": h.effort is not None}
 
 
-def queue_effort(request: Request, s: Session, h: Host, effort: dict) -> bool:
-    """Queue the levels for the host's node unless it already got exactly these."""
+def queue_effort(request: Request, s: Session, h: Host, effort: dict, drift: bool = False) -> bool:
+    """Queue the levels for the host's node unless it already got exactly these. `drift`
+    (Save in Settings): queue them again when the session runs another main model or effort."""
     levels = {"main": effort["main"], "agents": effort["agents"]}
     for key in ("max_agents", "codex", "claude", "copilot"):
         if effort.get(key):
             levels[key] = effort[key]
-    if h.effort_applied == levels:
+    if h.effort_applied == levels and not (drift and runs_other(h, levels)):
         return False
     h.effort_applied = levels
     enqueue(request, s, h, {"cmd": "effort", **levels})

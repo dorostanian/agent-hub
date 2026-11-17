@@ -327,8 +327,9 @@ class Node:
         if cfg.token_file:
             self.client.headers["Authorization"] = f"Bearer {hub_token(cfg.token_file)}"
         self.prefs: dict = {}
-        # the main model last typed with `/model` (the hub only resends it with other changes)
-        self.main_model: str | None = None
+        # `--model`/`--effort` the hub's Settings want for the Claude main session: every restart
+        # starts claude with them, a typed `/model` or `/effort` only lasts until the next one
+        self.main_flags: dict[str, str] = {}
         self.tasks: set[asyncio.Task] = set()
         self.last_activity: dict = {"text": "", "at": None}
         pat = cfg.scheduled_pattern
@@ -412,11 +413,14 @@ class Node:
         await self.apply_jobs(r.json().get("jobs"))
         levels = r.json().get("effort")  # an older hub sends none
         if isinstance(levels, dict):
-            await asyncio.to_thread(
-                self.save_subagents,
+            await self.apply_effort(
+                levels.get("main"),
                 levels.get("agents"),
+                levels.get("codex"),
                 levels.get("claude"),
+                levels.get("copilot"),
                 levels.get("max_agents"),
+                announce=False,
             )
 
     def shorten(self, text: str) -> str:
@@ -538,6 +542,8 @@ class Node:
                 sid = restart.session_id(self.cfg.claude_sessions, [pid, *tmux.children(pid)])
             saved[current] = restart.resume_argv(restart.start_argv(start), sid)
             argv = saved.get(name) or fresh
+            if name == "claude":
+                argv = restart.with_flags(argv, self.main_flags)
             if name == "codex":
                 argv = providers.codex_options(argv, state.get("codex_settings", {}))
             if name == "copilot":
@@ -870,6 +876,8 @@ class Node:
                 if not sid and (newest := agents.newest_session(self.cfg.project_dir)):
                     sid = newest.stem
             argv = restart.resume_argv(argv, sid, prompt, fresh)
+            if restart.agent_name(argv) == "claude":
+                argv = restart.with_flags(argv, self.main_flags)
             await asyncio.to_thread(self.ensure_assistant_env)
             if to:
                 argv = account.with_config_dir(argv, self.cfg.account_b if to == "B" else None)
@@ -941,7 +949,19 @@ class Node:
                 await run_cmd("/bin/bash", str(starter), timeout=30)
             except Exception as e:  # noqa: BLE001
                 log.warning("assistant-session failed: %s", e)
-        return await asyncio.to_thread(tmux.exists, self.cfg.tmux_target)
+        started = await asyncio.to_thread(tmux.exists, self.cfg.tmux_target)
+        if started and self.main_flags:  # its claude starts on settings.json's model and effort
+            self.spawn(self.reapply_main())
+        return started
+
+    async def reapply_main(self) -> None:
+        """Type the hub's main model and effort into a session started without them, once it
+        is up."""
+        await asyncio.sleep(RESTART_CHECK)
+        flags = self.main_flags
+        await self.apply_effort(
+            flags.get("--effort"), None, claude={"main": flags.get("--model")}, announce=False
+        )
 
     async def check_account(self, now: float | None = None) -> None:
         """A plan usage limit at the bottom of the pane, or in the status line's usage file:
@@ -1277,11 +1297,13 @@ class Node:
         claude: dict | None = None,
         copilot_models: dict | None = None,
         max_agents: int | None = None,
+        announce: bool = True,
     ) -> None:
         """Main level: `/effort <level>` in the session, after `/model <id>` when a Claude main
-        model is picked. Both levels also go to the assistant as `[web] [effort] main|agents
-        <level>`, the Claude subagent model as `[web] [model] agents <alias|default>`; it spawns
-        subagents with those."""
+        model is picked (both kept for restarts; not typed when the pane's command line already
+        has them). `announce`: both levels also go to the assistant as `[web] [effort]
+        main|agents <level>`, the Claude subagent model as `[web] [model] agents
+        <alias|default>`; it spawns subagents with those."""
         if self.work and agents_level in effort.LEVELS:
             self.work.set_effort(agents_level)
         await asyncio.to_thread(self.save_subagents, agents_level, claude, max_agents)
@@ -1293,17 +1315,22 @@ class Node:
             return
         model = (claude or {}).get("main")
         model = model if model in effort.CLAUDE_MODELS else None
-        if (main in effort.LEVELS or model) and not self.cfg.inbox_log:
+        flags = {"--model": model} if model else {}
+        if main in effort.LEVELS:
+            flags["--effort"] = main
+        self.main_flags = flags
+        if flags and not self.cfg.inbox_log:
             pane = await asyncio.to_thread(tmux.capture, self.cfg.tmux_target)
             if self.provider(pane) != "claude":
                 log.info("Provider has no Claude /effort or /model command; skipping")
+            elif not announce and await asyncio.to_thread(self.pane_has_flags, flags):
+                pass
             else:
                 target, path = self.cfg.tmux_target, self.cfg.claude_settings
                 before = None
                 if path and path.exists():
                     before = effort.saved_levels(effort.read_settings(path))
-                if model and model != self.main_model:
-                    self.main_model = model
+                if model:
                     await asyncio.to_thread(tmux.send_text, target, f"/model {model}")
                     await asyncio.to_thread(tmux.confirm_model_switch, target)
                     if before is not None:
@@ -1312,12 +1339,22 @@ class Node:
                     await asyncio.to_thread(tmux.send_text, target, f"/effort {main}")
                     if before is not None:
                         await asyncio.to_thread(effort.keep_default, path, before)
+        if not announce:
+            return
         for scope, level in (("main", main), ("agents", agents_level)):
             if level in effort.LEVELS:
                 await self.inject(f"[effort] {scope} {level}")
         agents_model = (claude or {}).get("agents")
         if agents_model == "default" or agents_model in effort.CLAUDE_MODELS:
             await self.inject(f"[model] agents {effort.CLAUDE_MODELS.get(agents_model, 'default')}")
+
+    def pane_has_flags(self, flags: dict[str, str]) -> bool:
+        """The pane's claude was started with these flag values."""
+        try:
+            argv = restart.start_argv(tmux.pane_process(self.cfg.tmux_target)[2])
+        except Exception:  # noqa: BLE001
+            return False
+        return all(restart.flag_value(argv, k) == v for k, v in flags.items())
 
     async def stream_loop(self) -> None:
         backoff = 1.0

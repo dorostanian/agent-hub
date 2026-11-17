@@ -2058,6 +2058,12 @@ def test_restart_respawns_the_pane_on_the_same_session(tmp_path, monkeypatch):
     argv = shlex.split(cmd)
     assert argv[:2] == ["claude", "--dangerously-skip-permissions"]
     assert argv[-3:] == ["--resume", "sid-42", restart.PROMPT] and posts == []
+    # the hub's main model and effort survive the restart
+    node.main_flags = {"--model": "claude-sonnet-5-5", "--effort": "medium"}
+    asyncio.run(node.handle({"cmd": "restart"}))
+    argv = shlex.split(calls.pop()[2])
+    assert argv[1:5] == ["--model", "claude-sonnet-5-5", "--effort", "medium"]
+    assert argv[-3:] == ["--resume", "sid-42", restart.PROMPT]
     # no command found: the user gets an alert instead
     monkeypatch.setattr("node.tmux.pane_process", lambda t: (42, "/w", "zsh"))
     asyncio.run(node.handle({"cmd": "restart"}))
@@ -3339,3 +3345,23 @@ def test_resume_argv_fresh():
     ]
     with pytest.raises(restart.RestartError):
         restart.resume_argv(["opencode"], None, "go", True)
+
+
+def test_with_flags_replaces_old_values_also_in_a_shell_wrapper():
+    flags = {"--model": "claude-opus-5-5", "--effort": "high"}
+    argv = ["A=1", "claude", "--effort", "low", "--resume", "s1", "go"]
+    assert restart.with_flags(argv, flags) == [
+        "A=1",
+        "claude",
+        "--model",
+        "claude-opus-5-5",
+        "--effort",
+        "high",
+        "--resume",
+        "s1",
+        "go",
+    ]
+    wrapped = restart.with_flags(["zsh", "-ic", 'exec claude "$0"', "hi"], flags)
+    assert restart.flag_value(wrapped, "--model") == "claude-opus-5-5"
+    assert restart.flag_value(wrapped, "--effort") == "high"
+    assert restart.with_flags(argv, {}) == argv
