@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from node import agents, commands, restart, tmux
+from node import agents, commands, daycap, restart, tmux
 from node.config import Config
 from node.formatting import format_inbound, format_photo, one_line, speakable
 from node.main import Node, NotifyIn
@@ -3140,6 +3140,53 @@ def test_rules_read_again_once_a_compaction_ends(tmp_path):
     for state in ("idle", "idle", "busy", "idle"):
         asyncio.run(node.after_compact(state))
     assert inbox(tmp_path) == ["[rules] re-read"]  # once per compaction
+
+
+def test_daily_cap_skips_rules_reread_and_alerts_once(tmp_path):
+    posted = []
+    node = node_with(tmp_path, lambda r: posted.append(r.url.path) or httpx.Response(200))
+    node.cfg.state_dir = tmp_path / "state"
+    for _ in range(5):  # 5 compactions: 3 within the cap
+        for state in ("compacting", "compacting", "idle"):
+            asyncio.run(node.after_compact(state))
+    assert inbox(tmp_path) == ["[rules] re-read"] * 3
+    assert daycap.used(node.cfg.state_dir) == 3
+    assert [p for p in posted if p.endswith("/messages")] == ["/api/nodes/n1/messages"]  # once
+
+
+def test_fresh_restart_refused_over_the_daily_cap(tmp_path, monkeypatch):
+    node = node_with(tmp_path, lambda r: httpx.Response(200))
+    node.cfg.state_dir = tmp_path / "state"
+    monkeypatch.setattr(node, "fresh_restart_blocker", lambda: None)
+    restarts = []
+
+    async def fake_restart(**kw):
+        restarts.append(kw)
+        return True
+
+    monkeypatch.setattr(node, "restart", fake_restart)
+    assert asyncio.run(node.fresh_restart(check=True)) == {"ok": True}
+    for _ in range(3):
+        assert asyncio.run(node.fresh_restart()) == {"ok": True}
+    assert asyncio.run(node.fresh_restart(check=True)) == {
+        "ok": False,
+        "reason": "daily cap 3 reached",
+    }
+    assert len(restarts) == 3 and daycap.used(node.cfg.state_dir) == 3
+
+
+def test_checklist_sweep_typed_once_a_day(tmp_path):
+    node = node_with(tmp_path, lambda r: httpx.Response(200))
+    asyncio.run(node.sweep_tick("idle"))  # no state dir: off
+    assert not (tmp_path / "inbox.log").exists()
+    node.cfg.state_dir = tmp_path / "state"
+    for state in ("busy", "idle", "idle", "idle"):
+        asyncio.run(node.sweep_tick(state))
+    assert inbox(tmp_path) == ["[checklist] sweep"]
+    assert (node.cfg.state_dir / "last-sweep").read_text().strip() == daycap.today()
+    (node.cfg.state_dir / "last-sweep").write_text("2000-01-01\n")  # a new day
+    asyncio.run(node.sweep_tick("idle"))
+    assert inbox(tmp_path) == ["[checklist] sweep"] * 2
 
 
 def test_hub_checklist():

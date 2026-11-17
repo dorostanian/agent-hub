@@ -30,6 +30,7 @@ from . import (
     config,
     connectors,
     copilot,
+    daycap,
     effort,
     info,
     job_schedule,
@@ -353,6 +354,8 @@ class Node:
         self.sort_after = 0
         # a compaction was seen: the rules are read again once it ends (see after_compact)
         self.compacted = False
+        # that compaction was over the daily cap: no rules re-read after it
+        self.capped = False
         # messages waiting for the pane, oldest first (see RETRY_FIRST), and the message
         # deliveries taken (id -> acked): the hub sends unacked ones again on reconnect, never
         # type them twice; an acked one is only acked again (that ack may have been lost)
@@ -494,10 +497,38 @@ class Node:
         once it ends and the session is idle, it is asked to read them again, like the app's
         Reload rules."""
         if state == "compacting":
-            self.compacted = True
+            if not self.compacted:
+                self.compacted = True
+                self.capped = not await self.take_daily("compaction")
         elif self.compacted and state == "idle":
             self.compacted = False
-            await self.inject("[rules] re-read")
+            if self.capped:
+                log.warning("daily cap: rules re-read after a compaction skipped")
+            else:
+                await self.inject("[rules] re-read")
+
+    async def take_daily(self, kind: str) -> bool:
+        """Count a compaction or fresh restart against the daily cap (daycap); over it, log and
+        alert the user once a day. True when within the cap (or no state dir)."""
+        d = self.cfg.state_dir
+        if not d or await asyncio.to_thread(daycap.take, d, kind):
+            return True
+        log.warning("daily cap: %s over %d/day", kind, daycap.LIMIT)
+        if await asyncio.to_thread(daycap.alert_due, d):
+            msg = (
+                f"⚠️ <b>Compact cap reached</b>\n• {daycap.LIMIT} compactions/restarts today\n"
+                "• No more restarts, /compact or rules re-reads until tomorrow"
+            )
+            await self.report("post", "/messages", json={"html": msg})
+        return False
+
+    async def sweep_tick(self, state: str) -> None:
+        """The checklist sweep, typed by the node at most once a day (last-sweep), when idle."""
+        d = self.cfg.state_dir
+        if not d or self.backlog or (state != "idle" and not self.cfg.inbox_log):
+            return
+        if await asyncio.to_thread(daycap.sweep_due, d):
+            await self.inject("[checklist] sweep")
 
     async def inject(self, line: str, prefix: str = "[web] ") -> None:
         if self.cfg.inbox_log:
@@ -917,8 +948,13 @@ class Node:
         """POST /restart from assistant-compact: a new chat instead of a compaction."""
         if reason := await asyncio.to_thread(self.fresh_restart_blocker):
             return {"ok": False, "reason": reason}
+        d = self.cfg.state_dir
+        if d and await asyncio.to_thread(daycap.used, d) >= daycap.LIMIT:
+            await self.take_daily("restart")  # logs and alerts once
+            return {"ok": False, "reason": f"daily cap {daycap.LIMIT} reached"}
         if check:
             return {"ok": True}
+        await self.take_daily("restart")
         prompt = restart.FRESH_PROMPT.format(dir=self.cfg.assistant_dir or "assistant")
         if not await self.restart(prompt=prompt, fresh=True):
             return {"ok": False, "reason": "restart failed"}
@@ -1730,6 +1766,7 @@ class Node:
                     await self.client.post("/heartbeat")
                     last_post = time.monotonic()
                 await self.after_compact(snap["master_state"])
+                await self.sweep_tick(snap["master_state"])
                 await self.later_tick(snap["master_state"])
                 if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
                     await self.enroll()

@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -237,3 +238,18 @@ def test_session_start_uses_hub_main_model(tmp_path):
     assert command.startswith(
         "claude --model claude-sonnet-5-5 --effort medium --dangerously-skip-permissions 'Read "
     ), command
+
+
+def test_daily_cap_stops_restart_and_compact(compact, tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    today = date.today().isoformat()
+    cap = state / "daily-cap.json"
+    cap.write_text(json.dumps({"date": today, "events": ["compaction"] * 2, "limit": 3}))
+    assert outcome(compact("❯ \n", 130_000)) == "compacted: context 130k/120k"
+    cap.write_text(json.dumps({"date": today, "events": ["compaction"] * 3, "limit": 3}))
+    assert outcome(compact("❯ \n", 140_000)) == ("skipped: context 140k/120k, daily cap 3 reached")
+    # yesterday's count does not hold today
+    cap.write_text(json.dumps({"date": "2000-01-01", "events": ["x"] * 9, "limit": 3}))
+    (state / "compact.state.last").write_text("0")
+    assert outcome(compact("❯ \n", 150_000)) == "compacted: context 150k/120k"

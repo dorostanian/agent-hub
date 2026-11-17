@@ -65,6 +65,8 @@ class Config:
     root_socket: Path | None = None
     # hub-later's timed prompts (later.json); None: off (tests)
     later_file: Path | None = None
+    # assistant state dir (ASSISTANT_STATE_DIR): daily compaction cap and last-sweep; None: off
+    state_dir: Path | None = None
 
 
 def load() -> Config:
@@ -144,4 +146,5 @@ def load() -> Config:
         work_dir=Path(os.path.expanduser(work)),
         root_socket=Path(os.getenv("ROOT_HELPER_SOCKET", "/var/run/agent-hub-root.sock")),
         later_file=ROOT / "data" / "later.json",
+        state_dir=Path(os.path.expanduser(state or "~/.local/state/assistant")),
     )

@@ -73,6 +73,18 @@ if [ "${ctx:-0}" -lt "$at" ]; then
   log "skipped: $used below threshold"
   exit 0
 fi
+# Daily cap: the node counts compactions and fresh restarts in daily-cap.json (node/daycap.py, local
+# date) and alerts once; past the limit neither a restart nor /compact runs today.
+cap=$(python3 -c '
+import json, sys, datetime
+try: d = json.load(open(sys.argv[1]))
+except Exception: sys.exit()
+if d.get("date") == datetime.date.today().isoformat() and len(d.get("events", [])) >= d.get("limit", 3):
+    print(d.get("limit", 3))' "$ASSISTANT_STATE_DIR/daily-cap.json" 2>/dev/null)
+if [ -n "$cap" ]; then
+  log "skipped: $used, daily cap $cap reached"
+  exit 0
+fi
 # Fresh restart instead of a compaction (ASSISTANT_RESTART_INSTEAD_OF_COMPACT=1, the default): the session
 # saves its thread notes, then the node starts a new chat; any failure falls back to /compact.
 node_url=${AGENT_HUB_NODE_URL:-http://127.0.0.1:${NODE_PORT:-8791}}
