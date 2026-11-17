@@ -52,6 +52,23 @@ def test_fork_and_unset_hosts_are_left_alone():
     assert agent_hook.rewrite(spawn(model="haiku"), {}, JOBS) is None
 
 
+def test_sort_and_sweep_keep_their_light_settings():
+    for description in ("Sort Inbox messages", "sweep: checklist", "SWEEP"):
+        for model in ("haiku", "sonnet"):
+            light = spawn(description=description, model=model, effort="medium")
+            assert agent_hook.rewrite(light, SUB, JOBS) is None
+    # the marker alone, another model or effort, or a word that only starts with it: enforced
+    for kw in (
+        {"description": "Sort Inbox"},
+        {"description": "Sort Inbox", "model": "opus", "effort": "medium"},
+        {"description": "Sort Inbox", "model": "haiku", "effort": "high"},
+        {"description": "Sort Inbox", "model": "haiku"},
+        {"description": "Sorting bug fix", "model": "haiku", "effort": "medium"},
+        {"description": "Fix sort order", "model": "haiku", "effort": "medium"},
+    ):
+        assert agent_hook.rewrite(spawn(**kw), SUB, JOBS)["effort"] == "high"
+
+
 def test_handle_only_rewrites_agent_calls(tmp_path):
     agent_hook.save(tmp_path, "opus", "high")
     event = {"tool_name": "Agent", "tool_input": spawn(effort="low")}

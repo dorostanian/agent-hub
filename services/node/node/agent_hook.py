@@ -6,7 +6,8 @@ PreToolUse hook for the Agent tool in the agent CLI's settings.json. On each spa
 rewrites the tool input (`updatedInput`): `effort` and `model` become the Subagents values, or a
 scheduled job's own values from job-settings.json when the spawn is that job. A default model
 removes `model`, so the subagent runs on the default. Fork spawns stay as they are (they always
-run on the main session's model and effort).
+run on the main session's model and effort), as do the Inbox sort and checklist sweep spawns
+(description starting with "sort" or "sweep", model haiku or sonnet, effort medium).
 
 The hook acts only in the assistant session: ASSISTANT_DIR is set in its tmux environment. Other
 sessions on the host, and hosts without the files, are left alone. Any error leaves the spawn
@@ -43,6 +44,8 @@ JOBS_FILE = "job-settings.json"
 MODELS = ("haiku", "sonnet", "opus", "fable")
 LEVELS = ("low", "medium", "high", "xhigh", "max")
 TOOLS = ("Agent", "Task")
+LIGHT_JOBS = ("sort", "sweep")  # description's first word: Background sort, checklist Sweep
+LIGHT_MODELS = ("haiku", "sonnet")
 MATCHER = "*"
 SCRIPT = Path(__file__).resolve()
 RUNNING_FILE = "running-agents.json"
@@ -123,9 +126,21 @@ def job_settings(tool_input: dict, jobs: dict) -> dict | None:
     return None
 
 
+def light_job(tool_input: dict) -> bool:
+    """True for the Inbox sort and checklist sweep spawns the rules run light: the description
+    starts with "sort" or "sweep" and the spawn passes model haiku or sonnet and effort medium."""
+    first = str(tool_input.get("description") or "").strip().split(maxsplit=1)
+    return (
+        bool(first)
+        and first[0].lower().rstrip(":") in LIGHT_JOBS
+        and tool_input.get("model") in LIGHT_MODELS
+        and tool_input.get("effort") == "medium"
+    )
+
+
 def rewrite(tool_input: dict, subagents: dict, jobs: dict) -> dict | None:
     """The tool input with the enforced model and effort, or None when nothing changes."""
-    if tool_input.get("subagent_type") == "fork":
+    if tool_input.get("subagent_type") == "fork" or light_job(tool_input):
         return None
     want = {"model": subagents.get("model"), "effort": subagents.get("effort")}
     have_subagents = bool(subagents)
