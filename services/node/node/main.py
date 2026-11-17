@@ -43,6 +43,7 @@ from . import (
     statusline,
     sysstat,
     tmux,
+    usage_stats,
     work,
 )
 from .formatting import (
@@ -71,6 +72,7 @@ TAG = re.compile(r"\[#[wp]\d+\]")
 LONG_CHARS = 1000
 # CPU and memory of this machine go to the hub this often
 SYSTEM_SECONDS = 30
+USAGE_STATS_SECONDS = 600  # transcript scan for usage_stats, reused between pushes
 # hub-notify --file: the hub's limit, checked here before anything is sent
 MAX_FILE_BYTES = 25 * 1024 * 1024
 # the pane is checked for a usage limit (backup account switch) this often
@@ -347,6 +349,8 @@ class Node:
         # backup account: switch state (kept across node restarts) and what goes to the hub
         self.account = account.load(cfg.account_state)
         self.account_info: dict | None = None
+        self.stats: dict | None = None
+        self.usage_stats_at = float("-inf")
         # thread context: the thread of the last user message typed, and when each got one
         self.last_thread: int | None = None
         self.thread_at: dict[int, float] = {}
@@ -1718,6 +1722,17 @@ class Node:
             "agents": scan,
         }
 
+    async def collect_usage_stats(self) -> dict | None:
+        """Cost, compactions, spawns and tool calls per turn, rescanned every 10 minutes."""
+        projects = self.cfg.claude_projects
+        if projects and time.monotonic() - self.usage_stats_at >= USAGE_STATS_SECONDS:
+            self.usage_stats_at = time.monotonic()
+            try:
+                self.stats = await asyncio.to_thread(usage_stats.collect, projects.parent.parent)
+            except Exception as e:  # a bad transcript must not stop the system push
+                log.warning("usage stats: %s", e)
+        return self.stats
+
     async def push_system(self) -> None:
         """CPU, memory and plan usage for the hub; an older hub (404) is ignored."""
         data = await asyncio.to_thread(sysstat.collect)
@@ -1739,6 +1754,8 @@ class Node:
                 usage["day"] = day
         if self.account_info:
             data["account"] = self.account_info
+        if self.provider() == "claude" and (stats := await self.collect_usage_stats()):
+            data["usage_stats"] = stats
         if self.provider() == "claude" and (hook := await asyncio.to_thread(self.hook_status)):
             data["agent_hook"] = hook  # fresh after a Subagents change
         r = await self.client.put("/system", json=data)

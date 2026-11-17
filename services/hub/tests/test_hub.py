@@ -570,6 +570,18 @@ def test_node_agent_hook_in_capabilities_refreshed_by_system(client):
     assert "agent_hook" not in host["system"]
 
 
+def test_node_usage_stats_sent_with_the_system_stats(client):
+    client.post(f"{N}/register", json={})
+    stats = {"cost_day": 50.0, "cost_median": 10.0, "compactions_day": None, "spawns_hour": 3}
+    stats |= {"spawns_hour_max": 6, "tools_per_turn_p90": 2, "turns": 4, "turns_over_6": 0}
+    stats["at"] = "2026-11-17T12:00:00"
+    body = {"cpu": 1.0, "mem": 2.0, "usage_stats": stats}
+    assert client.put(f"{N}/system", json=body).status_code == 200
+    assert client.get("/api/hosts").json()[0]["system"]["usage_stats"] == stats
+    bad = {**body, "usage_stats": {**stats, "cost_day": -1}}
+    assert client.put(f"{N}/system", json=bad).status_code == 422
+
+
 def test_node_plan_usage_sent_with_the_system_stats(client):
     client.post(f"{N}/register", json={})
     body = {"cpu": 1.0, "mem": 2.0}

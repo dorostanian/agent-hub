@@ -240,6 +240,21 @@ class AgentHookIn(BaseModel):
     session_env: bool | None = None
 
 
+class UsageStatsIn(BaseModel):
+    """Node usage stats (node/usage_stats.py): estimated USD cost today and median of the prior
+    days, compactions in 24h (None: no compact log), spawns per hour and tool calls per turn."""
+
+    cost_day: float = Field(0, ge=0)
+    cost_median: float = Field(0, ge=0)
+    compactions_day: int | None = Field(None, ge=0)
+    spawns_hour: int = Field(0, ge=0)
+    spawns_hour_max: int = Field(0, ge=0)
+    tools_per_turn_p90: float = Field(0, ge=0)
+    turns: int = Field(0, ge=0)
+    turns_over_6: int = Field(0, ge=0)
+    at: str = Field(max_length=40)
+
+
 class SystemIn(BaseModel):
     """CPU, memory and (laptops) battery of a node's machine, plus its plan usage and account."""
 
@@ -254,6 +269,7 @@ class SystemIn(BaseModel):
     account: AccountIn | None = None
     # the Agent spawn hook, refreshed into the host's capabilities
     agent_hook: AgentHookIn | None = None
+    usage_stats: UsageStatsIn | None = None
 
 
 class RunIn(BaseModel):
