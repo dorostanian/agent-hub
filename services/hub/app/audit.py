@@ -17,8 +17,18 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 DB = REPO / "services/hub/data/hub.db"
 STATE = Path.home() / ".local/state/agent-hub/audit-state.json"
+HUB_NOTIFY = REPO / "services/node/bin/hub-notify"  # full path: launchd PATH lacks it
 SHA_GRACE = timedelta(hours=2)  # nodes get time to pull a fresh origin/main
 RESTART_AT = 150_000  # real restart threshold; the hub shows compact_at 120000
+COMPACTS_PER_DAY = 5
+SPAWNS_PER_HOUR = 10
+COST_DAY_MIN = 20.0  # USD; below this a 2x-median jump is not worth an alert
+# USD per million tokens (input, output, cache write, cache read); list-price estimate
+PRICES = {
+    "opus": (5.0, 25.0, 6.25, 0.5),
+    "sonnet": (3.0, 15.0, 3.75, 0.3),
+    "haiku": (1.0, 5.0, 1.25, 0.1),
+}
 EMOJI = re.compile(r"^[^\x00-\x7F]")
 BARE = re.compile(r"(?<![\w/-])#\d{2,5}\b")
 CODE = re.compile(r"<pre.*?</pre>|<code.*?</code>|```.*?```|`[^`]*`", re.S)
@@ -210,8 +220,74 @@ def local_audit(home: Path, now: datetime, hours: int) -> dict[str, list]:
         res.append(check("compact_loop", not loops, loops[-3:] or "ok"))
         last = ts(lines[-1][:19]) if lines else None
         res.append(check("compact_log_fresh", last and now - last < timedelta(minutes=15), last))
+        day = str(now - timedelta(days=1))[:19]
+        n = sum(" compacted: " in ln or " restarted: " in ln for ln in lines if ln[:19] > day)
+        res.append(check("compactions_day", n <= COMPACTS_PER_DAY, n))
     res.append(tool_calls_check(home / ".claude/projects", now - timedelta(hours=hours)))
+    res += usage_checks(home / ".claude/projects", now)
     return {"local": res}
+
+
+def price(model: str, u: dict) -> float:
+    p = next((v for k, v in PRICES.items() if k in (model or "")), PRICES["opus"])
+    toks = (
+        u.get("input_tokens", 0),
+        u.get("output_tokens", 0),
+        u.get("cache_creation_input_tokens", 0),
+        u.get("cache_read_input_tokens", 0),
+    )
+    return sum(t * r for t, r in zip(toks, p, strict=True)) / 1e6
+
+
+def usage_checks(projects: Path, now: datetime, days: int = 14) -> list[dict]:
+    """Estimated cost per day (all transcripts, subagents too) and main-session spawns per hour."""
+    since = now - timedelta(days=days)
+    cost: dict[str, float] = {}
+    spawns: dict[str, int] = {}
+    seen = set()
+    for f in projects.glob("**/*.jsonl"):
+        if datetime.fromtimestamp(f.stat().st_mtime) < since:
+            continue
+        sub = "subagents" in f.parts
+        for line in f.open(errors="ignore"):
+            if '"assistant"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            m = e.get("message") or {}
+            if e.get("type") != "assistant" or not e.get("timestamp"):
+                continue
+            at = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00"))
+            at = at.astimezone().replace(tzinfo=None)
+            if at < since:
+                continue
+            if m.get("id") not in seen and m.get("usage"):
+                seen.add(m.get("id"))
+                key = str(at)[:10]
+                cost[key] = cost.get(key, 0) + price(m.get("model", ""), m["usage"])
+            if not sub and isinstance(m.get("content"), list):
+                n = sum(
+                    c.get("type") == "tool_use" and c.get("name") in ("Agent", "Task")
+                    for c in m["content"]
+                )
+                if n and now - at < timedelta(days=1):
+                    spawns[str(at)[:13]] = spawns.get(str(at)[:13], 0) + n
+    today = cost.get(str(now)[:10], 0)
+    before = sorted(v for k, v in cost.items() if k < str(now)[:10])
+    med = before[len(before) // 2] if before else 0
+    storm = {h: n for h, n in spawns.items() if n > SPAWNS_PER_HOUR}
+    return [
+        check(
+            "cost_day",
+            today < COST_DAY_MIN or not med or today <= 2 * med,
+            f"${today:.0f} today, median ${med:.0f}",
+        ),
+        check(
+            "spawns_hour", not storm, list(storm.items())[-3:] or max(spawns.values(), default=0)
+        ),
+    ]
 
 
 def tool_calls_check(projects: Path, since: datetime) -> dict:
@@ -279,14 +355,15 @@ def notify(results: dict[str, list], state: Path, dry_run: bool) -> str | None:
     prev = set(json.loads(state.read_text())) if state.exists() else set()
     now_fail = failures(results)
     new = sorted(now_fail - prev)
+    msg = card(new, results) if new else None
+    if dry_run:
+        return msg
+    if msg:
+        cmd = str(HUB_NOTIFY) if HUB_NOTIFY.exists() else "hub-notify"
+        subprocess.run([cmd, msg, "--thread", "t4"], check=True)
+    # saved only after a successful send, so a failed send is retried next run
     state.parent.mkdir(parents=True, exist_ok=True)
-    if not dry_run:
-        state.write_text(json.dumps(sorted(now_fail)))
-    if not new:
-        return None
-    msg = card(new, results)
-    if not dry_run:
-        subprocess.run(["hub-notify", msg, "--thread", "t4"], check=True)
+    state.write_text(json.dumps(sorted(now_fail)))
     return msg
 
 

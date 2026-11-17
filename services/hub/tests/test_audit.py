@@ -139,3 +139,58 @@ def test_origin_sha_grace():
     assert audit.origin_sha(f"abc {ct - 3600}\n", NOW) is None
     assert audit.origin_sha(f"abc {ct - 3 * 3600}\n", NOW) == "abc"
     assert audit.origin_sha("", NOW) is None
+
+
+def test_notify_failed_send_retries(tmp_path, monkeypatch):
+    state = tmp_path / "s.json"
+    res = {"h": [{"check": "a", "ok": False, "value": "1"}]}
+
+    def boom(cmd, check):
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(audit.subprocess, "run", boom)
+    try:
+        audit.notify(res, state, dry_run=False)
+    except FileNotFoundError:
+        pass
+    assert not state.exists()
+    sent = []
+    monkeypatch.setattr(audit.subprocess, "run", lambda cmd, check: sent.append(cmd))
+    assert audit.notify(res, state, dry_run=False)
+    assert sent[0][0].endswith("services/node/bin/hub-notify")
+
+
+def test_usage_checks(tmp_path):
+    proj = tmp_path / "p"
+    (proj / "x/s1/subagents").mkdir(parents=True)
+    now = datetime.now().replace(microsecond=0)
+
+    def at(days):
+        return (now - timedelta(days=days)).astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+    def msg(i, days, out, tools=0):
+        content = [{"type": "tool_use", "name": "Agent"}] * tools
+        usage = {"input_tokens": 0, "output_tokens": out}
+        m = {"id": f"m{i}", "model": "claude-opus-5-5", "usage": usage, "content": content}
+        return {"type": "assistant", "timestamp": at(days), "message": m}
+
+    # $10/day on prior days (400k output tokens at $25/M), $50 today, 12 spawns now
+    lines = [msg(d, d, 400_000) for d in range(1, 6)] + [msg(99, 0, 2_000_000, tools=12)]
+    lines.append(lines[-1])  # streamed duplicate counted once
+    (proj / "x/s1.jsonl").write_text("\n".join(json.dumps(x) for x in lines))
+    sub = [msg(100, 0, 0, tools=5)]
+    (proj / "x/s1/subagents/a.jsonl").write_text(json.dumps(sub[0]))
+    by = {c["check"]: c for c in audit.usage_checks(proj, now)}
+    assert not by["cost_day"]["ok"] and "$50 today, median $10" in by["cost_day"]["value"]
+    assert not by["spawns_hour"]["ok"]
+
+
+def test_compactions_day(tmp_path):
+    log = tmp_path / "Library/Logs/agent-hub-assistant/compact.err"
+    log.parent.mkdir(parents=True)
+    now = datetime(2026, 11, 15, 12, 0, 0)
+    rows = [f"2026-11-15 0{i}:00:00 compacted: context 200k" for i in range(6)]
+    log.write_text("\n".join(rows))
+    (tmp_path / ".claude/projects").mkdir(parents=True)
+    by = {c["check"]: c for c in audit.local_audit(tmp_path, now, 24)["local"]}
+    assert not by["compactions_day"]["ok"] and by["compactions_day"]["value"] == "6"

@@ -9,8 +9,13 @@
   <array>
     <string>/bin/bash</string>
     <string>-lc</string>
-    <string>cd __REPO__/services/hub &amp;&amp; uv run python -m app.audit --notify</string>
+    <string>cd __REPO__/services/hub &amp;&amp; uv run python -m app.audit --notify; uv run python -m app.audit --local --notify</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__REPO__/services/node/bin:__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
   <key>StartInterval</key>
   <integer>3600</integer>
   <key>StandardErrorPath</key>
