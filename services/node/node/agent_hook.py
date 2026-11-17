@@ -16,12 +16,23 @@ unchanged. Only stdlib, so it runs without the node's environment.
 keep `running-agents.json` ({agent id: start time}), and a spawn with `max_agents` or more running
 is denied with a reason telling the session to queue it. Entries older than STALE count no more,
 so a missed stop never blocks for long.
+
+The main session itself (no `agent_id`: subagent calls carry one) may make MAIN_LIMIT counted tool
+calls per user prompt; UserPromptSubmit resets the count, a further call is denied with a reason to
+hand the work to a background subagent. Spawning and messaging tools and Bash calls that only run
+hub-* scripts are not counted; Edit, Write and NotebookEdit are always denied there. Denials add up
+in `main-calls.json` (overruns), which the hub sees in the hook status. A `claude` started from
+inside the session inherits ASSISTANT_DIR, so the limit applies only when the hook's agent process
+is the tmux pane's own.
 """
 
+import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -32,12 +43,17 @@ JOBS_FILE = "job-settings.json"
 MODELS = ("haiku", "sonnet", "opus", "fable")
 LEVELS = ("low", "medium", "high", "xhigh", "max")
 TOOLS = ("Agent", "Task")
-MATCHER = "Agent|Task"
+MATCHER = "*"
 SCRIPT = Path(__file__).resolve()
 RUNNING_FILE = "running-agents.json"
 STALE = 20 * 60  # seconds a running entry counts
 MAX_AGENTS = (1, 10)
 LIFECYCLE = ("SubagentStart", "SubagentStop")
+EVENTS = (*LIFECYCLE, "UserPromptSubmit")
+MAIN_FILE = "main-calls.json"
+MAIN_LIMIT = 2
+EXEMPT = ("Agent", "Task", "SendMessage", "TaskStop", "ToolSearch")
+NO_EDIT = ("Edit", "Write", "NotebookEdit")
 
 
 def read_json(path: Path) -> dict:
@@ -154,7 +170,12 @@ def deny(subagents: dict, directory: Path, now: float) -> dict | None:
     limit = subagents.get("max_agents")
     if not valid_max(limit) or len(running(directory, now)) < limit:
         return None
-    reason = f"limit {limit} running workers reached: queue this and start it when one finishes"
+    return denied(
+        f"limit {limit} running workers reached: queue this and start it when one finishes"
+    )
+
+
+def denied(reason: str) -> dict:
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -164,12 +185,112 @@ def deny(subagents: dict, directory: Path, now: float) -> dict | None:
     }
 
 
-def handle(event: dict, directory: Path, now: float | None = None) -> dict | None:
-    """The hook output for one PreToolUse event, or None to leave the spawn alone. Subagent
-    start and stop events only update the running list."""
+def hub_only(cmd: str) -> bool:
+    """True when a Bash command only runs hub-* scripts (after an optional `export PATH=...`),
+    joined by `;`, `&&` or newlines. Pipes, redirects and substitutions do not count."""
+    if "$(" in cmd or "`" in cmd:
+        return False
+    try:
+        lex = shlex.shlex(cmd.replace("\n", ";"), posix=True, punctuation_chars=";&|<>()")
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return False
+    segments, current = [], []
+    for tok in [*tokens, ";"]:
+        if tok in (";", "&&"):
+            if current:
+                segments.append(current)
+            current = []
+        elif set(tok) <= set(";&|<>()"):
+            return False
+        else:
+            current.append(tok)
+    hub = False
+    for seg in segments:
+        if seg[0] == "export" and len(seg) > 1 and all(t.startswith("PATH=") for t in seg[1:]):
+            continue
+        if not seg[0].rsplit("/", 1)[-1].startswith("hub-"):
+            return False
+        hub = True
+    return hub
+
+
+def main_limit(event: dict, directory: Path) -> dict | None:
+    """Count a main-session tool call; a deny output past MAIN_LIMIT or for an edit tool. A
+    UserPromptSubmit resets the count."""
+    tool = event.get("tool_name")
+    prompt = event.get("hook_event_name") == "UserPromptSubmit"
+    tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
+    if not prompt and (
+        tool in EXEMPT or (tool == "Bash" and hub_only(str(tool_input.get("command") or "")))
+    ):
+        return None
+    path = directory / MAIN_FILE
+    with open(directory / f".{MAIN_FILE}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # parallel calls of one message
+        data = read_json(path)
+        count = 0 if prompt else int(data.get("count") or 0) + (tool not in NO_EDIT)
+        over = not prompt and (tool in NO_EDIT or count > MAIN_LIMIT)
+        overruns = int(data.get("overruns") or 0) + over
+        write_json(path, {"count": count, "overruns": overruns})
+    if not over:
+        return None
+    if tool in NO_EDIT:
+        return denied(f"main session: no {tool}; hand this to a background subagent")
+    return denied(
+        f"main limit: {MAIN_LIMIT} tool calls per message; hand this to a background subagent"
+    )
+
+
+def in_pane() -> bool:
+    """True when the agent process running this hook is the tmux pane's own (or the pane
+    shell's child), not a `claude` started from inside the session."""
+    try:
+        pane = os.environ.get("TMUX_PANE")
+        if not pane:
+            return False
+        out = subprocess.run(
+            ["tmux", "display", "-p", "-t", pane, "#{pane_pid}"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        ).stdout
+        pane_pid = int(out.strip())
+        table = {}
+        ps = subprocess.run(
+            ["ps", "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, timeout=3
+        ).stdout
+        for line in ps.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) == 3:
+                table[int(parts[0])] = (int(parts[1]), parts[2])
+        pid, agents = os.getppid(), 0
+        for _ in range(30):
+            ppid, comm = table[pid]
+            agents += "claude" in comm.rsplit("/", 1)[-1].lower()
+            if pid == pane_pid:
+                return agents == 1
+            pid = ppid
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
+
+def handle(
+    event: dict, directory: Path, now: float | None = None, main: bool = False
+) -> dict | None:
+    """The hook output for one PreToolUse event, or None to leave the call alone. Subagent
+    start and stop events only update the running list. `main`: the event is from the main
+    assistant session, where the tool-call limit applies (never with an `agent_id`)."""
     now = time.time() if now is None else now
     if event.get("hook_event_name") in LIFECYCLE:
         track(event, directory, now)
+        return None
+    if main and not event.get("agent_id"):
+        if blocked := main_limit(event, directory):
+            return blocked
+    if event.get("hook_event_name") == "UserPromptSubmit":
         return None
     if event.get("tool_name") not in TOOLS or not isinstance(event.get("tool_input"), dict):
         return None
@@ -212,7 +333,7 @@ def install(settings: Path, script: Path = SCRIPT) -> bool:
         )
 
     changed = False
-    for event in LIFECYCLE:
+    for event in EVENTS:
         old = hooks.get(event) if isinstance(hooks.get(event), list) else []
         mine = {"hooks": [{"type": "command", "command": command(script), "timeout": 10}]}
         want = [*[g for g in old if not is_ours(g)], mine]
@@ -252,6 +373,9 @@ def status(settings: Path | None, directory: Path | None) -> dict:
         "model": saved.get("model") if saved.get("model") in MODELS else None,
         "effort": saved.get("effort") if saved.get("effort") in LEVELS else None,
         "max_agents": saved.get("max_agents") if valid_max(saved.get("max_agents")) else None,
+        "main_overruns": (
+            int(read_json(directory / MAIN_FILE).get("overruns") or 0) if directory else 0
+        ),
     }
 
 
@@ -260,7 +384,13 @@ def main() -> None:
     if not directory:
         return
     try:
-        out = handle(json.load(sys.stdin), Path(directory))
+        event = json.load(sys.stdin)
+        main = (
+            event.get("hook_event_name") in ("PreToolUse", "UserPromptSubmit")
+            and not event.get("agent_id")
+            and in_pane()
+        )
+        out = handle(event, Path(directory), main=main)
     except Exception:  # noqa: BLE001
         return
     if out:

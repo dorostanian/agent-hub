@@ -84,7 +84,8 @@ def test_install_adds_once_and_keeps_other_hooks(tmp_path):
     data = json.loads(path.read_text())
     groups = data["hooks"]["PreToolUse"]
     assert data["model"] == "opus" and groups[0] == other and len(groups) == 2
-    assert groups[1]["matcher"] == "Agent|Task"
+    assert groups[1]["matcher"] == "*"
+    assert "UserPromptSubmit" in data["hooks"]
     assert groups[1]["hooks"][0]["command"] == agent_hook.command()
     assert agent_hook.install(path) is False
     # a missing file is created, an unreadable one left alone
@@ -171,6 +172,7 @@ def test_status_reports_install_and_the_enforced_setting(tmp_path):
         "model": None,
         "effort": None,
         "max_agents": None,
+        "main_overruns": 0,
     }
     agent_hook.install(settings)
     agent_hook.save(tmp_path, "opus", "high")
@@ -278,3 +280,68 @@ def test_install_adds_lifecycle_hooks(tmp_path):
     hooks = agent_hook.read_json(settings)["hooks"]
     assert {"PreToolUse", "SubagentStart", "SubagentStop"} <= set(hooks)
     assert not agent_hook.install(settings)
+
+
+def call(tool: str, agent_id: str | None = None, **tool_input) -> dict:
+    event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input}
+    return {**event, "agent_id": agent_id} if agent_id else event
+
+
+def reason(out: dict | None) -> str | None:
+    return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+
+def test_main_session_gets_two_counted_calls_per_prompt(tmp_path):
+    def run(event):
+        return agent_hook.handle(event, tmp_path, main=True)
+
+    assert run(call("Read", file_path="/x")) is None
+    assert run(call("Bash", command="ls")) is None
+    assert "main limit: 2 tool calls" in reason(run(call("Grep", pattern="x")))
+    assert run(call("Read")) is not None  # still over
+    # exempt tools pass and are not counted
+    for tool in ("Agent", "SendMessage", "TaskStop", "ToolSearch"):
+        assert run(call(tool, description="d", prompt="p")) is None
+    assert run(call("Bash", command='hub-notify "<b>hi; there</b>" 12')) is None
+    # a new prompt resets the count
+    assert run({"hook_event_name": "UserPromptSubmit", "prompt": "hi"}) is None
+    assert run(call("Read")) is None
+    assert run(call("Read")) is None
+    assert run(call("Read")) is not None
+    assert agent_hook.status(None, tmp_path)["main_overruns"] == 3
+
+
+def test_edit_tools_always_denied_in_main(tmp_path):
+    for tool in ("Edit", "Write", "NotebookEdit"):
+        out = agent_hook.handle(call(tool, file_path="/x"), tmp_path, main=True)
+        assert "no " + tool in reason(out)
+    # denied edits do not use up the two calls
+    assert agent_hook.handle(call("Read"), tmp_path, main=True) is None
+
+
+def test_subagent_and_other_sessions_pass_through(tmp_path):
+    for _ in range(5):
+        assert agent_hook.handle(call("Edit", agent_id="a1"), tmp_path, main=True) is None
+        assert agent_hook.handle(call("Read", agent_id="a1"), tmp_path, main=True) is None
+        assert agent_hook.handle(call("Write"), tmp_path) is None  # not the main session
+    assert not (tmp_path / agent_hook.MAIN_FILE).exists()
+
+
+def test_hub_only_bash():
+    yes = [
+        "hub-notify '<b>x</b>' 5",
+        'export PATH="/a/bin:$PATH"; hub-status "working" && hub-react 5 ok',
+        "/a/bin/hub-send t 'run task node:update'\nhub-thread 4",
+    ]
+    no = [
+        "ls",
+        "hub-notify x | tee y",
+        "hub-notify x; rm -rf y",
+        "hub-notify $(cat y)",
+        "hub-notify x > out",
+        "export PATH=/a; ls",
+        "export PATH=/a",
+        "hub-notify 'unclosed",
+    ]
+    assert all(agent_hook.hub_only(c) for c in yes)
+    assert not any(agent_hook.hub_only(c) for c in no)
