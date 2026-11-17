@@ -174,8 +174,8 @@ def test_usage_checks(tmp_path):
         m = {"id": f"m{i}", "model": "claude-opus-5-5", "usage": usage, "content": content}
         return {"type": "assistant", "timestamp": at(days), "message": m}
 
-    # $10/day on prior days (400k output tokens at $25/M), $50 today, 12 spawns now
-    lines = [msg(d, d, 400_000) for d in range(1, 6)] + [msg(99, 0, 2_000_000, tools=12)]
+    # $10/day on prior days (400k output tokens at $25/M), $50 today, 16 spawns now
+    lines = [msg(d, d, 400_000) for d in range(1, 6)] + [msg(99, 0, 2_000_000, tools=16)]
     lines.append(lines[-1])  # streamed duplicate counted once
     (proj / "x/s1.jsonl").write_text("\n".join(json.dumps(x) for x in lines))
     sub = [msg(100, 0, 0, tools=5)]

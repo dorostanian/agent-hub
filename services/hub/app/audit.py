@@ -21,7 +21,7 @@ HUB_NOTIFY = REPO / "services/node/bin/hub-notify"  # full path: launchd PATH la
 SHA_GRACE = timedelta(hours=2)  # nodes get time to pull a fresh origin/main
 RESTART_AT = 150_000  # real restart threshold; the hub shows compact_at 120000
 COMPACTS_PER_DAY = 5
-SPAWNS_PER_HOUR = 10
+SPAWNS_PER_HOUR = 15
 COST_DAY_MIN = 20.0  # USD; below this a 2x-median jump is not worth an alert
 # USD per million tokens (input, output, cache write, cache read); list-price estimate
 PRICES = {

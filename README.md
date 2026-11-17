@@ -545,7 +545,7 @@ For the launcher:
 
 `task assistant:audit` scores each host from `services/hub/data/hub.db` (opened read-only) over the last 24 hours: reply format (OpenUI cards, titles, bare `#N` refs), unanswered messages and reply latency, rules sha vs `origin/main`, effort/model vs Settings, context size, offline time, KB sync, and thread hygiene (Inbox, pins, notes, summaries, checklists). It prints a pass/fail table per host and exits 1 on any failure.
 
-- `-- --local`: checks this node instead (memory index and forbidden patterns, compact loop, compactions over 5 per day, tool calls per `[web]` turn, estimated cost today over 2x the 14-day median and at least $20, more than 10 subagent spawns in an hour). Costs are list-price estimates from the transcripts.
+- `-- --local`: checks this node instead (memory index and forbidden patterns, compact loop, compactions over 5 per day, tool calls per `[web]` turn, estimated cost today over 2x the 14-day median and at least $20, more than 15 subagent spawns in an hour). Costs are list-price estimates from the transcripts.
 - `-- --json`, `-- --hours 6`.
 - `-- --notify`: posts one card to thread t4 for failures that were not failing last run (state in `~/.local/state/agent-hub/`). Add `--dry-run` to only print the card.
 - Hourly on the hub machine: `assistant/install.sh audit` installs `com.agent-hub.assistant-audit` (runs `--notify` and `--local --notify`). It calls `services/node/bin/hub-notify` by full path and saves the dedup state only after a successful send, so a failed alert is retried next hour.
