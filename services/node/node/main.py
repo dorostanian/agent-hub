@@ -44,6 +44,7 @@ from . import (
     sysstat,
     tmux,
     usage_stats,
+    watchdog,
     work,
 )
 from .formatting import (
@@ -364,6 +365,7 @@ class Node:
         # deliveries taken (id -> acked): the hub sends unacked ones again on reconnect, never
         # type them twice; an acked one is only acked again (that ack may have been lost)
         self.backlog: list[dict] = []
+        self.watchdog = watchdog.Watchdog()
         self.taken: dict[int, bool] = {}
         self.draining = False
         # the task of the message taken last (see ORDER_WAIT)
@@ -673,6 +675,22 @@ class Node:
         for item in await asyncio.to_thread(later.due, path):
             await self.inject(later.line(item), "")
             await asyncio.to_thread(later.cancel, path, item["id"])
+
+    async def idle_tick(self, state: str) -> None:
+        """The idle watchdog (see watchdog.py): one nudge when main sits idle with work pending."""
+        if self.backlog or not self.cfg.assistant_dir:
+            return
+        line = await asyncio.to_thread(
+            self.watchdog.due, state, time.monotonic(), self.pending_work
+        )
+        if line:
+            await self.inject(line)
+
+    def pending_work(self) -> list[str]:
+        running = len(agent_hook.running(self.cfg.assistant_dir, time.time()))
+        path = self.session_file()
+        entries = agents.read_tail(path) if path else []
+        return watchdog.reasons(entries, running)
 
     def session_file(self) -> Path | None:
         """The transcript of the pane's agent CLI process, else the newest one."""
@@ -1785,6 +1803,7 @@ class Node:
                 await self.after_compact(snap["master_state"])
                 await self.sweep_tick(snap["master_state"])
                 await self.later_tick(snap["master_state"])
+                await self.idle_tick(snap["master_state"])
                 if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
                     await self.enroll()
                 await self.watch_knowledge()

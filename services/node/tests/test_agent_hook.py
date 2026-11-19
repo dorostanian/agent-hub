@@ -362,3 +362,26 @@ def test_hub_only_bash():
     ]
     assert all(agent_hook.hub_only(c) for c in yes)
     assert not any(agent_hook.hub_only(c) for c in no)
+
+
+def test_hub_only_allows_quoted_heredocs():
+    cat = "hub-notify \"$(cat <<'EOF'\n<b>hi</b> $x; a | b\nEOF\n)\" 12"
+    assert agent_hook.hub_only(cat)
+    assert agent_hook.hub_only("hub-notify --file - 12 <<'EOF'\na | b\nEOF")
+    assert agent_hook.hub_only("hub-react 1 x; " + cat + " --done c3")
+    # an unquoted delimiter expands the body; anything after the heredoc still counts
+    assert not agent_hook.hub_only('hub-notify "$(cat <<EOF\n$(rm x)\nEOF\n)" 12')
+    assert not agent_hook.hub_only(cat + "; rm -rf /tmp/x")
+    assert not agent_hook.hub_only("cat <<'EOF'\nx\nEOF")
+
+
+def test_rules_reads_are_not_counted(tmp_path):
+    def run(event):
+        return agent_hook.handle(event, tmp_path, main=True)
+
+    for name in ("/a/assistant/rules.md", "/a/assistant/rules.local.md"):
+        assert run(call("Read", file_path=name, offset=200)) is None
+    assert run(call("Read", file_path="/x")) is None
+    assert run(call("Read", file_path="/y")) is None
+    assert run(call("Read", file_path="/a/assistant/rules.md")) is None  # still free
+    assert run(call("Read", file_path="/z")) is not None

@@ -20,11 +20,12 @@ so a missed stop never blocks for long.
 
 The main session itself (no `agent_id`: subagent calls carry one) may make MAIN_LIMIT counted tool
 calls per user prompt; UserPromptSubmit resets the count, a further call is denied with a reason to
-hand the work to a background subagent. Spawning and messaging tools and Bash calls that only run
-hub-* scripts are not counted; Edit, Write and NotebookEdit are always denied there. Denials add up
-in `main-calls.json` (overruns), which the hub sees in the hook status. A `claude` started from
-inside the session inherits ASSISTANT_DIR, so the limit applies only when the hook's agent process
-is the tmux pane's own.
+hand the work to a background subagent. Spawning and messaging tools, Bash calls that only run
+hub-* scripts (quoted heredoc bodies allowed: `hub-notify "$(cat <<'EOF' ... EOF)" 12`) and
+Reads of rules.md / rules.local.md (boot, re-read) are not counted; Edit, Write and NotebookEdit
+are always denied there. Denials add up in `main-calls.json` (overruns), which the hub sees in the
+hook status. A `claude` started from inside the session inherits ASSISTANT_DIR, so the limit
+applies only when the hook's agent process is the tmux pane's own.
 """
 
 import fcntl
@@ -57,6 +58,9 @@ MAIN_FILE = "main-calls.json"
 MAIN_LIMIT = 2
 EXEMPT = ("Agent", "Task", "SendMessage", "TaskStop", "ToolSearch")
 NO_EDIT = ("Edit", "Write", "NotebookEdit")
+RULES = ("rules.md", "rules.local.md")
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n((?:.*?\n)?)[ \t]*\2[ \t]*(?=\n|$)", re.S)
+CAT_HEREDOC = re.compile(r"\"\$\(\s*cat\s+\x00\s*\)\"")
 
 
 def read_json(path: Path) -> dict:
@@ -200,9 +204,24 @@ def denied(reason: str) -> dict:
     }
 
 
+def strip_heredocs(cmd: str) -> str:
+    """The command without heredoc bodies: `"$(cat <<'EOF' ... EOF)"` becomes one plain word,
+    a `<<'EOF' ... EOF` stdin heredoc goes away."""
+
+    def body(m: re.Match) -> str:
+        if not m.group(1) and ("$" in m.group(4) or "`" in m.group(4)):
+            return m.group(0)  # an unquoted delimiter expands the body: left as it is
+        return "\x00" + m.group(3)
+
+    cmd = HEREDOC.sub(body, cmd)
+    return CAT_HEREDOC.sub('"heredoc"', cmd).replace("\x00", "")
+
+
 def hub_only(cmd: str) -> bool:
     """True when a Bash command only runs hub-* scripts (after an optional `export PATH=...`),
-    joined by `;`, `&&` or newlines. Pipes, redirects and substitutions do not count."""
+    joined by `;`, `&&` or newlines. Heredoc bodies are fine; other pipes, redirects and
+    substitutions do not count."""
+    cmd = strip_heredocs(cmd)
     if "$(" in cmd or "`" in cmd:
         return False
     try:
@@ -238,7 +257,9 @@ def main_limit(event: dict, directory: Path) -> dict | None:
     prompt = event.get("hook_event_name") == "UserPromptSubmit"
     tool_input = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
     if not prompt and (
-        tool in EXEMPT or (tool == "Bash" and hub_only(str(tool_input.get("command") or "")))
+        tool in EXEMPT
+        or (tool == "Bash" and hub_only(str(tool_input.get("command") or "")))
+        or (tool == "Read" and Path(str(tool_input.get("file_path") or "")).name in RULES)
     ):
         return None
     path = directory / MAIN_FILE
