@@ -457,7 +457,9 @@
       </div>
     {/if}
 
-    <div class="flex items-end gap-1">
+    <div class="flex flex-wrap items-end gap-1 sm:flex-nowrap">
+      <!-- on phones the tool buttons get their own row so the text box has the full width -->
+      <div class="flex w-full items-center gap-1 sm:contents">
       <button
         class="mb-0.5 rounded-full p-2 text-mute hover:bg-line/50 hover:text-accent"
         title="Commands"
@@ -485,7 +487,8 @@
         aria-label="Model and effort"
         disabled={!host}
         onclick={() => (runOpen = !runOpen)}
-      >{#if pick.effort}<EffortIcon level={pick.effort} size={15} />{:else}<Cpu size={17} />{/if}{#if pick.model}<span class="hidden text-[10.5px] sm:inline">{pick.model}</span>{/if}</button>
+      >{#if pick.effort}<EffortIcon level={pick.effort} size={15} />{:else}<Cpu size={17} />{/if}{#if pick.model}<span class="text-[10.5px]">{pick.model}</span>{/if}</button>
+      </div>
       <div class="flex min-h-10 min-w-0 flex-1 items-center rounded-2xl border border-line bg-raised px-3.5 focus-within:border-accent/50">
         {#if recording}
           <div class="flex flex-1 items-center gap-2 py-2.5 text-[13px] text-danger">
