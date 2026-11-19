@@ -485,8 +485,8 @@
         aria-label="Model and effort"
         disabled={!host}
         onclick={() => (runOpen = !runOpen)}
-      >{#if pick.effort}<EffortIcon level={pick.effort} size={15} />{:else}<Cpu size={17} />{/if}{#if pick.model}<span class="text-[10.5px]">{pick.model}</span>{/if}</button>
-      <div class="flex min-h-10 flex-1 items-center rounded-2xl border border-line bg-raised px-3.5 focus-within:border-accent/50">
+      >{#if pick.effort}<EffortIcon level={pick.effort} size={15} />{:else}<Cpu size={17} />{/if}{#if pick.model}<span class="hidden text-[10.5px] sm:inline">{pick.model}</span>{/if}</button>
+      <div class="flex min-h-10 min-w-0 flex-1 items-center rounded-2xl border border-line bg-raised px-3.5 focus-within:border-accent/50">
         {#if recording}
           <div class="flex flex-1 items-center gap-2 py-2.5 text-[13px] text-danger">
             <span class="size-2 animate-pulse rounded-full bg-danger"></span>
@@ -506,7 +506,7 @@
             rows="1"
             placeholder={!host ? 'Pick an assistant' : photos.length || docs.length ? 'Add a caption…' : `Message ${thread ?? host.name}…`}
             disabled={!host}
-            class="max-h-[200px] flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-snug outline-none placeholder:text-mute/70 md:text-[13px]"
+            class="max-h-[200px] w-0 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-snug outline-none placeholder:text-mute/70 md:text-[13px]"
           ></textarea>
         {/if}
       </div>
