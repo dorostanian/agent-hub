@@ -20,6 +20,7 @@ assistant/provider-state.tmp
 
 assistant/job-settings.json
 assistant/subagent-settings.json
+assistant/request-run.json
 assistant/job-settings.tmp
 assistant/job-schedules.json
 

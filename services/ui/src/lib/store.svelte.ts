@@ -1,4 +1,4 @@
-import { api, type RootRequest } from './api';
+import { api, type RootRequest, type Run } from './api';
 import { auth, checkAuth, type AccessRequest } from './auth.svelte';
 import type { Effort } from './effort';
 import { loadMenuPrefs, setMenuPrefs } from './menu.svelte';
@@ -814,13 +814,13 @@ async function settle(host: string, id: number, p: Promise<Msg>): Promise<number
 const escape = (s: string) =>
   s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
-export function send(text: string) {
+export function send(text: string, run?: Run) {
   const host = store.current;
   if (!host || !text.trim()) return;
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
   const t = optimistic(host, { text, html: escape(text), reply_to: reply });
-  settle(host, t.id, api.send(host, text, reply, threadOf(host)));
+  settle(host, t.id, api.send(host, text, reply, threadOf(host), run));
 }
 
 /** `after`: the attachments sent with this voice note; it goes once they are in, as a reply to

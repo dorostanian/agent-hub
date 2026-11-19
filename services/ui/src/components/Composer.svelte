@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ArrowUp, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
+  import { ArrowUp, Cpu, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
   import { currentHost, isTouch, runCommand, send, sendFiles, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
   import type { Command } from '../lib/types';
   import { buttons, cancel, initial, key, pickMime, press, started, verdict, type Action, type Rec } from '../lib/recorder';
@@ -11,6 +11,7 @@
   import { attachments } from '../lib/attachments';
   import { recallKey, sentTexts } from '../lib/recall';
   import Icon from './Icon.svelte';
+  import EffortIcon from './EffortIcon.svelte';
 
   const host = $derived(currentHost());
   // a thread tab: the placeholder names the thread the message goes to
@@ -21,6 +22,11 @@
   const cmds = $derived(host?.commands ?? []);
   const pinned = $derived(cmds.filter((c) => c.pinned));
   let text = $state('');
+  // model and effort for this message's subagents ('' = default); reset after each send
+  const MODELS = ['', 'haiku', 'sonnet', 'opus', 'fable'];
+  const LEVELS = ['', 'low', 'medium', 'high', 'xhigh'];
+  let pick = $state({ model: '', effort: '' });
+  let runOpen = $state(false);
   let ta: HTMLTextAreaElement | undefined = $state();
   // one draft per assistant: switching restores that assistant's text and attachments, every edit is saved for the current one
   let draftHost: string | null = null;
@@ -200,8 +206,10 @@
         return;
       }
     }
-    send(t);
+    send(t, { ...pick });
     text = '';
+    pick = { model: '', effort: '' };
+    runOpen = false;
   }
 
   function onKey(e: KeyboardEvent) {
@@ -396,6 +404,23 @@
       </div>
     {/if}
 
+    {#if runOpen}
+      <div class="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-[11px]">
+        {#each [['Model', 'model', MODELS], ['Effort', 'effort', LEVELS]] as [label, k, opts] (k)}
+          <div class="flex items-center gap-1">
+            <span class="text-mute">{label}</span>
+            {#each opts as o (o)}
+              <button
+                class="rounded-full px-1.5 py-0.5 {pick[k as 'model' | 'effort'] === o ? 'bg-accent-soft text-accent' : 'text-mute hover:text-ink'}"
+                onclick={() => (pick[k as 'model' | 'effort'] = o)}
+              >{o || 'default'}</button>
+            {/each}
+          </div>
+        {/each}
+        <button class="ml-auto text-mute hover:text-ink" onclick={() => (runOpen = false)} aria-label="Close model and effort"><X size={12} /></button>
+      </div>
+    {/if}
+
     {#if store.replyTo}
       <div class="mb-1.5 flex items-center gap-2 rounded-lg border-l-2 border-accent bg-accent-soft/60 px-2.5 py-1 text-[11.5px]">
         <span class="text-accent">Reply</span>
@@ -454,6 +479,13 @@
         onclick={() => docPicker?.click()}
       ><Paperclip size={17} /></button>
       <input bind:this={docPicker} type="file" multiple class="hidden" onchange={onPickFiles} />
+      <button
+        class="mb-0.5 flex items-center gap-1 rounded-full p-2 hover:bg-line/50 hover:text-accent disabled:opacity-40 {pick.model || pick.effort ? 'text-accent' : 'text-mute'}"
+        title="Model and effort for this message's subagents"
+        aria-label="Model and effort"
+        disabled={!host}
+        onclick={() => (runOpen = !runOpen)}
+      >{#if pick.effort}<EffortIcon level={pick.effort} size={15} />{:else}<Cpu size={17} />{/if}{#if pick.model}<span class="text-[10.5px]">{pick.model}</span>{/if}</button>
       <div class="flex min-h-10 flex-1 items-center rounded-2xl border border-line bg-raised px-3.5 focus-within:border-accent/50">
         {#if recording}
           <div class="flex flex-1 items-center gap-2 py-2.5 text-[13px] text-danger">

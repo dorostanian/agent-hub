@@ -60,6 +60,19 @@ def test_user_message_queued_for_node_with_reply(client):
     assert pending(client) == []
 
 
+def test_composer_model_and_effort_go_with_the_message(client):
+    client.post(f"{N}/register", json={})
+    body = {"text": "research this", "model": "opus", "effort": "high"}
+    client.post("/api/hosts/test-node/messages", json=body)
+    client.post("/api/hosts/test-node/messages", json={"text": "plain", "effort": None})
+    client.post("/api/hosts/test-node/messages", json={"text": "/compact", "model": "opus"})
+    a, b, c = pending(client)
+    assert a["run"] == {"model": "opus", "effort": "high"}
+    assert "run" not in b and "run" not in c
+    bad = client.post("/api/hosts/test-node/messages", json={"text": "x", "model": "gpt"})
+    assert bad.status_code == 422
+
+
 def test_form_submit_delivered_and_locked(client):
     client.post(f"{N}/register", json={})
     form = {"fields": [{"name": "qty", "type": "number"}, {"name": "ok", "type": "toggle"}]}

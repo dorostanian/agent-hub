@@ -27,6 +27,8 @@ export type NodeAccess = { name: string; id: number | null; enrolled_at: string 
 // a message found by search: its assistant, its thread (null: none) and the text around the match
 export type SearchHit = { id: number; host: string; thread_id: number | null; thread: string | null; direction: 'in' | 'out'; created_at: string; snippet: string };
 
+export type Run = { model: string; effort: string };
+
 export const api = {
   // device approval (PIN lock); revoking a device ends its sessions
   requests: () => req<AccessRequest[]>('GET', '/api/auth/requests'),
@@ -44,8 +46,9 @@ export const api = {
   messages: (host: string, before?: number, view: View = 'all') =>
     req<Msg[]>('GET', `${h(host)}/messages?limit=150${before ? `&before=${before}` : ''}${viewQuery(view)}`),
   // thread_id: sent from a thread tab, the message lands in that thread
-  send: (host: string, text: string, reply_to?: number | null, thread_id?: number | null) =>
-    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to, thread_id }),
+  // model / effort: the composer's picks for this request's subagents, null = the Subagents setting
+  send: (host: string, text: string, reply_to?: number | null, thread_id?: number | null, run?: Run) =>
+    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to, thread_id, model: run?.model || null, effort: run?.effort || null }),
   voice: (host: string, blob: Blob, reply_to?: number | null, thread_id?: number | null) => {
     const fd = new FormData();
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';

@@ -364,6 +364,29 @@ def test_hub_only_bash():
     assert not any(agent_hook.hub_only(c) for c in no)
 
 
+def test_request_tags_win_until_the_next_prompt(tmp_path):
+    (tmp_path / agent_hook.FILE).write_text(json.dumps(SUB))
+
+    def run(event):
+        return agent_hook.handle(event, tmp_path, main=True)
+
+    line = "[web] [#w7] [thread t3: Tax] [model fable] [effort low] fix [effort max] it"
+    assert agent_hook.request_run(line) == {"model": "fable", "effort": "low"}
+    assert agent_hook.request_run("[web] [#w7] say [model opus]") == {}
+    assert agent_hook.request_run("[scheduled] x [model opus]") == {}
+    run({"hook_event_name": "UserPromptSubmit", "prompt": line})
+    out = run(call("Agent", **spawn(model="opus", effort="high")))
+    assert out["hookSpecificOutput"]["updatedInput"] == spawn(model="fable", effort="low")
+    # only effort tagged: the model stays the Subagents one
+    run({"hook_event_name": "UserPromptSubmit", "prompt": "[web] [#w8] [effort medium] go"})
+    out = run(call("Agent", **spawn()))
+    assert out["hookSpecificOutput"]["updatedInput"] == spawn(model="opus", effort="medium")
+    # the next untagged message: back to the Subagents setting
+    run({"hook_event_name": "UserPromptSubmit", "prompt": "[web] [#w9] go"})
+    out = run(call("Agent", **spawn(model="fable", effort="low")))
+    assert out["hookSpecificOutput"]["updatedInput"] == spawn(model="opus", effort="high")
+
+
 def test_hub_only_allows_quoted_heredocs():
     cat = "hub-notify \"$(cat <<'EOF'\n<b>hi</b> $x; a | b\nEOF\n)\" 12"
     assert agent_hook.hub_only(cat)

@@ -8,6 +8,8 @@ scheduled job's own values from job-settings.json when the spawn is that job. A 
 removes `model`, so the subagent runs on the default. Fork spawns stay as they are (they always
 run on the main session's model and effort), as do the Inbox sort and checklist sweep spawns
 (description starting with "sort" or "sweep", model haiku or sonnet, effort medium).
+A typed message's own `[model X] [effort Y]` tags (the composer's picks) win over both for the
+main session's spawns until its next prompt: UserPromptSubmit stores them in `request-run.json`.
 
 The hook acts only in the assistant session: ASSISTANT_DIR is set in its tmux environment. Other
 sessions on the host, and hosts without the files, are left alone. Any error leaves the spawn
@@ -61,6 +63,8 @@ NO_EDIT = ("Edit", "Write", "NotebookEdit")
 RULES = ("rules.md", "rules.local.md")
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n((?:.*?\n)?)[ \t]*\2[ \t]*(?=\n|$)", re.S)
 CAT_HEREDOC = re.compile(r"\"\$\(\s*cat\s+\x00\s*\)\"")
+REQUEST_FILE = "request-run.json"
+LEAD_TAG = re.compile(r"\s*\[([^\[\]]*)\]")
 
 
 def read_json(path: Path) -> dict:
@@ -142,13 +146,33 @@ def light_job(tool_input: dict) -> bool:
     )
 
 
-def rewrite(tool_input: dict, subagents: dict, jobs: dict) -> dict | None:
-    """The tool input with the enforced model and effort, or None when nothing changes."""
+def request_run(prompt: str) -> dict:
+    """The composer's `[model X] [effort Y]` tags of a typed `[web] [#w<id>] ...` message,
+    among its leading tags: `{"model": "opus", "effort": "high"}`, empty without them."""
+    if not prompt.startswith("[web] [#w"):
+        return {}
+    run, pos = {}, 0
+    while m := LEAD_TAG.match(prompt, pos):
+        key, _, value = m.group(1).partition(" ")
+        if (key == "model" and value in MODELS) or (key == "effort" and value in LEVELS):
+            run[key] = value
+        pos = m.end()
+    return run
+
+
+def rewrite(
+    tool_input: dict, subagents: dict, jobs: dict, request: dict | None = None
+) -> dict | None:
+    """The tool input with the enforced model and effort, or None when nothing changes.
+    `request`: the current message's own model and effort tags, which win like a job's."""
     if tool_input.get("subagent_type") == "fork" or light_job(tool_input):
         return None
     want = {"model": subagents.get("model"), "effort": subagents.get("effort")}
     have_subagents = bool(subagents)
-    job = job_settings(tool_input, jobs)
+    job = job_settings(tool_input, jobs) or {}
+    for key in ("model", "effort"):
+        if (request or {}).get(key):
+            job = {**job, key: request[key]}
     if job:
         for key in ("model", "effort"):
             if job.get(key):
@@ -327,13 +351,16 @@ def handle(
         if blocked := main_limit(event, directory):
             return blocked
     if event.get("hook_event_name") == "UserPromptSubmit":
+        if main:  # this request's own model and effort, until the next prompt
+            write_json(directory / REQUEST_FILE, request_run(str(event.get("prompt") or "")))
         return None
     if event.get("tool_name") not in TOOLS or not isinstance(event.get("tool_input"), dict):
         return None
     subagents = read_json(directory / FILE)
     if blocked := deny(subagents, directory, now):
         return blocked
-    out = rewrite(event["tool_input"], subagents, read_json(directory / JOBS_FILE))
+    request = read_json(directory / REQUEST_FILE) if main else {}
+    out = rewrite(event["tool_input"], subagents, read_json(directory / JOBS_FILE), request)
     if out is None:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": out}}

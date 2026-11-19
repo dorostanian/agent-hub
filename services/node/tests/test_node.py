@@ -193,6 +193,10 @@ def test_format_inbound():
     assert format_inbound({"id": 7, "kind": "form", "text": '{"a":1}'}) == '[#w7] [form] {"a":1}'
     assert format_inbound({"id": 8, "kind": "select", "text": "a, b"}) == "[#w8] [select] a, b"
     assert format_inbound({"id": 9, "kind": "voice", "text": "hi"}) == "[#w9] [voice] hi"
+    tagged = {"id": 3, "text": "go", "thread": {"id": 2, "title": "X"}, "run": {"effort": "high"}}
+    assert format_inbound(tagged) == "[#w3] [thread t2: X] [effort high] go"
+    both = {"id": 4, "text": "go", "run": {"model": "opus", "effort": "low"}}
+    assert format_inbound(both) == "[#w4] [model opus] [effort low] go"
     long = format_inbound({"id": 1, "text": "x", "reply_to": 2, "reply_text": "y" * 500})
     assert long.endswith("y" * 300 + "]")
     assert one_line("  a\n\n b ") == "a ↵ b"

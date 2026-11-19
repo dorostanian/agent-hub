@@ -101,12 +101,18 @@ def context_tag(tid: int, body: str) -> str:
     return f"[context t{tid}: {body}] "
 
 
+def run_tags(p: dict) -> str:
+    """`[model opus] [effort high] ` for a typed message with the composer's picks."""
+    run = p.get("run") or {}
+    return "".join(f"[{k} {run[k]}] " for k in ("model", "effort") if run.get(k))
+
+
 def format_inbound(p: dict) -> str:
     """`[#w<id>] [thread ...] [context ...] [kind] text [reply to #w<N>: ...]` (without the
     `[web] ` prefix). `context`: the thread's context tag, when the node added one."""
     kind = TAGS.get(p.get("kind", "text"), "")
     text = one_line(p.get("text") or "")
-    line = f"[#w{p['id']}] {thread_tag(p)}{p.get('context') or ''}{kind}{text}"
+    line = f"[#w{p['id']}] {thread_tag(p)}{p.get('context') or ''}{run_tags(p)}{kind}{text}"
     if p.get("reply_to"):
         line += f" [reply to #w{p['reply_to']}: {one_line(p.get('reply_text') or '')[:300]}]"
     return line

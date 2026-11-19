@@ -296,8 +296,17 @@ async def send(name: str, body: SendIn, request: Request, s: Session = Depends(g
     """A typed message; in the Inbox, it asks the assistant to sort it (slash commands never)."""
     h = get_host(s, name)
     sort = not body.text.startswith("/")
+    run = {"model": body.model, "effort": body.effort} if sort else None
     m = user_message(
-        request, s, h, "text", body.text, body.reply_to, thread_id=body.thread_id, sort=sort
+        request,
+        s,
+        h,
+        "text",
+        body.text,
+        body.reply_to,
+        thread_id=body.thread_id,
+        sort=sort,
+        run=run,
     )
     return msg_json(m, h.name)
 
