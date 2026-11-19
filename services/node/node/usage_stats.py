@@ -117,17 +117,61 @@ def compactions_day(lines: list[str], now: datetime) -> int:
     return sum(" compacted: " in ln or " restarted: " in ln for ln in lines if ln[:19] > day)
 
 
-def collect(home: Path, now: datetime | None = None, hours: int = 24) -> dict:
-    """The stats the node reports to the hub. compactions_day is None without a compact log."""
+def credits_since(history: Path | None, now: datetime) -> datetime | None:
+    """When the running weekly window hit 100% (from sysstat's usage history): from then on the
+    agent runs on usage credits. None while under the limit or without a history."""
+    try:
+        samples = json.loads(history.read_text())["samples"] if history else []
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not samples or samples[-1][2] <= now.timestamp() or samples[-1][1] < 100:
+        return None
+    window = [s for s in samples if s[2] == samples[-1][2]]
+    return datetime.fromtimestamp(next(s[0] for s in window if s[1] >= 100))
+
+
+def cost_since(projects: Path, since: datetime) -> float:
+    """Estimated cost of every transcript message from `since` (naive local) on."""
+    total, seen = 0.0, set()
+    for f in projects.glob("**/*.jsonl"):
+        if datetime.fromtimestamp(f.stat().st_mtime) < since:
+            continue
+        for line in f.open(errors="ignore"):
+            if '"usage"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+                m = e["message"]
+                at = datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00"))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            if e.get("type") != "assistant" or not m.get("usage") or m.get("id") in seen:
+                continue
+            if at.astimezone().replace(tzinfo=None) >= since:
+                seen.add(m.get("id"))
+                total += price(m.get("model", ""), m["usage"])
+    return total
+
+
+def collect(
+    home: Path, now: datetime | None = None, hours: int = 24, history: Path | None = None
+) -> dict:
+    """The stats the node reports to the hub. compactions_day is None without a compact log;
+    credits_since/cost_credits are None while the weekly plan limit is not reached."""
     now = now or datetime.now().replace(microsecond=0)
     projects = home / ".claude/projects"
-    cost, spawns = scan_usage(projects, now)
-    today, med = cost_today_median(cost, now)
+    cost, spawns = scan_usage(projects, now, max(14, now.day))
+    recent = {k: v for k, v in cost.items() if k >= str(now - timedelta(days=14))[:10]}
+    today, med = cost_today_median(recent, now)
+    credit = credits_since(history, now)
     counts = tool_counts(projects, now - timedelta(hours=hours))
     log = home / COMPACT_LOG
     return {
         "cost_day": round(today, 2),
         "cost_median": round(med, 2),
+        "cost_month": round(sum(v for k, v in cost.items() if k[:7] == str(now)[:7]), 2),
+        "credits_since": credit.isoformat() if credit else None,
+        "cost_credits": round(cost_since(projects, credit), 2) if credit else None,
         "compactions_day": compactions_day(compact_lines(log), now) if log.exists() else None,
         "spawns_hour_max": max(spawns.values(), default=0),
         "spawns_hour": spawns.get(str(now)[:13], 0),

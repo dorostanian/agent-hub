@@ -38,6 +38,20 @@
               <span class={TONE[costLevel(s)]}>{usd(s.cost_day)}</span>
               <span class="text-mute">/ {usd(s.cost_median)} med</span>
             </div>
+            {#if s.cost_credits != null}
+              <div class="flex items-center gap-1" title={`Estimated spend on usage credits since the weekly limit was hit (${s.credits_since?.slice(0, 16).replace('T', ' ')}), from local transcripts at list price; credit balance is not available`}>
+                <Coins size={12} class="shrink-0 text-busy" />
+                <span class="text-busy">{usd(s.cost_credits)}</span>
+                <span class="text-mute">credits</span>
+              </div>
+            {/if}
+            {#if s.cost_month != null}
+              <div class="flex items-center gap-1" title="Estimated cost this month so far (local transcripts, list price)">
+                <Coins size={12} class="shrink-0 text-mute" />
+                <span>{usd(s.cost_month)}</span>
+                <span class="text-mute">month</span>
+              </div>
+            {/if}
             <div class="flex items-center gap-1" title="Compactions today">
               <Layers size={12} class="shrink-0 text-mute" />
               <span class={TONE[compactLevel(s)]}>{s.compactions_day ?? '–'}</span>

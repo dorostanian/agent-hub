@@ -40,6 +40,25 @@ def test_collect(tmp_path):
     assert (s["turns"], s["tools_per_turn_p90"], s["turns_over_6"]) == (1, 3, 0)
 
 
+def test_collect_month_and_credits(tmp_path):
+    now = datetime(2026, 11, 3, 12)
+    write_home(tmp_path, now)
+    hit = now - timedelta(hours=1)
+    reset = (now + timedelta(days=2)).timestamp()
+    history = tmp_path / "usage-history.json"
+    samples = [[(now - timedelta(days=1)).timestamp(), 100, reset - 7 * 86400]]  # older window
+    samples += [[(now - timedelta(days=1)).timestamp(), 97, reset], [hit.timestamp(), 100, reset]]
+    history.write_text(json.dumps({"samples": samples}))
+    s = usage_stats.collect(tmp_path, now, history=history)
+    # Nov 1 and 2 at $10, today $50; the $50 message (now) is after the limit was hit
+    assert s["cost_month"] == 70.0 and s["cost_credits"] == 50.0
+    assert s["credits_since"] == hit.isoformat()
+    samples[-1][1] = 99  # back under the limit: no credits
+    history.write_text(json.dumps({"samples": samples}))
+    s = usage_stats.collect(tmp_path, now, history=history)
+    assert s["credits_since"] is None and s["cost_credits"] is None
+
+
 def test_collect_empty_home(tmp_path):
     s = usage_stats.collect(tmp_path)
     assert s["cost_day"] == 0 and s["compactions_day"] is None and s["turns"] == 0
@@ -60,7 +79,8 @@ def test_push_system_sends_usage_stats(tmp_path, monkeypatch):
     node.cfg.claude_projects = tmp_path / ".claude/projects"
     calls = []
     real = usage_stats.collect
-    monkeypatch.setattr(usage_stats, "collect", lambda home: calls.append(home) or real(home))
+    collect = lambda home, **kw: calls.append(home) or real(home, **kw)  # noqa: E731
+    monkeypatch.setattr(usage_stats, "collect", collect)
     asyncio.run(node.push_system())
     asyncio.run(node.push_system())  # cached for 10 minutes
     assert "usage_stats" not in seen[0] and calls == [tmp_path]

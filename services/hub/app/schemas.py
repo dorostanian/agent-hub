@@ -242,10 +242,14 @@ class AgentHookIn(BaseModel):
 
 class UsageStatsIn(BaseModel):
     """Node usage stats (node/usage_stats.py): estimated USD cost today and median of the prior
-    days, compactions in 24h (None: no compact log), spawns per hour and tool calls per turn."""
+    days, this month so far and on usage credits since the weekly limit (None: under it),
+    compactions in 24h (None: no compact log), spawns per hour and tool calls per turn."""
 
     cost_day: float = Field(0, ge=0)
     cost_median: float = Field(0, ge=0)
+    cost_month: float = Field(0, ge=0)
+    credits_since: str | None = Field(None, max_length=40)
+    cost_credits: float | None = Field(None, ge=0)
     compactions_day: int | None = Field(None, ge=0)
     spawns_hour: int = Field(0, ge=0)
     spawns_hour_max: int = Field(0, ge=0)

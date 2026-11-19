@@ -1746,7 +1746,11 @@ class Node:
         if projects and time.monotonic() - self.usage_stats_at >= USAGE_STATS_SECONDS:
             self.usage_stats_at = time.monotonic()
             try:
-                self.stats = await asyncio.to_thread(usage_stats.collect, projects.parent.parent)
+                usage = self.cfg.usage_file
+                history = usage and usage.with_name("usage-history.json")
+                self.stats = await asyncio.to_thread(
+                    usage_stats.collect, projects.parent.parent, history=history
+                )
             except Exception as e:  # a bad transcript must not stop the system push
                 log.warning("usage stats: %s", e)
         return self.stats

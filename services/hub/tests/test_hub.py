@@ -574,6 +574,7 @@ def test_node_usage_stats_sent_with_the_system_stats(client):
     client.post(f"{N}/register", json={})
     stats = {"cost_day": 50.0, "cost_median": 10.0, "compactions_day": None, "spawns_hour": 3}
     stats |= {"spawns_hour_max": 6, "tools_per_turn_p90": 2, "turns": 4, "turns_over_6": 0}
+    stats |= {"cost_month": 120.0, "credits_since": "2026-11-17T09:00:00", "cost_credits": 30.0}
     stats["at"] = "2026-11-17T12:00:00"
     body = {"cpu": 1.0, "mem": 2.0, "usage_stats": stats}
     assert client.put(f"{N}/system", json=body).status_code == 200

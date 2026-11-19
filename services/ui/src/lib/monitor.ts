@@ -10,6 +10,10 @@ export const TOOLS_P90 = 2;
 export type UsageStats = {
   cost_day: number;
   cost_median: number;
+  /** Month so far; spend on usage credits since the weekly limit hit 100% (null: under it). */
+  cost_month?: number;
+  credits_since?: string | null;
+  cost_credits?: number | null;
   compactions_day: number | null;
   spawns_hour: number;
   spawns_hour_max: number;
