@@ -182,11 +182,13 @@
    * the first one (a voice note recorded with them replies to it). */
   function sendAttachments(): Promise<number | null> {
     const t = text.trim();
-    const p = photos.length ? sendPhotos(photos.map((x) => x.file), t) : null;
-    const d = docs.length ? sendFiles(docs, photos.length ? '' : t) : null;
+    const run = { ...pick };
+    const p = photos.length ? sendPhotos(photos.map((x) => x.file), t, run) : null;
+    const d = docs.length ? sendFiles(docs, photos.length ? '' : t, run) : null;
     photos = [];
     docs = [];
     text = '';
+    resetPick();
     return p ?? d ?? Promise.resolve(null);
   }
 
@@ -208,6 +210,10 @@
     }
     send(t, { ...pick });
     text = '';
+    resetPick();
+  }
+
+  function resetPick() {
     pick = { model: '', effort: '' };
     runOpen = false;
   }
@@ -302,7 +308,11 @@
         const cancelled = discard;
         releaseMic();
         const v = verdict(Date.now() - t0, blob.size, cancelled);
-        if (v === 'send') sendVoice(blob, photos.length || docs.length ? sendAttachments() : undefined);
+        if (v === 'send') {
+          const run = { ...pick };
+          sendVoice(blob, photos.length || docs.length ? sendAttachments() : undefined, run);
+          resetPick();
+        }
         else if (v === 'too-short') toast('Too short, record a little longer');
         else if (v === 'empty') toast('No audio was captured, try again');
       };
@@ -406,7 +416,7 @@
 
     {#if runOpen}
       <div class="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-line bg-raised px-2.5 py-1.5 text-[11px]">
-        {#each [['Model', 'model', MODELS], ['Effort', 'effort', LEVELS]] as [label, k, opts] (k)}
+        {#each [['Subagent model', 'model', MODELS], ['Effort', 'effort', LEVELS]] as [label, k, opts] (k)}
           <div class="flex items-center gap-1">
             <span class="text-mute">{label}</span>
             {#each opts as o (o)}

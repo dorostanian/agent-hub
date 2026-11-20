@@ -10,6 +10,7 @@ import httpx
 
 from node import agent_hook
 from node.config import Config
+from node.formatting import format_inbound
 from node.main import Node
 
 JOBS = {"[scheduled] mail-watch": {"model": "sonnet", "effort": "medium"}}
@@ -374,6 +375,13 @@ def test_request_tags_win_until_the_next_prompt(tmp_path):
     assert agent_hook.request_run(line) == {"model": "fable", "effort": "low"}
     assert agent_hook.request_run("[web] [#w7] say [model opus]") == {}
     assert agent_hook.request_run("[scheduled] x [model opus]") == {}
+    # the node puts the run tags first: a bracketed thread title or context cannot hide them
+    msg = {"id": 7, "text": "go", "thread": {"id": 3, "title": "Fix [x]"}, "run": {"model": "opus"}}
+    msg["context"] = "[context t3: note: see [w5] ↵ me 09:58: [link] here] "
+    msg["run"]["effort"] = "high"
+    bracketed = "[web] " + format_inbound(msg)
+    assert bracketed.startswith("[web] [#w7] [model opus] [effort high] [thread t3: Fix [x]]")
+    assert agent_hook.request_run(bracketed) == {"model": "opus", "effort": "high"}
     run({"hook_event_name": "UserPromptSubmit", "prompt": line})
     out = run(call("Agent", **spawn(model="opus", effort="high")))
     assert out["hookSpecificOutput"]["updatedInput"] == spawn(model="fable", effort="low")

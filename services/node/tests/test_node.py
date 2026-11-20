@@ -194,7 +194,7 @@ def test_format_inbound():
     assert format_inbound({"id": 8, "kind": "select", "text": "a, b"}) == "[#w8] [select] a, b"
     assert format_inbound({"id": 9, "kind": "voice", "text": "hi"}) == "[#w9] [voice] hi"
     tagged = {"id": 3, "text": "go", "thread": {"id": 2, "title": "X"}, "run": {"effort": "high"}}
-    assert format_inbound(tagged) == "[#w3] [thread t2: X] [effort high] go"
+    assert format_inbound(tagged) == "[#w3] [effort high] [thread t2: X] go"
     both = {"id": 4, "text": "go", "run": {"model": "opus", "effort": "low"}}
     assert format_inbound(both) == "[#w4] [model opus] [effort low] go"
     long = format_inbound({"id": 1, "text": "x", "reply_to": 2, "reply_text": "y" * 500})
@@ -2516,6 +2516,10 @@ def test_long_messages_go_to_a_file(tmp_path):
     assert line.endswith(f"[item] [reply] {code} [re: VAT] [reply to #w9640: {'y' * 300}]")
     assert node.shorten(line).startswith("[web] [#w9643] (long message, ")
     assert (tmp_path / "long" / "w9643.txt").read_text() == line
+    # the composer's run tags stay on the short line, so the hook still reads the pick
+    run = {"id": 9650, "text": "z" * 2000, "thread": TAX, "run": {"model": "opus", "effort": "low"}}
+    short = node.shorten("[web] " + format_inbound(run))
+    assert short.startswith("[web] [#w9650] [model opus] [effort low] (long message, ")
 
 
 TAX = {"id": 3, "title": "Tax return"}
@@ -2525,6 +2529,10 @@ def test_format_inbound_thread_tags(tmp_path):
     assert (
         format_inbound({"id": 12, "text": "hi", "thread": TAX})
         == "[#w12] [thread t3: Tax return] hi"
+    )
+    run = {"model": "opus", "effort": "high"}
+    assert format_inbound({"id": 12, "text": "hi", "thread": TAX, "run": run}) == (
+        "[#w12] [model opus] [effort high] [thread t3: Tax return] hi"
     )
     picks = [{"id": 5, "title": "Hub threads"}, TAX]
     line = format_inbound({"id": 12, "text": "hi", "threads": picks})

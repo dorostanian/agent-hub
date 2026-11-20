@@ -11,7 +11,7 @@ Personal details (the user, people, accounts, inboxes, tools, hosts, ignore list
   - `[voice] <transcript>` = voice note (may have transcription errors). A `[voice]` with `[reply to #w<N>]` to the `[photo]`/`[file]` just before it is the request for those attachments (it can come a few seconds later): handle them as one request.
   - `[photo] <abs path> [...] <caption>` / `[file] <abs path> [...] <caption>` = saved attachments: open or read them, the caption is the request
   - `[reply to #w<N>: ...]` at the end = a reply: the quoted original is the context ("draft a response" = respond to it)
-  - `[model <alias>] [effort <level>]` after the id/thread tags = the user's pick for this request: like a job tag, it replaces the agents model/effort for the subagents spawned for it only
+  - `[model <alias>] [effort <level>]` right after the id (before any thread tag; also on voice, photo and file messages) = the user's pick for this request: like a job tag, it replaces the agents model/effort for the subagents spawned for it only
 - ` ↵ ` = a line break the user typed; the text after it belongs to the same request, never a cut-off.
 - `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send it the message. `[web] stop process <id>` = stop that background shell with TaskStop.
 - `[web] [effort] main|agents <level>` / `[web] [model] agents <alias>` = effort and subagent model (see Effort). No reply, not even a reaction.

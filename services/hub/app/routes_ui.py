@@ -82,7 +82,9 @@ from .schemas import (
     PrefsIn,
     ReadIn,
     RenameIn,
+    RunEffort,
     RunIn,
+    RunModel,
     SendIn,
     StatusDismissIn,
     StatusReplyIn,
@@ -318,6 +320,8 @@ async def voice(
     file: UploadFile = File(...),
     reply_to: int | None = Form(None),
     thread_id: int | None = Form(None),
+    model: RunModel | None = Form(None),
+    effort: RunEffort | None = Form(None),
     s: Session = Depends(get_db),
 ):
     h = get_host(s, name)
@@ -325,7 +329,16 @@ async def voice(
         own_thread(s, h, thread_id)
     url = save_media(request, file)
     m = user_message(
-        request, s, h, "voice", "", reply_to, audio_url=url, thread_id=thread_id, sort=True
+        request,
+        s,
+        h,
+        "voice",
+        "",
+        reply_to,
+        audio_url=url,
+        thread_id=thread_id,
+        sort=True,
+        run={"model": model, "effort": effort},
     )
     return msg_json(m, h.name)
 
@@ -338,6 +351,8 @@ async def photos(
     text: str = Form(""),
     reply_to: int | None = Form(None),
     thread_id: int | None = Form(None),
+    model: RunModel | None = Form(None),
+    effort: RunEffort | None = Form(None),
     s: Session = Depends(get_db),
 ):
     h = get_host(s, name)
@@ -361,7 +376,16 @@ async def photos(
         (media / fname).write_bytes(data)
         urls.append(f"/media/{fname}")
     m = user_message(
-        request, s, h, "photo", text.strip(), reply_to, images=urls, thread_id=thread_id, sort=True
+        request,
+        s,
+        h,
+        "photo",
+        text.strip(),
+        reply_to,
+        images=urls,
+        thread_id=thread_id,
+        sort=True,
+        run={"model": model, "effort": effort},
     )
     return msg_json(m, h.name)
 
@@ -374,6 +398,8 @@ async def attach_files(
     text: str = Form(""),
     reply_to: int | None = Form(None),
     thread_id: int | None = Form(None),
+    model: RunModel | None = Form(None),
+    effort: RunEffort | None = Form(None),
     s: Session = Depends(get_db),
 ):
     """Files from the composer (any type); the node saves them for the assistant."""
@@ -385,7 +411,16 @@ async def attach_files(
     blobs = [(f, read_file(f)) for f in files]
     saved = [save_file(request, f, data) for f, data in blobs]
     m = user_message(
-        request, s, h, "file", text.strip(), reply_to, files=saved, thread_id=thread_id, sort=True
+        request,
+        s,
+        h,
+        "file",
+        text.strip(),
+        reply_to,
+        files=saved,
+        thread_id=thread_id,
+        sort=True,
+        run={"model": model, "effort": effort},
     )
     return msg_json(m, h.name)
 

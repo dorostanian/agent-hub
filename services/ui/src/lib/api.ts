@@ -49,28 +49,34 @@ export const api = {
   // model / effort: the composer's picks for this request's subagents, null = the Subagents setting
   send: (host: string, text: string, reply_to?: number | null, thread_id?: number | null, run?: Run) =>
     req<Msg>('POST', `${h(host)}/messages`, { text, reply_to, thread_id, model: run?.model || null, effort: run?.effort || null }),
-  voice: (host: string, blob: Blob, reply_to?: number | null, thread_id?: number | null) => {
+  voice: (host: string, blob: Blob, reply_to?: number | null, thread_id?: number | null, run?: Run) => {
     const fd = new FormData();
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
     fd.append('file', blob, `voice.${ext}`);
     if (reply_to) fd.append('reply_to', String(reply_to));
     if (thread_id) fd.append('thread_id', String(thread_id));
+    if (run?.model) fd.append('model', run.model);
+    if (run?.effort) fd.append('effort', run.effort);
     return req<Msg>('POST', `${h(host)}/voice`, fd);
   },
-  photos: (host: string, files: File[], text: string, reply_to?: number | null, thread_id?: number | null) => {
+  photos: (host: string, files: File[], text: string, reply_to?: number | null, thread_id?: number | null, run?: Run) => {
     const fd = new FormData();
     files.forEach((f) => fd.append('files', f, f.name || 'photo'));
     fd.append('text', text);
     if (reply_to) fd.append('reply_to', String(reply_to));
     if (thread_id) fd.append('thread_id', String(thread_id));
+    if (run?.model) fd.append('model', run.model);
+    if (run?.effort) fd.append('effort', run.effort);
     return req<Msg>('POST', `${h(host)}/photos`, fd);
   },
-  files: (host: string, files: File[], text: string, reply_to?: number | null, thread_id?: number | null) => {
+  files: (host: string, files: File[], text: string, reply_to?: number | null, thread_id?: number | null, run?: Run) => {
     const fd = new FormData();
     files.forEach((f) => fd.append('files', f, f.name || 'file'));
     fd.append('text', text);
     if (reply_to) fd.append('reply_to', String(reply_to));
     if (thread_id) fd.append('thread_id', String(thread_id));
+    if (run?.model) fd.append('model', run.model);
+    if (run?.effort) fd.append('effort', run.effort);
     return req<Msg>('POST', `${h(host)}/files`, fd);
   },
   // messages of one assistant's chat that contain q, newest first, in every thread

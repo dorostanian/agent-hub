@@ -73,6 +73,25 @@ def test_composer_model_and_effort_go_with_the_message(client):
     assert bad.status_code == 422
 
 
+def test_composer_pick_goes_with_voice_photos_and_files(client):
+    client.post(f"{N}/register", json={})
+    pick = {"model": "sonnet", "effort": "xhigh"}
+    H = "/api/hosts/test-node"
+    client.post(f"{H}/voice", files={"file": ("v.webm", b"\x1aE", "audio/webm")}, data=pick)
+    png = ("a.png", b"\x89PNG", "image/png")
+    client.post(f"{H}/photos", files={"files": png}, data={"text": "cap", **pick})
+    client.post(f"{H}/files", files={"files": ("a.txt", b"hi", "text/plain")}, data=pick)
+    client.post(f"{H}/files", files={"files": ("b.txt", b"hi", "text/plain")})
+    v, p, f, plain = pending(client)
+    assert [d["cmd"] for d in (v, p, f)] == ["voice", "photo", "file"]
+    assert v["run"] == p["run"] == f["run"] == pick
+    assert "run" not in plain
+    bad = client.post(
+        f"{H}/files", files={"files": ("c.txt", b"x", "text/plain")}, data={"model": "gpt"}
+    )
+    assert bad.status_code == 422
+
+
 def test_form_submit_delivered_and_locked(client):
     client.post(f"{N}/register", json={})
     form = {"fields": [{"name": "qty", "type": "number"}, {"name": "ok", "type": "toggle"}]}

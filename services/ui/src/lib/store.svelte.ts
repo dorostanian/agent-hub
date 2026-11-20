@@ -825,18 +825,18 @@ export function send(text: string, run?: Run) {
 
 /** `after`: the attachments sent with this voice note; it goes once they are in, as a reply to
  * them, so the assistant gets the files first and the spoken request right after. */
-export function sendVoice(blob: Blob, after?: Promise<number | null>) {
+export function sendVoice(blob: Blob, after?: Promise<number | null>, run?: Run) {
   const host = store.current;
   if (!host) return;
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
   const thread = threadOf(host);
   const t = optimistic(host, { kind: 'voice', audio_url: URL.createObjectURL(blob), reply_to: reply });
-  const go = async () => api.voice(host, blob, after ? ((await after) ?? reply) : reply, thread);
+  const go = async () => api.voice(host, blob, after ? ((await after) ?? reply) : reply, thread, run);
   settle(host, t.id, go());
 }
 
-export function sendPhotos(files: File[], text: string): Promise<number | null> {
+export function sendPhotos(files: File[], text: string, run?: Run): Promise<number | null> {
   const host = store.current;
   if (!host || !files.length) return Promise.resolve(null);
   const reply = store.replyTo?.id ?? null;
@@ -848,10 +848,10 @@ export function sendPhotos(files: File[], text: string): Promise<number | null> 
     images: files.map((f) => URL.createObjectURL(f)),
     reply_to: reply,
   });
-  return settle(host, t.id, api.photos(host, files, text, reply, threadOf(host)));
+  return settle(host, t.id, api.photos(host, files, text, reply, threadOf(host), run));
 }
 
-export function sendFiles(files: File[], text: string): Promise<number | null> {
+export function sendFiles(files: File[], text: string, run?: Run): Promise<number | null> {
   const host = store.current;
   if (!host || !files.length) return Promise.resolve(null);
   const reply = store.replyTo?.id ?? null;
@@ -863,7 +863,7 @@ export function sendFiles(files: File[], text: string): Promise<number | null> {
     files: files.map((f) => ({ url: URL.createObjectURL(f), name: f.name, size: f.size, type: f.type })),
     reply_to: reply,
   });
-  return settle(host, t.id, api.files(host, files, text, reply, threadOf(host)));
+  return settle(host, t.id, api.files(host, files, text, reply, threadOf(host), run));
 }
 
 export async function runCommand(cmd: Command, args?: string) {

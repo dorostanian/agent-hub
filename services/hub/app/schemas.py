@@ -40,14 +40,18 @@ class Links(BaseModel):
     links: list[LinkIn] = Field(max_length=50)
 
 
+RunModel = Literal["haiku", "sonnet", "opus", "fable"]
+RunEffort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
 class SendIn(BaseModel):
     text: str = Field(min_length=1)
     reply_to: int | None = None
     # sent from a thread tab: the message lands in that thread
     thread_id: int | None = None
     # the composer's picks for this request's subagents; None = the Subagents setting
-    model: Literal["haiku", "sonnet", "opus", "fable"] | None = None
-    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    model: RunModel | None = None
+    effort: RunEffort | None = None
 
 
 class ThreadIn(BaseModel):

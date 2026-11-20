@@ -68,6 +68,7 @@ CONFIRM_SECONDS = 4.0
 CONFIRM_POLL = 0.25
 DELIVERY_RETRIES = 1
 TAG = re.compile(r"\[#[wp]\d+\]")
+RUN_TAG = re.compile(r"\s*\[(?:model|effort) [^\[\]]*\]")
 # Longer messages go to a file and the pane gets one short line pointing at it: the agent CLI
 # folds a long typed message into a paste, and the delivery check then never finds it.
 LONG_CHARS = 1000
@@ -438,6 +439,9 @@ class Node:
             return text
         m = TAG.search(text)
         head = text[: m.end()] if m else text[:60]
+        if m:  # keep the composer's leading run tags: the hook reads them from this line
+            while r := RUN_TAG.match(text, len(head)):
+                head = text[: r.end()].rstrip()
         name = m.group(0)[2:-1] if m else datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
         path = self.cfg.photo_dir.parent / "long" / f"{name}.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
