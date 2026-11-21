@@ -9,9 +9,9 @@ from alembic import command
 from alembic.config import Config
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import sessionmaker
 
 from . import (
@@ -173,8 +173,14 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.include_router(routes_secrets.router)
     app.mount("/media", MediaFiles(directory=data / "media"), name="media")
 
+    # failover standby polls this every 10 s: ok only while the DB answers
     @app.get("/healthz")
-    async def healthz():
+    def healthz():
+        try:
+            with app.state.Session() as s:
+                s.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse({"ok": False}, 503)
         return {"ok": True}
 
     # no session: the script holds no secrets, and Guard still limits it to the allowed hosts

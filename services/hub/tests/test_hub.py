@@ -672,3 +672,14 @@ def test_render_keeps_openui_block():
     assert "onclick" not in html
     assert "evil" not in render('<b>a</b><pre class="evil">a</pre><script>x</script>')
     assert render("```py\nx\n```") == "<pre>x</pre>"
+
+
+def test_healthz_reports_db_down(app, anon):
+    assert anon.get("/healthz").json() == {"ok": True}
+
+    def broken():
+        raise RuntimeError("db gone")
+
+    app.state.Session = broken
+    r = anon.get("/healthz")
+    assert r.status_code == 503 and r.json() == {"ok": False}
