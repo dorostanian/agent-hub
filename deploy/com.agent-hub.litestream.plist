@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Streams the hub SQLite DB to Cloudflare R2 with Litestream (deploy/litestream-run.sh).
+  R2 credentials come from the login Keychain (service agent-hub-litestream).
+  Replace __REPO__ and __HOME__, then:
+    cp deploy/com.agent-hub.litestream.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.litestream.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agent-hub.litestream</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/deploy/litestream-run.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/agent-hub/litestream.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/agent-hub/litestream.log</string>
+</dict>
+</plist>
