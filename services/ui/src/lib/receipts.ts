@@ -51,7 +51,9 @@ export const shownReactions = (m: ReceiptMsg) =>
 const UNCONFIRMED = /^⚠️ #[wp]\d+ may not have reached the assistant$/;
 
 type ReplyMsg = { direction: string; kind: string; reply_to: number | null; text?: string };
-const isAnswer = (m: ReplyMsg) => m.direction === 'out' && m.kind !== 'peer' && !!m.reply_to && !UNCONFIRMED.test(m.text ?? '');
+// hub notices (the busy receipt, a worker's progress line, the pickup watchdog) are no answer
+const isAnswer = (m: ReplyMsg) =>
+  m.direction === 'out' && m.kind !== 'peer' && m.kind !== 'notice' && !!m.reply_to && !UNCONFIRMED.test(m.text ?? '');
 
 /** Ids of user messages the assistant replied to. */
 export function answeredIds(list: ReplyMsg[]) {

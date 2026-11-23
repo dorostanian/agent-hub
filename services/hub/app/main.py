@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import sessionmaker
 
 from . import (
+    pickup,
     routes_auth,
     routes_node,
     routes_push,
@@ -92,13 +93,15 @@ def migrate(db_url: str) -> None:
 
 
 async def watchdog(app: FastAPI, every: float = 20) -> None:
-    """Publish online/offline flips and push an alert when a node goes quiet."""
+    """Publish online/offline flips and push an alert when a node goes quiet; end a busy
+    session's turn when the user's message waits unpicked (pickup.check)."""
     last: dict[str, bool] = {}
     while True:
         await asyncio.sleep(every)
         with app.state.Session() as s:
             routes_root.expire(app, s)
             routes_secrets.sweep(app, s)
+            pickup.check(app, s)
             for h in s.scalars(select(Host)):
                 info = host_json(s, app.state.broker, h)
                 was = last.get(h.name)

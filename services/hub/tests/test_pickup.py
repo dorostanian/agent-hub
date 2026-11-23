@@ -1,0 +1,106 @@
+from datetime import timedelta
+
+from app import pickup
+from app.core import now
+from app.models import Message
+
+N = "/api/nodes/test-node"
+H = "/api/hosts/test-node"
+
+
+def busy(client, state="busy"):
+    client.post(f"{N}/register", json={})
+    client.post(f"{N}/state", json={"master_state": state})
+
+
+def notices(client, mid):
+    return [
+        m
+        for m in client.get(f"{H}/messages").json()
+        if m["kind"] == "notice" and m["reply_to"] == mid
+    ]
+
+
+def age_seen(app, mid, seconds):
+    with app.state.Session() as s:
+        m = s.get(Message, mid)
+        m.seen_at = now() - timedelta(seconds=seconds)
+        s.commit()
+
+
+def test_receipt_when_the_session_is_busy(client):
+    busy(client)
+    m = client.post(f"{H}/messages", json={"text": "status?"}).json()
+    [n] = notices(client, m["id"])
+    assert n["text"] == pickup.RECEIPT and n["thread_id"] == m["thread_id"]
+    # the receipt is no answer: "Go to answer" stays empty
+    assert client.get(f"/api/messages/{m['id']}/replies").json() == []
+
+
+def test_receipt_while_compacting_but_not_when_idle_or_for_taps(client):
+    busy(client, "compacting")
+    m = client.post(f"{H}/messages", json={"text": "x"}).json()
+    assert len(notices(client, m["id"])) == 1
+    client.post(f"{N}/state", json={"master_state": "idle"})
+    m = client.post(f"{H}/messages", json={"text": "y"}).json()
+    assert notices(client, m["id"]) == []
+
+
+def test_watchdog_ends_the_turn_for_a_message_nobody_picked_up(client, app):
+    busy(client)
+    m = client.post(f"{H}/messages", json={"text": "hello?"}).json()
+    client.get(f"{N}/pending")  # the deliver command
+    client.post(f"{N}/messages/{m['id']}/seen")
+    with app.state.Session() as s:
+        assert pickup.check(app, s) == []  # seen just now
+    age_seen(app, m["id"], 61)
+    with app.state.Session() as s:
+        assert pickup.check(app, s) == [m["id"]]
+    texts = [n["text"] for n in notices(client, m["id"])]
+    assert texts == [pickup.RECEIPT, pickup.STUCK]
+    [d] = [d for d in client.get(f"{N}/pending").json() if d["cmd"] == "unstick"]
+    assert d["ids"] == [m["id"]] and d["ttl"] == pickup.UNSTICK_TTL
+    # once only
+    with app.state.Session() as s:
+        assert pickup.check(app, s) == []
+
+
+def test_watchdog_leaves_picked_up_idle_and_old_messages_alone(client, app):
+    busy(client)
+    reacted = client.post(f"{H}/messages", json={"text": "a"}).json()
+    replied = client.post(f"{H}/messages", json={"text": "b"}).json()
+    worked = client.post(f"{H}/messages", json={"text": "c"}).json()
+    old = client.post(f"{H}/messages", json={"text": "d"}).json()
+    client.post(f"{N}/react", json={"id": reacted["id"], "emoji": "👀"})
+    client.post(f"{N}/messages", json={"html": "on it", "reply_to": replied["id"]})
+    client.post(f"{N}/messages/{worked['id']}/progress", json={"text": "tests pass"})
+    for m in (reacted, replied, worked, old):
+        age_seen(app, m["id"], 120)
+    with app.state.Session() as s:
+        o = s.get(Message, old["id"])
+        o.created_at = now() - pickup.PICKUP_WINDOW - timedelta(minutes=1)
+        s.commit()
+        assert pickup.check(app, s) == []
+    # not seen yet (never typed in): the node's own alert covers it
+    m = client.post(f"{H}/messages", json={"text": "e"}).json()
+    with app.state.Session() as s:
+        assert pickup.check(app, s) == []
+    client.post(f"{N}/messages/{m['id']}/seen")
+    age_seen(app, m["id"], 120)
+    client.post(f"{N}/state", json={"master_state": "idle"})
+    with app.state.Session() as s:
+        assert pickup.check(app, s) == []
+
+
+def test_progress_line_from_a_worker(client):
+    busy(client, "idle")
+    m = client.post(f"{H}/messages", json={"text": "fix it"}).json()
+    r = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "tests <pass>\n next: push"})
+    n = r.json()
+    assert r.status_code == 200 and n["kind"] == "notice" and n["reply_to"] == m["id"]
+    assert n["text"] == "⏳ tests &lt;pass&gt; next: push"
+    assert n["thread_id"] == m["thread_id"]
+    # only this node's messages
+    client.post("/api/nodes/other/register", json={})
+    r = client.post(f"/api/nodes/other/messages/{m['id']}/progress", json={"text": "x"})
+    assert r.status_code == 404

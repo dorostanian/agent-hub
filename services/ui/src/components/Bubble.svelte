@@ -158,8 +158,8 @@
         <span class="shrink-0 text-[10px] opacity-80">{m.action ? relTime(m.created_at, store.minute) : clock(m.created_at)}</span>
       </button>
     {:else if m.kind === 'notice'}
-      <!-- the hub's note that the assistant sorted a message of the user out of the Inbox: the
-           thread and the reply are refs, a tap opens them -->
+      <!-- a hub note: the assistant sorted a message of the user out of the Inbox (the thread
+           and the reply are refs, a tap opens them), a busy receipt, a worker's progress line -->
       <div class="flex max-w-full min-w-0 items-start gap-1.5 rounded-lg bg-line/25 px-2.5 py-1 text-[11.5px] text-mute" data-notice>
         <CornerDownRight size={12} class="mt-0.5 shrink-0 text-accent/70" />
         <div class="rich min-w-0" use:enhance={refOpts(m.host)}>{@html body}</div>

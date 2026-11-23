@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from . import auth
 from .auth import check_session
 from .core import (
+    NOTICE,
     add_checks,
     add_pin,
     archive_messages,
@@ -727,7 +728,7 @@ async def replies(mid: int, s: Session = Depends(get_db)):
         Message.host_id == m.host_id,
         Message.reply_to == m.id,
         Message.direction == "out",
-        Message.kind != "peer",
+        Message.kind.not_in(("peer", NOTICE)),
     )
     rows = s.scalars(q.order_by(Message.id))
     alert = " may not have reached the assistant"

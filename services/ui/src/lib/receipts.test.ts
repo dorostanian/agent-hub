@@ -39,6 +39,7 @@ test('answered ids come from assistant replies', () => {
     { direction: 'out', kind: 'text', reply_to: 3 },
     { direction: 'out', kind: 'peer', reply_to: 4 },
     { direction: 'out', kind: 'text', reply_to: 5, text: '⚠️ #w5 may not have reached the assistant' },
+    { direction: 'out', kind: 'notice', reply_to: 6, text: '📥 Received, queued' },
   ];
   assert.deepEqual([...answeredIds(list)], [3]);
 });

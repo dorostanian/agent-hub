@@ -970,6 +970,9 @@ def user_message(
         line = (deliver or text).replace("{mid}", str(m.id))
         payload = {"cmd": "deliver", "id": m.id, "kind": kind, "text": line, **ctx}
         enqueue(request, s, h, payload)
+    from .pickup import receipt  # pickup imports core
+
+    receipt(request.app, s, h, m)
     return m
 
 
