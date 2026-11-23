@@ -64,6 +64,11 @@ def start_argv(command: str) -> list[str]:
     parts = shlex.split(command)
     if len(parts) == 1 and " " in parts[0]:
         parts = shlex.split(parts[0])
+    if parts and Path(parts[0]).name == "assistant-wait-ports":
+        # `assistant-wait-ports 8080 8002; claude ...` (assistant-session): shlex.join would quote
+        # the `;` and make the agent's command line arguments of the wait script
+        end = next((i for i, p in enumerate(parts) if p.endswith(";")), -1)
+        parts = parts[end + 1 :]
     return parts
 
 

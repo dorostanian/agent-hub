@@ -2010,6 +2010,16 @@ BOOT = (
 )
 
 
+def test_start_argv_drops_the_wait_ports_prefix():
+    wait = "/a/assistant-wait-ports 8080 8002"
+    want = ["claude", "--model", "opus", "--resume", "abc-1", restart.PROMPT]
+    argv = restart.start_argv(f'"{wait}; claude --model opus boot"')
+    assert restart.resume_argv(argv, "abc-1") == want
+    # a command line already broken by an earlier restart
+    broken = restart.start_argv(shlex.join(shlex.split(f"{wait}; claude --model opus boot")))
+    assert restart.resume_argv(broken, "abc-1") == want
+
+
 def test_resume_argv_keeps_flags_and_drops_the_boot_prompt():
     argv = restart.start_argv(BOOT)
     assert argv[-1].startswith("Read rules.md")
