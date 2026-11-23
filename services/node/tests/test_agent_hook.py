@@ -416,3 +416,59 @@ def test_rules_reads_are_not_counted(tmp_path):
     assert run(call("Read", file_path="/y")) is None
     assert run(call("Read", file_path="/a/assistant/rules.md")) is None  # still free
     assert run(call("Read", file_path="/z")) is not None
+
+
+def spawns(directory) -> list[dict]:
+    path = directory / agent_hook.SPAWNS_FILE
+    return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_each_spawn_logs_one_line(tmp_path, monkeypatch):
+    agent_hook.save(tmp_path, "opus", "high")
+    agent_hook.handle(call("Agent", **spawn(model="haiku", effort="low")), tmp_path, 50)
+    agent_hook.handle(call("Bash", command="ls"), tmp_path)
+    agent_hook.handle(call("Agent", **spawn(model="opus", effort="high")), tmp_path, 60)
+    assert spawns(tmp_path) == [
+        {"ts": 50, "word": "Fix", "model": "haiku", "effort": "low", "new_model": "opus"}
+        | {"new_effort": "high", "source": "settings"},
+        {"ts": 60, "word": "Fix", "model": "opus", "effort": "high", "new_model": "opus"}
+        | {"new_effort": "high", "source": "settings"},
+    ]
+    # past the size limit only the last lines stay
+    monkeypatch.setattr(agent_hook, "SPAWNS_BYTES", 10)
+    monkeypatch.setattr(agent_hook, "SPAWNS_KEEP", 2)
+    agent_hook.handle(call("Agent", **spawn()), tmp_path, 70)
+    assert [s["ts"] for s in spawns(tmp_path)] == [60, 70]
+
+
+def test_spawn_log_sources(tmp_path):
+    agent_hook.save(tmp_path, "opus", "high")
+    agent_hook.write_json(tmp_path / agent_hook.JOBS_FILE, JOBS)
+    job = spawn(description="mail-watch run", model="opus", effort="high")
+    agent_hook.handle(call("Agent", **job), tmp_path)
+    light = spawn(description="Sort Inbox", model="haiku", effort="medium")
+    agent_hook.handle(call("Agent", **light), tmp_path)
+    prompt = {"hook_event_name": "UserPromptSubmit", "prompt": "[web] [#w1] [model fable] x"}
+    agent_hook.handle(prompt, tmp_path, main=True)
+    agent_hook.handle(call("Agent", **spawn()), tmp_path, main=True)
+    got = [(s["word"], s["new_model"], s["new_effort"], s["source"]) for s in spawns(tmp_path)]
+    assert got == [
+        ("mail-watch", "sonnet", "medium", "job"),
+        ("Sort", "haiku", "medium", "light"),
+        ("Fix", "fable", "high", "request"),
+    ]
+
+
+def test_denied_spawn_logs_nothing(tmp_path):
+    agent_hook.save(tmp_path, None, "high", 1)
+    agent_hook.handle({"hook_event_name": "SubagentStart", "agent_id": "a"}, tmp_path, 1000)
+    out = agent_hook.handle(call("Agent", **spawn()), tmp_path, 1001)
+    assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert spawns(tmp_path) == []
+
+
+def test_spawn_log_error_keeps_the_spawn(tmp_path):
+    agent_hook.save(tmp_path, "opus", "high")
+    (tmp_path / agent_hook.SPAWNS_FILE).mkdir()  # opening it to append fails
+    out = agent_hook.handle(call("Agent", **spawn(effort="low")), tmp_path)
+    assert out and out["hookSpecificOutput"]["updatedInput"] == spawn(model="opus", effort="high")

@@ -65,6 +65,9 @@ HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n((?:.*?\n)?)[ \t]*\2[ 
 CAT_HEREDOC = re.compile(r"\"\$\(\s*cat\s+\x00\s*\)\"")
 REQUEST_FILE = "request-run.json"
 LEAD_TAG = re.compile(r"\s*\[([^\[\]]*)\]")
+SPAWNS_FILE = "spawns.jsonl"  # one line per Agent spawn: model and effort before and after
+SPAWNS_KEEP = 2000
+SPAWNS_BYTES = 600_000  # trim only past this size, so most spawns only append
 
 
 def read_json(path: Path) -> dict:
@@ -187,6 +190,41 @@ def rewrite(
     elif have_subagents:
         out.pop("model", None)  # default: the subagent runs on the default model
     return out if out != tool_input else None
+
+
+def log_spawn(
+    directory: Path, tool_input: dict, out: dict | None, jobs: dict, request: dict, now: float
+) -> None:
+    """Append one line per spawn to SPAWNS_FILE (trimmed to the last SPAWNS_KEEP lines once it
+    passes SPAWNS_BYTES). A write error never touches the spawn."""
+    after = tool_input if out is None else out
+    if tool_input.get("subagent_type") == "fork" or light_job(tool_input):
+        source = "light"
+    elif request.get("model") or request.get("effort"):
+        source = "request"
+    elif job_settings(tool_input, jobs):
+        source = "job"
+    else:
+        source = "settings"
+    words = str(tool_input.get("description") or "").split(maxsplit=1)
+    line = {
+        "ts": int(now),
+        "word": words[0] if words else "",
+        "model": tool_input.get("model"),
+        "effort": tool_input.get("effort"),
+        "new_model": after.get("model"),
+        "new_effort": after.get("effort"),
+        "source": source,
+    }
+    path = directory / SPAWNS_FILE
+    try:
+        with path.open("a") as f:
+            f.write(json.dumps(line) + "\n")
+        if path.stat().st_size > SPAWNS_BYTES:
+            lines = path.read_text().splitlines(keepends=True)[-SPAWNS_KEEP:]
+            path.write_text("".join(lines))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def running(directory: Path, now: float) -> dict:
@@ -360,7 +398,9 @@ def handle(
     if blocked := deny(subagents, directory, now):
         return blocked
     request = read_json(directory / REQUEST_FILE) if main else {}
-    out = rewrite(event["tool_input"], subagents, read_json(directory / JOBS_FILE), request)
+    jobs = read_json(directory / JOBS_FILE)
+    out = rewrite(event["tool_input"], subagents, jobs, request)
+    log_spawn(directory, event["tool_input"], out, jobs, request, now)
     if out is None:
         return None
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": out}}
