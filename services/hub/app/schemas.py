@@ -574,6 +574,10 @@ class TranscriptIn(BaseModel):
     text: str
 
 
+class ProgressIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
 class ReactIn(BaseModel):
     id: int
     emoji: str = Field(min_length=1, max_length=16)

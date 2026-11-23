@@ -3434,3 +3434,53 @@ def test_with_flags_replaces_old_values_also_in_a_shell_wrapper():
     assert restart.flag_value(wrapped, "--model") == "claude-opus-5-5"
     assert restart.flag_value(wrapped, "--effort") == "high"
     assert restart.with_flags(argv, {}) == argv
+
+
+def test_unstick_ends_the_turn_and_submits_the_waiting_message(typed, monkeypatch):
+    """#w32168 item 5: the hub saw #w40 wait 60 s behind a busy turn."""
+    node, keys = typed["node"], []
+    monkeypatch.setattr("node.main.UNSTICK_SETTLE", 0)
+    monkeypatch.setattr("node.tmux.interrupt", lambda target: keys.append("Escape"))
+    # the interrupt put the queued message back in the input box
+    monkeypatch.setattr("node.tmux.capture", lambda t: "x\n────\n❯ [web] [#w40] hello?\n────")
+    asyncio.run(node.handle({"cmd": "unstick", "ids": [40]}))
+    assert keys == ["Escape"] and typed["keys"] == ["Enter"]
+    [line] = typed["typed"]
+    assert line.startswith("[web] [watchdog] turn ended: #w40 waited over 60 s")
+
+
+def test_unstick_leaves_the_input_box_alone_without_the_message(typed, monkeypatch):
+    node = typed["node"]
+    monkeypatch.setattr("node.main.UNSTICK_SETTLE", 0)
+    monkeypatch.setattr("node.tmux.interrupt", lambda target: None)
+    asyncio.run(node.handle({"cmd": "unstick", "ids": [40, 41]}))
+    assert typed["keys"] == []
+    assert "#w40, #w41" in typed["typed"][0]
+
+
+def test_hub_progress_posts_the_line_and_ticks_in_the_requests_thread(monkeypatch, capsys):
+    """#w32168 item 1: a worker reports progress to the hub, not to the main session."""
+    progress = load_script("hub-progress")
+    calls = []
+
+    def post(path, body, timeout=30):
+        calls.append((path, body))
+        if path == "/progress":
+            return {"id": 90, "thread_id": 4}
+        return {"checklist": [{"id": 12, "text": "Fix CI", "status": "done"}]}
+
+    monkeypatch.setattr(progress, "post", post)
+    monkeypatch.setattr(progress.notify, "post", post)
+    assert progress.main(["w32", " tests\n pass, next: push ", "--done", "c12"]) == 0
+    assert calls == [
+        ("/progress", {"id": 32, "text": "tests pass, next: push"}),
+        ("/threads/4/checklist/12", {"status": "done"}),
+    ]
+    out = capsys.readouterr()
+    assert out.out == "90\n" and "t4 checklist: done c12" in out.err
+    calls.clear()
+    progress.main(["32", "step"])
+    assert calls == [("/progress", {"id": 32, "text": "step"})]
+    for bad in (["w32", " "], ["w32", "x", "--done", "w3"]):
+        with pytest.raises(SystemExit):
+            progress.parse(bad)

@@ -108,6 +108,8 @@ MESSAGE_CMDS = ("deliver", "voice", "photo", "file")
 ORDER_WAIT = 5.0
 # seconds after a restart to check that the resumed agent CLI is still running
 RESTART_CHECK = 15
+# unstick: time for the CLI to end the turn after Escape before reading the input box
+UNSTICK_SETTLE = 1.5
 
 
 class RestartIn(BaseModel):
@@ -140,6 +142,11 @@ class ReactIn(BaseModel):
 
 class DoneIn(BaseModel):
     id: int
+
+
+class ProgressIn(BaseModel):
+    id: int
+    text: str
 
 
 class StatusIn(BaseModel):
@@ -1116,6 +1123,8 @@ class Node:
             await self.send(p, *await self.message_line(p))
         elif cmd == "interrupt":
             await asyncio.to_thread(tmux.interrupt, target)
+        elif cmd == "unstick":
+            await self.unstick([int(i) for i in p.get("ids") or []])
         elif cmd == "provider":
             await self.switch_provider(p.get("provider", ""))
         elif cmd == "restart":
@@ -1157,6 +1166,24 @@ class Node:
             self.spawn(self.send({"id": None, "delivery": None}, secret_line(p)))
         else:
             log.warning("unknown command %s", cmd)
+
+    async def unstick(self, ids: list[int]) -> None:
+        """The hub's pickup watchdog: the user's message waited 60 s+ behind a busy turn that
+        never picked it up. End the turn (Escape), submit the message when the interrupt put it
+        back in the input box, and tell the session why, so it answers first and then resumes."""
+        refs = ", ".join(f"#w{i}" for i in ids)
+        if not self.cfg.inbox_log:
+            target = self.cfg.tmux_target
+            await asyncio.to_thread(tmux.interrupt, target)
+            await asyncio.sleep(UNSTICK_SETTLE)
+            box = tmux.input_line(await asyncio.to_thread(self.pane))
+            if any(f"[#w{i}]" in box for i in ids):
+                await asyncio.to_thread(tmux.send_key, target, "Enter")
+        log.info("unstick: turn ended for %s", refs)
+        await self.inject(
+            f"[watchdog] turn ended: {refs} waited over 60 s unanswered. "
+            "Answer it now, then resume the work you were on."
+        )
 
     # root helper (hub-root): allowlisted root commands, each approved in the app
 
@@ -1923,6 +1950,10 @@ class Node:
         @api.post("/done")
         async def done(body: DoneIn):
             return await forward("POST", f"/messages/{body.id}/done")
+
+        @api.post("/progress")
+        async def progress(body: ProgressIn):
+            return await forward("POST", f"/messages/{body.id}/progress", body)
 
         @api.post("/status")
         async def status(body: StatusIn):

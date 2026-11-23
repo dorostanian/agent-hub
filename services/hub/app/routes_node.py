@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from . import auth
+from . import auth, pickup
 from .core import (
     INBOX,
     NOTICE,
@@ -85,6 +85,7 @@ from .schemas import (
     PinEditIn,
     PinIn,
     PinOrderIn,
+    ProgressIn,
     ReactIn,
     RegisterIn,
     StateIn,
@@ -266,6 +267,17 @@ async def seen(name: str, mid: int, request: Request, s: Session = Depends(get_d
     s.commit()
     publish_msg(request, m, h)
     return msg_json(m, h.name)
+
+
+@router.post("/messages/{mid}/progress")
+async def progress(
+    name: str, mid: int, body: ProgressIn, request: Request, s: Session = Depends(get_db)
+):
+    """hub-progress: a worker's one-line progress under the request it works on, posted
+    without waking the main session (a muted notice in the request's thread)."""
+    h = node_host(s, name)
+    m = own_message(s, h, mid)
+    return msg_json(pickup.progress(request.app, s, h, m, body.text), h.name)
 
 
 @router.post("/messages/{mid}/done")
