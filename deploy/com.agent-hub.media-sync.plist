@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Every 60 s: rsyncs hub media to the standby hub (deploy/media-sync.sh, failover phase 1).
+  Needs deploy/.standby (STANDBY, STANDBY_DATA) and ssh key access to the standby.
+  Replace __REPO__ and __HOME__, then:
+    cp deploy/com.agent-hub.media-sync.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-hub.media-sync.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.agent-hub.media-sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO__/deploy/media-sync.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin</string>
+    <key>HOME</key>
+    <string>__HOME__</string>
+  </dict>
+  <key>StartInterval</key>
+  <integer>60</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/agent-hub/media-sync.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/agent-hub/media-sync.log</string>
+</dict>
+</plist>
