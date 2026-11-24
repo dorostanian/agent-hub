@@ -100,7 +100,20 @@ def test_progress_line_from_a_worker(client):
     assert r.status_code == 200 and n["kind"] == "notice" and n["reply_to"] == m["id"]
     assert n["text"] == "⏳ tests &lt;pass&gt; next: push"
     assert n["thread_id"] == m["thread_id"]
+    assert n["worker"] is None  # old callers send no name
     # only this node's messages
     client.post("/api/nodes/other/register", json={})
     r = client.post(f"/api/nodes/other/messages/{m['id']}/progress", json={"text": "x"})
     assert r.status_code == 404
+
+
+def test_progress_line_carries_the_worker_name(client):
+    busy(client, "idle")
+    m = client.post(f"{H}/messages", json={"text": "fix it"}).json()
+    name = "Restart  leanline\n demo " + "x" * 200
+    n = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "a", "name": name}).json()
+    assert n["worker"] == ("Restart leanline demo " + "x" * 200)[:100]
+    assert client.get(f"/api/messages/{m['id']}/thread").json() == {
+        "thread_id": m["thread_id"],
+        "archived": False,
+    }

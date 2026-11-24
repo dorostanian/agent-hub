@@ -240,6 +240,7 @@ def msg_json(m: Message, host_name: str) -> dict:
         "due": iso(m.due),
         "done_at": iso(m.done_at),
         "thread_id": m.thread_id,
+        "worker": m.worker,
     }
 
 

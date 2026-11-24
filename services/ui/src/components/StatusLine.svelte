@@ -1,11 +1,13 @@
 <script lang="ts">
-  // one slim line above the composer, not clickable: Working on, Done today and the master's
-  // last activity sit in the checklist panel, subagents and processes in the header strip
+  // one slim line above the composer: Working on, Done today and the master's last activity sit
+  // in the checklist panel, subagents and processes in the header strip; a worker's name jumps
+  // to the request it reports on
   import { Bot, Check, Clock, Hourglass } from '@lucide/svelte';
   import EffortIcon from './EffortIcon.svelte';
   import { hostState, levelTone, shortModel } from '../lib/effort';
   import { hostLine, stateDot, workAgents } from '../lib/status';
-  import { currentHost, store } from '../lib/store.svelte';
+  import { currentHost, jumpToMessage, store, toast } from '../lib/store.svelte';
+  import { workerRequest } from '../lib/worker';
   import { clock, ts } from '../lib/util';
 
   const host = $derived(currentHost());
@@ -21,6 +23,14 @@
   const line = $derived(host ? hostLine(host, mode, store.now) : null);
   const latest = $derived([...active].sort((a, b) => ts(b.last_at) - ts(a.last_at))[0]);
   const working = $derived(mode === 'busy' || mode === 'compacting');
+  // a tap on a worker goes to the request it reports on (its newest hub-progress row)
+  const lastAgent = $derived(active.filter((a) => a.description).at(-1));
+  function goTo(a: { description: string } | undefined) {
+    if (!host || !a) return;
+    const id = workerRequest(store.messages[host.name] ?? [], a.description);
+    if (id) jumpToMessage(host.name, id);
+    else toast(`${a.description}: no progress line yet`);
+  }
   const masterSched = $derived(working && host?.activity?.kind === 'scheduled');
   // scheduled jobs only surface when no real work is running
   const schedOnly = $derived(!active.length && (!working || masterSched));
@@ -70,7 +80,7 @@
           <span class="flex min-w-0 items-center gap-1 {line?.sched ? 'opacity-60' : ''}">
             ·
             {#if line?.agents}<span class="flex shrink-0 items-center gap-0.5 tabular-nums" data-agents={line.agents}>{line.agents}<Bot size={11} class="text-accent/80" /></span>{:else if line?.sched}<Clock size={10} class="shrink-0" />{:else if line?.kind === 'waiting'}<Hourglass size={10} class="shrink-0" />{:else if line?.kind === 'done'}<Check size={10} class="shrink-0" />{/if}
-            <span class="truncate">{doing}</span>
+            {#if line?.agents && lastAgent}<button class="truncate hover:underline" title="Go to its request" onclick={() => goTo(lastAgent)}>{doing}</button>{:else}<span class="truncate">{doing}</span>{/if}
             {#if line?.more}<span class="shrink-0 opacity-70">+{line.more}</span>{/if}
           </span>
         {/if}
@@ -78,7 +88,7 @@
           <span class="ml-auto flex max-w-[45%] min-w-0 shrink items-center gap-1 pl-2">
             <Bot size={11} class="shrink-0 text-accent/80" />
             <span class="shrink-0 tabular-nums">{active.length}</span>
-            {#if latest?.last_activity}<span class="min-w-0 truncate">· {latest.last_activity}</span>{/if}
+            {#if latest?.last_activity}<button class="min-w-0 truncate hover:underline" title="{latest.description}: go to its request" onclick={() => goTo(latest)}>· {latest.last_activity}</button>{/if}
           </span>
         {:else if scheduled.length && schedOnly}
           <span class="ml-auto flex max-w-[40%] min-w-0 shrink items-center gap-1 pl-2 text-[10.5px] opacity-60" title="Scheduled background jobs">

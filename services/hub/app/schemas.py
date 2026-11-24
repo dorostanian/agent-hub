@@ -576,6 +576,7 @@ class TranscriptIn(BaseModel):
 
 class ProgressIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    name: str | None = None  # the worker's name (subagent description), cut to 100
 
 
 class ReactIn(BaseModel):

@@ -5,7 +5,8 @@
   import { peerPreview } from '../lib/msgmenu';
   import { RECEIPTS, receipt, shownReactions } from '../lib/receipts';
   import { answeredItem, cardKind, dueOf, msgAnswered } from '../lib/status';
-  import { answer, isTouch, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
+  import { answer, isTouch, jumpToMessage, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
+  import { workerHue, workerName } from '../lib/worker';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, fileSize, longpress, plain, relTime, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
@@ -121,6 +122,9 @@
     if (!m.select?.multi) return answer(m, 'select', [o]);
     picks = picks.includes(o) ? picks.filter((p) => p !== o) : [...picks, o];
   }
+  // a worker's progress line: its name as a chip that jumps to the request it works on
+  const worker = $derived(workerName(m));
+
   function jump() {
     document.getElementById(`m${m.reply_to}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
@@ -160,8 +164,24 @@
     {:else if m.kind === 'notice'}
       <!-- a hub note: the assistant sorted a message of the user out of the Inbox (the thread
            and the reply are refs, a tap opens them), a busy receipt, a worker's progress line -->
-      <div class="flex max-w-full min-w-0 items-start gap-1.5 rounded-lg bg-line/25 px-2.5 py-1 text-[11.5px] text-mute" data-notice>
+      <div
+        class="flex max-w-full min-w-0 items-start gap-1.5 rounded-lg bg-line/25 px-2.5 py-1 text-[11.5px] text-mute {worker ? 'border-l-2' : ''}"
+        style={worker ? `border-left-color: hsl(${workerHue(worker)} 35% 55% / 0.6)` : undefined}
+        data-notice
+      >
         <CornerDownRight size={12} class="mt-0.5 shrink-0 text-accent/70" />
+        {#if worker}
+          <button
+            class="flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-medium hover:brightness-125"
+            style="color: hsl({workerHue(worker)} 40% 65%); background: hsl({workerHue(worker)} 35% 55% / 0.14)"
+            title="{worker}: go to #w{m.reply_to}"
+            data-worker={worker}
+            onclick={() => m.reply_to && jumpToMessage(m.host, m.reply_to)}
+          >
+            <Bot size={10} class="shrink-0" />
+            <span class="truncate">{worker}</span>
+          </button>
+        {/if}
         <div class="rich min-w-0" use:enhance={refOpts(m.host)}>{@html body}</div>
         <span class="mt-px shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
       </div>

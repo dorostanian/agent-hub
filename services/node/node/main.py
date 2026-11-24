@@ -147,6 +147,7 @@ class DoneIn(BaseModel):
 class ProgressIn(BaseModel):
     id: int
     text: str
+    name: str | None = None
 
 
 class StatusIn(BaseModel):

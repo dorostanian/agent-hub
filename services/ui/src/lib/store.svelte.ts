@@ -587,6 +587,20 @@ export function goToMessage(host: string, id: number, thread: number | null) {
   flash(`m${id}`);
 }
 
+/** A worker chip: jump to `host`'s message `id` (the request), loading its thread and older
+ * pages when it is not rendered; an archived message only says so. */
+export async function jumpToMessage(host: string, id: number) {
+  if (store.current === host && store.messages[host]?.some((m) => m.id === id)) return flash(`m${id}`);
+  let t: { thread_id: number | null; archived?: boolean };
+  try {
+    t = await api.messageThread(id);
+  } catch {
+    return toast(`#w${id} not found`);
+  }
+  if (t.archived) return toast(`#w${id} is archived (Clear + summarize)`);
+  await openHit(host, { id, thread_id: t.thread_id });
+}
+
 /** Open a message found by search: its assistant, its thread (or the Inbox), then the message. Older
  * pages load until it is in the list. */
 export async function openHit(host: string, hit: { id: number; thread_id: number | null }) {

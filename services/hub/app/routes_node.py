@@ -277,7 +277,7 @@ async def progress(
     without waking the main session (a muted notice in the request's thread)."""
     h = node_host(s, name)
     m = own_message(s, h, mid)
-    return msg_json(pickup.progress(request.app, s, h, m, body.text), h.name)
+    return msg_json(pickup.progress(request.app, s, h, m, body.text, body.name), h.name)
 
 
 @router.post("/messages/{mid}/done")

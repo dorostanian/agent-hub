@@ -28,6 +28,11 @@ Reads of rules.md / rules.local.md (boot, re-read) are not counted; Edit, Write 
 are always denied there. Denials add up in `main-calls.json` (overruns), which the hub sees in the
 hook status. A `claude` started from inside the session inherits ASSISTANT_DIR, so the limit
 applies only when the hook's agent process is the tmux pane's own.
+
+A subagent's Bash call that runs hub-progress gets `export AGENT_HUB_WORKER_NAME=<its
+description>;` in front, so its progress lines show which worker wrote them. The description
+comes from the subagent's meta.json next to the transcript, else from the spawn's result in the
+main transcript; `agent-names.json` caches it per agent id.
 """
 
 import fcntl
@@ -68,6 +73,10 @@ LEAD_TAG = re.compile(r"\s*\[([^\[\]]*)\]")
 SPAWNS_FILE = "spawns.jsonl"  # one line per Agent spawn: model and effort before and after
 SPAWNS_KEEP = 2000
 SPAWNS_BYTES = 600_000  # trim only past this size, so most spawns only append
+NAME_ENV = "AGENT_HUB_WORKER_NAME"
+NAMES_FILE = "agent-names.json"  # {agent id: description}, for hub-progress lines
+NAMES_KEEP = 200
+AGENT_ID = re.compile(r"[\w-]{1,64}")
 
 
 def read_json(path: Path) -> dict:
@@ -375,6 +384,57 @@ def in_pane() -> bool:
     return False
 
 
+def spawn_description(event: dict, agent: str) -> str | None:
+    """The description the subagent `agent` was spawned with: its meta.json under the main
+    session's transcript folder, else the Agent call's result in the main transcript."""
+    path = Path(str(event.get("transcript_path") or ""))
+    if not path.name:
+        return None
+    if path.parent.name == "subagents":  # a subagent's own transcript: up to the main one
+        path = path.parent.parent.with_suffix(".jsonl")
+    meta = read_json(path.with_suffix("") / "subagents" / f"agent-{agent}.meta.json")
+    if meta.get("description"):
+        return str(meta["description"])
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    key = f'"agentId":"{agent}"'.encode()
+    i = data.rfind(key)
+    while i >= 0:
+        start = data.rfind(b"\n", 0, i) + 1
+        end = data.find(b"\n", i)
+        try:
+            line = json.loads(data[start : end if end >= 0 else len(data)])
+        except ValueError:
+            line = None
+        r = line.get("toolUseResult") if isinstance(line, dict) else None
+        if isinstance(r, dict) and r.get("agentId") == agent and r.get("description"):
+            return str(r["description"])
+        i = data.rfind(key, 0, start)
+    return None
+
+
+def name_progress(event: dict, directory: Path) -> dict | None:
+    """A subagent's hub-progress call: the same command with its description in NAME_ENV."""
+    agent = str(event.get("agent_id") or "")
+    tool_input = event.get("tool_input")
+    if event.get("tool_name") != "Bash" or not AGENT_ID.fullmatch(agent):
+        return None
+    cmd = tool_input.get("command") if isinstance(tool_input, dict) else None
+    if not isinstance(cmd, str) or "hub-progress" not in cmd or NAME_ENV in cmd or "--name" in cmd:
+        return None
+    names = read_json(directory / NAMES_FILE)
+    name = names.get(agent) or spawn_description(event, agent)
+    if not name:
+        return None
+    if agent not in names:
+        names[agent] = name
+        write_json(directory / NAMES_FILE, dict(list(names.items())[-NAMES_KEEP:]))
+    out = {**tool_input, "command": f"export {NAME_ENV}={shlex.quote(str(name))}; {cmd}"}
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": out}}
+
+
 def handle(
     event: dict, directory: Path, now: float | None = None, main: bool = False
 ) -> dict | None:
@@ -392,6 +452,8 @@ def handle(
         if main:  # this request's own model and effort, until the next prompt
             write_json(directory / REQUEST_FILE, request_run(str(event.get("prompt") or "")))
         return None
+    if event.get("tool_name") == "Bash":
+        return name_progress(event, directory)
     if event.get("tool_name") not in TOOLS or not isinstance(event.get("tool_input"), dict):
         return None
     subagents = read_json(directory / FILE)

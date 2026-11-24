@@ -3461,6 +3461,7 @@ def test_unstick_leaves_the_input_box_alone_without_the_message(typed, monkeypat
 def test_hub_progress_posts_the_line_and_ticks_in_the_requests_thread(monkeypatch, capsys):
     """#w32168 item 1: a worker reports progress to the hub, not to the main session."""
     progress = load_script("hub-progress")
+    monkeypatch.delenv("AGENT_HUB_WORKER_NAME", raising=False)
     calls = []
 
     def post(path, body, timeout=30):
@@ -3484,3 +3485,12 @@ def test_hub_progress_posts_the_line_and_ticks_in_the_requests_thread(monkeypatc
     for bad in (["w32", " "], ["w32", "x", "--done", "w3"]):
         with pytest.raises(SystemExit):
             progress.parse(bad)
+    # the worker's name: --name, else the env var the agent hook sets
+    calls.clear()
+    progress.main(["32", "a", "--name", "Fix CI"])
+    monkeypatch.setenv("AGENT_HUB_WORKER_NAME", "Restart leanline demo")
+    progress.main(["32", "b"])
+    assert calls == [
+        ("/progress", {"id": 32, "text": "a", "name": "Fix CI"}),
+        ("/progress", {"id": 32, "text": "b", "name": "Restart leanline demo"}),
+    ]

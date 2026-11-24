@@ -714,7 +714,7 @@ async def message_thread(mid: int, s: Session = Depends(get_db)):
     m = s.get(Message, mid)
     if not m:
         raise HTTPException(404, "message not found")
-    return {"thread_id": m.thread_id}
+    return {"thread_id": m.thread_id, "archived": m.archived_at is not None}
 
 
 @router.get("/messages/{mid}/replies")

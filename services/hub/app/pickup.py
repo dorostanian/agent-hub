@@ -54,10 +54,14 @@ def receipt(app: FastAPI, s: Session, h: Host, m: Message) -> Message | None:
     return n
 
 
-def progress(app: FastAPI, s: Session, h: Host, m: Message, text: str) -> Message:
-    """hub-progress: a worker's progress line under the request, without the main session."""
+def progress(
+    app: FastAPI, s: Session, h: Host, m: Message, text: str, name: str | None = None
+) -> Message:
+    """hub-progress: a worker's progress line under the request, without the main session.
+    `name`: the worker (its subagent description), shown as a chip that jumps to the request."""
     line = " ".join(text.split())[:PROGRESS_MAX]
     n = notice(s, h, m, f"⏳ {html.escape(line)}")
+    n.worker = " ".join((name or "").split())[:100] or None
     s.commit()
     app.state.broker.publish("message", msg_json(n, h.name))
     return n

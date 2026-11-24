@@ -2,11 +2,13 @@
 """A worker's progress, straight to the hub (the main session is not woken).
 
   hub-progress w<id> "<one line: done, next>" [--done c<id>[,c<id>...]] [--add "<text>" ...]
-               [--add-human "<text>" ...] [--doing c<id>[,c<id>...]|"<text>" ...]
+               [--add-human "<text>" ...] [--doing c<id>[,c<id>...]|"<text>" ...] [--name "<worker>"]
 
 Shows the line as a small note under the request w<id> in its thread, then ticks, adds and
-starts checklist items there like hub-notify does. For background subagents: progress goes here,
-only the final result or a blocker goes to the main session.
+starts checklist items there like hub-notify does. --name (default: $AGENT_HUB_WORKER_NAME, which
+the agent hook sets to the subagent's description) labels the line with the worker. For
+background subagents: progress goes here, only the final result or a blocker goes to the main
+session.
 """
 
 import argparse
@@ -18,6 +20,8 @@ from importlib.util import module_from_spec, spec_from_loader
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _hub import msg_id, post, text_arg  # noqa: E402
+
+NAME_ENV = "AGENT_HUB_WORKER_NAME"
 
 # the checklist flags work as in hub-notify (a script without .py: loaded by path)
 _loader = SourceFileLoader("hub_notify", os.path.join(HERE, "hub-notify"))
@@ -33,6 +37,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--add", type=notify.add_arg, action="append", default=[])
     ap.add_argument("--add-human", type=notify.add_arg, action="append", default=[])
     ap.add_argument("--doing", type=notify.doing_arg, action="append", default=[])
+    ap.add_argument("--name", default=os.getenv(NAME_ENV) or None, help="the worker's name")
     a = ap.parse_args(argv)
     a.text = " ".join(text_arg(a.text).split())
     if not a.text:
@@ -42,7 +47,10 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str]) -> int:
     a = parse(argv)
-    n = post("/progress", {"id": a.id, "text": a.text})
+    body = {"id": a.id, "text": a.text}
+    if a.name:
+        body["name"] = a.name
+    n = post("/progress", body)
     print(n["id"], flush=True)
     tick = [c for ids in a.done for c in ids]
     doing = [c for x in a.doing for c in (x if isinstance(x, list) else [x])]

@@ -118,7 +118,7 @@ export const api = {
   moveMessage: (id: number, thread_id: number | null) =>
     req<{ moved: number[] }>('PUT', `/api/messages/${id}/thread`, { thread_id }),
   // the thread a message is in, so a link to it opens that tab
-  messageThread: (id: number) => req<{ thread_id: number | null }>('GET', `/api/messages/${id}/thread`),
+  messageThread: (id: number) => req<{ thread_id: number | null; archived?: boolean }>('GET', `/api/messages/${id}/thread`),
   // the assistant's replies to a message, with the thread each sits in ("Go to answer")
   replies: (id: number) => req<Answer[]>('GET', `/api/messages/${id}/replies`),
   putEffort: (host: string, levels: Partial<Omit<Effort, 'saved'>>) =>

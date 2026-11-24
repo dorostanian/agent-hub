@@ -95,6 +95,8 @@ class Message(Base):
     thread_id: Mapped[int | None] = mapped_column(index=True)
     # Clear + summarize: hidden from the thread view, still in the DB and in search
     archived_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # hub-progress: the subagent (its description) that wrote this progress line
+    worker: Mapped[str | None] = mapped_column(String(100))
 
 
 class Thread(Base):

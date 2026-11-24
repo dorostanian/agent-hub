@@ -472,3 +472,36 @@ def test_spawn_log_error_keeps_the_spawn(tmp_path):
     (tmp_path / agent_hook.SPAWNS_FILE).mkdir()  # opening it to append fails
     out = agent_hook.handle(call("Agent", **spawn(effort="low")), tmp_path)
     assert out and out["hookSpecificOutput"]["updatedInput"] == spawn(model="opus", effort="high")
+
+
+def test_hub_progress_gets_the_subagent_description(tmp_path):
+    main = tmp_path / "sess.jsonl"
+    spawn = {"toolUseResult": {"agentId": "a1", "description": "Restart leanline demo"}}
+    main.write_text('{"x": 1}\n' + json.dumps(spawn, separators=(",", ":")) + "\n{}\n")
+    ev = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "agent_id": "a1",
+        "transcript_path": str(main),
+        "tool_input": {"command": 'hub-progress w5 "built; next: x"', "description": "d"},
+    }
+    out = agent_hook.handle(ev, tmp_path)["hookSpecificOutput"]["updatedInput"]
+    assert out == {
+        "command": "export AGENT_HUB_WORKER_NAME='Restart leanline demo'; "
+        'hub-progress w5 "built; next: x"',
+        "description": "d",
+    }
+    # cached per agent id, and meta.json wins when present
+    assert json.loads((tmp_path / "agent-names.json").read_text()) == {
+        "a1": "Restart leanline demo"
+    }
+    (tmp_path / "sess" / "subagents").mkdir(parents=True)
+    (tmp_path / "sess" / "subagents" / "agent-a2.meta.json").write_text('{"description": "Fix it"}')
+    out = agent_hook.handle({**ev, "agent_id": "a2"}, tmp_path)["hookSpecificOutput"]
+    assert out["updatedInput"]["command"].startswith("export AGENT_HUB_WORKER_NAME='Fix it'; ")
+    # left alone: other commands, an explicit name, the main session, an unknown agent
+    assert agent_hook.handle({**ev, "tool_input": {"command": "ls"}}, tmp_path) is None
+    named = {"command": 'hub-progress w5 "x" --name me'}
+    assert agent_hook.handle({**ev, "tool_input": named}, tmp_path) is None
+    assert agent_hook.handle({**ev, "agent_id": None}, tmp_path) is None
+    assert agent_hook.handle({**ev, "agent_id": "zz"}, tmp_path) is None

@@ -143,6 +143,8 @@ export type Msg = {
   done_at?: string | null;
   /** the topic it belongs to inside the host's chat (a message with no topic yet is in the Inbox) */
   thread_id?: number | null;
+  /** hub-progress: the worker (subagent description) that wrote this line */
+  worker?: string | null;
   pending?: boolean;
   failed?: boolean;
 };
