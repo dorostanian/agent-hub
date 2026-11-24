@@ -5,12 +5,12 @@
   import { answeredIds } from '../lib/receipts';
   import { repliedIds } from '../lib/status';
   import { awayFromBottom } from '../lib/util';
-  import { loadMessages, store, threadTitle, viewOf } from '../lib/store.svelte';
+  import { filterOf, loadMessages, setFilter, store, threadTitle, viewOf } from '../lib/store.svelte';
   import Bubble from './Bubble.svelte';
   import Spinner from './Spinner.svelte';
   import StatusCard from './StatusCard.svelte';
-  import { sameWorker } from '../lib/worker';
-  import { agents, filterRows, loadFilter, onWork as workView, saveFilter, type RowFilter } from '../lib/rowfilter';
+  import { sameWorker, workerHue } from '../lib/worker';
+  import { agents, ALL, filterRows, onWork as workView, toAgent, type RowFilter } from '../lib/rowfilter';
 
   const list = $derived(store.current ? (store.messages[store.current] ?? []) : []);
   const byId = $derived(new Map(list.map((m) => [m.id, m])));
@@ -19,18 +19,11 @@
   let el: HTMLDivElement | undefined = $state();
   const view = $derived(store.current ? viewOf(store.current) : 'all');
   // the in-thread filter (all, messages, subagent work, one agent), kept per thread
-  let picks: Record<string, RowFilter> = $state({});
-  const fkey = $derived(`${store.current}|${view}`);
-  const filter = $derived(picks[fkey] ?? (store.current ? loadFilter(store.current, view) : { show: 'all', mine: false }));
+  const filter = $derived(store.current ? filterOf(store.current, view) : ALL);
   const shown = $derived(filterRows(list, filter));
   const workers = $derived(agents(list));
   const workCount = $derived(workers.reduce((n, [, c]) => n + c, 0));
-  // opening a work view brings each agent's request and replies along; the toggle hides them
-  const pick = (f: RowFilter) => {
-    if (workView(f) && !workView(filter)) f = { ...f, mine: true };
-    picks[fkey] = f;
-    if (store.current) saveFilter(store.current, view, f);
-  };
+  const pick = (f: RowFilter) => store.current && setFilter(store.current, view, f);
   const onWork = $derived(workView(filter));
   let stick = true;
   let lastTab: string | null = null;
@@ -125,6 +118,13 @@
         {#if ctx}
           <div class="opacity-75" data-ctx={ctx}>
             <div class="mb-0.5 px-1 text-[10px] tracking-wide text-mute uppercase {ctx === 'request' ? 'text-right' : ''}">{ctx === 'request' ? 'request' : 'assistant reply'}</div>
+            <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
+          </div>
+        {:else if toAgent(m)}
+          <div data-to-agent>
+            <div class="mb-0.5 flex items-center justify-end gap-1 px-1 text-[10px] text-mute" style="color: hsl({workerHue(toAgent(m) ?? '')} 40% 62%)">
+              <Bot size={11} /><span class="truncate">to {toAgent(m)}</span>
+            </div>
             <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
           </div>
         {:else}

@@ -52,6 +52,10 @@ class SendIn(BaseModel):
     # the composer's picks for this request's subagents; None = the Subagents setting
     model: RunModel | None = None
     effort: RunEffort | None = None
+    # typed while one agent is selected: kept under it (its progress `worker` name) and, while
+    # it runs, delivered to it as `tell agent <agent_id>: <text>`
+    worker: str | None = Field(None, max_length=100)
+    agent_id: str | None = Field(None, pattern=r"^[\w-]{1,64}$")
 
 
 class ThreadIn(BaseModel):

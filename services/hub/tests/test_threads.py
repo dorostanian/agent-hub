@@ -1330,3 +1330,26 @@ def test_migration_adds_message_archived_at(tmp_path):
     command.downgrade(cfg, "0034")
     with sqlite3.connect(db) as c:
         assert "archived_at" not in [r[1] for r in c.execute("PRAGMA table_info(messages)")]
+
+
+def test_send_to_selected_agent(client):
+    """A message typed while an agent is selected: kept under that agent, delivered as a
+    tell-agent line; an agent no longer running gets a normal message tagged with it."""
+    setup(client)
+    tax = new_thread(client, "Tax return")
+    body = {"thread_id": tax["id"], "worker": "Fix VAT", "agent_id": "a1b2"}
+    m = send(client, "use the 2025 rate", **body)
+    assert m["worker"] == "Fix VAT" and m["text"] == "use the 2025 rate"
+    [d] = pending(client)
+    assert d["text"] == "tell agent a1b2: use the 2025 rate" and "threads" not in d
+    ack_all(client)
+
+    done = send(client, "why that rate?", thread_id=tax["id"], worker="Fix VAT")
+    assert done["worker"] == "Fix VAT"
+    [d] = pending(client)
+    assert d["text"] == "[about agent Fix VAT, not running] why that rate?"
+    ack_all(client)
+
+    bad = {"text": "x", "worker": "w", "agent_id": "a; rm -rf /"}
+    assert client.post(f"{H}/messages", json=bad).status_code == 422
+    assert send(client, "plain")["worker"] is None

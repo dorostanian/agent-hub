@@ -919,12 +919,14 @@ def user_message(
     files: list[dict] | None = None,
     deliver: str | None = None,
     run: dict | None = None,
+    worker: str | None = None,
 ) -> Message:
     """Store a user-to-agent message and queue it for the node. Its thread: the one given,
     else the one of the message it replies to, else the Inbox. `sort`: a message in the Inbox
     asks the assistant to sort it (typed, voice, photo and file messages only).
     `deliver`: the text the assistant gets when it needs more than the bubble shows.
-    `run`: the composer's model and effort picks for this request (`{"model": "opus"}`)."""
+    `run`: the composer's model and effort picks for this request (`{"model": "opus"}`).
+    `worker`: the agent this message was typed to (shown under that agent's filter)."""
     ctx = reply_context(s, h, reply_to)
     target = s.get(Message, ctx["reply_to"]) if ctx["reply_to"] else None
     if thread_id is not None:
@@ -948,6 +950,7 @@ def user_message(
         user=request.headers.get("tailscale-user-login"),
         created_at=now(),
         thread_id=thread.id,
+        worker=worker,
     )
     s.add(m)
     s.commit()

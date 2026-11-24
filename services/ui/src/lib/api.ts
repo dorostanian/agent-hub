@@ -47,8 +47,8 @@ export const api = {
     req<Msg[]>('GET', `${h(host)}/messages?limit=150${before ? `&before=${before}` : ''}${viewQuery(view)}`),
   // thread_id: sent from a thread tab, the message lands in that thread
   // model / effort: the composer's picks for this request's subagents, null = the Subagents setting
-  send: (host: string, text: string, reply_to?: number | null, thread_id?: number | null, run?: Run) =>
-    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to, thread_id, model: run?.model || null, effort: run?.effort || null }),
+  send: (host: string, text: string, reply_to?: number | null, thread_id?: number | null, run?: Run, to?: { worker: string; agent_id: string | null }) =>
+    req<Msg>('POST', `${h(host)}/messages`, { text, reply_to, thread_id, model: run?.model || null, effort: run?.effort || null, ...to }),
   voice: (host: string, blob: Blob, reply_to?: number | null, thread_id?: number | null, run?: Run) => {
     const fd = new FormData();
     const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';

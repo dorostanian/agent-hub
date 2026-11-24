@@ -14,11 +14,23 @@ export const ALL: RowFilter = { show: 'all', mine: false };
 
 export const onWork = (f: RowFilter) => f.show === 'work' || f.show.startsWith('agent:');
 
+/** The agent a message was typed to while that agent was selected (its own `worker`). */
+export const toAgent = (m: Row) => (m.direction === 'in' && m.worker?.trim()) || null;
+
 export function matches(m: Row, f: RowFilter): boolean {
   if (f.show === 'all') return true;
   if (f.show === 'messages') return !isProgress(m);
-  if (f.show === 'work') return isProgress(m);
-  return f.show.startsWith('agent:') && workerName(m) === f.show.slice(6);
+  if (f.show === 'work') return isProgress(m) || !!toAgent(m);
+  const name = selectedAgent(f);
+  return !!name && (workerName(m) === name || toAgent(m) === name);
+}
+
+/** The one agent the filter shows, if any: new messages go to it. */
+export const selectedAgent = (f: RowFilter) => (f.show.startsWith('agent:') ? f.show.slice(6) : null);
+
+/** The id of the running agent with this name (its description), else null (finished or unknown). */
+export function agentId(name: string, running: { id: string; description: string; finished: boolean }[] | undefined): string | null {
+  return running?.find((a) => a.description === name && !a.finished)?.id ?? null;
 }
 
 /** A shown row; ctx marks the request an agent works on, or the assistant's reply to it. */

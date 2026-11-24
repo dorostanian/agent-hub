@@ -298,8 +298,16 @@ async def search_all(
 async def send(name: str, body: SendIn, request: Request, s: Session = Depends(get_db)):
     """A typed message; in the Inbox, it asks the assistant to sort it (slash commands never)."""
     h = get_host(s, name)
-    sort = not body.text.startswith("/")
+    worker = (body.worker or "").strip() or None
+    sort = not body.text.startswith("/") and not worker
     run = {"model": body.model, "effort": body.effort} if sort else None
+    deliver = None
+    if worker:
+        deliver = (
+            f"tell agent {body.agent_id}: {body.text}"
+            if body.agent_id
+            else f"[about agent {worker}, not running] {body.text}"
+        )
     m = user_message(
         request,
         s,
@@ -309,7 +317,9 @@ async def send(name: str, body: SendIn, request: Request, s: Session = Depends(g
         body.reply_to,
         thread_id=body.thread_id,
         sort=sort,
+        deliver=deliver,
         run=run,
+        worker=worker,
     )
     return msg_json(m, h.name)
 

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ArrowUp, Cpu, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
-  import { currentHost, isTouch, runCommand, send, sendFiles, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
+  import { ArrowUp, Bot, Cpu, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
+  import { clearFilter, currentHost, filterOf, isTouch, runCommand, send, sendFiles, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
+  import { agentId, selectedAgent } from '../lib/rowfilter';
+  import { workerHue } from '../lib/worker';
   import type { Command } from '../lib/types';
   import { buttons, cancel, initial, key, pickMime, press, started, verdict, type Action, type Rec } from '../lib/recorder';
   import { resumeAudio, suspendAudio } from '../lib/sound';
@@ -19,6 +21,9 @@
     const v = host ? viewOf(host.name) : 'all';
     return host && typeof v === 'number' ? threadTitle(host.name, v) : undefined;
   });
+  // one agent selected in the thread filter: typed messages go to it (attachments and voice do not)
+  const toName = $derived(host ? selectedAgent(filterOf(host.name, viewOf(host.name))) : null);
+  const toId = $derived(toName ? agentId(toName, host?.agents?.active) : null);
   const cmds = $derived(host?.commands ?? []);
   const pinned = $derived(cmds.filter((c) => c.pinned));
   let text = $state('');
@@ -208,7 +213,7 @@
         return;
       }
     }
-    send(t, { ...pick });
+    send(t, { ...pick }, toName ? { worker: toName, agent_id: toId } : undefined);
     text = '';
     resetPick();
   }
@@ -431,6 +436,16 @@
       </div>
     {/if}
 
+    {#if toName && host}
+      <div class="mb-1.5 flex items-center gap-2 rounded-lg border-l-2 px-2.5 py-1 text-[11.5px]" style="border-left-color: hsl({workerHue(toName)} 35% 55% / 0.7); background: hsl({workerHue(toName)} 35% 55% / 0.1)" data-to-agent>
+        <Bot size={13} class="shrink-0" style="color: hsl({workerHue(toName)} 40% 62%)" />
+        <span class="min-w-0 flex-1 truncate text-mute" title={toId ? `Sent as: tell agent ${toId}` : 'Not running: goes to the assistant, tagged with this agent'}>
+          To agent <span class="text-ink">{toName}</span>{#if !toId}<span> (not running, goes to the assistant)</span>{/if}
+        </span>
+        <button class="flex items-center gap-1 text-mute hover:text-ink" onclick={() => clearFilter(host.name, viewOf(host.name))} title="Deselect the agent: messages go to the assistant" aria-label="Deselect agent"><X size={13} /></button>
+      </div>
+    {/if}
+
     {#if store.replyTo}
       <div class="mb-1.5 flex items-center gap-2 rounded-lg border-l-2 border-accent bg-accent-soft/60 px-2.5 py-1 text-[11.5px]">
         <span class="text-accent">Reply</span>
@@ -517,7 +532,7 @@
             bind:value={text}
             onkeydown={onKey}
             rows="1"
-            placeholder={!host ? 'Pick an assistant' : photos.length || docs.length ? 'Add a caption…' : `Message ${thread ?? host.name}…`}
+            placeholder={!host ? 'Pick an assistant' : photos.length || docs.length ? 'Add a caption…' : toName ? `Message agent ${toName}…` : `Message ${thread ?? host.name}…`}
             disabled={!host}
             class="max-h-[200px] w-0 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-snug outline-none placeholder:text-mute/70 md:text-[13px]"
           ></textarea>

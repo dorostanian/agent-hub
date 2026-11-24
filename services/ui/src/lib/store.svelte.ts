@@ -10,6 +10,7 @@ import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, s
 import { hitView } from './search';
 import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
+import { ALL, loadFilter, onWork, saveFilter, type RowFilter } from './rowfilter';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import { dropHost } from './removehost';
@@ -63,6 +64,8 @@ export const store = $state({
   help: false,
   settings: false,
   agent: null as string | null,
+  // in-thread filter picks this session, per `host|view` (read with filterOf)
+  rowFilter: {} as Record<string, RowFilter>,
   // "Needs you" popup: open when set, placed under its top-bar button
   needs: null as null | { top: number; right: number },
   now: Date.now(),
@@ -828,13 +831,26 @@ async function settle(host: string, id: number, p: Promise<Msg>): Promise<number
 const escape = (s: string) =>
   s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
-export function send(text: string, run?: Run) {
+/** The in-thread filter of a host's tab (all, messages, subagent work, one agent). */
+export const filterOf = (host: string, view: View): RowFilter => store.rowFilter[`${host}|${view}`] ?? loadFilter(host, view);
+
+/** Opening a work view brings each agent's request and replies along; the toggle hides them. */
+export function setFilter(host: string, view: View, f: RowFilter) {
+  if (onWork(f) && !onWork(filterOf(host, view))) f = { ...f, mine: true };
+  store.rowFilter[`${host}|${view}`] = f;
+  saveFilter(host, view, f);
+}
+
+export const clearFilter = (host: string, view: View) => setFilter(host, view, { ...ALL, mine: filterOf(host, view).mine });
+
+/** `to`: the selected agent; the message shows under it and goes to it while it runs. */
+export function send(text: string, run?: Run, to?: { worker: string; agent_id: string | null }) {
   const host = store.current;
   if (!host || !text.trim()) return;
   const reply = store.replyTo?.id ?? null;
   store.replyTo = null;
-  const t = optimistic(host, { text, html: escape(text), reply_to: reply });
-  settle(host, t.id, api.send(host, text, reply, threadOf(host), run));
+  const t = optimistic(host, { text, html: escape(text), reply_to: reply, worker: to?.worker ?? null });
+  settle(host, t.id, api.send(host, text, reply, threadOf(host), run, to));
 }
 
 /** `after`: the attachments sent with this voice note; it goes once they are in, as a reply to

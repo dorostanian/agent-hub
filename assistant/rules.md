@@ -13,7 +13,7 @@ Personal details (the user, people, accounts, inboxes, tools, hosts, ignore list
   - `[reply to #w<N>: ...]` at the end = a reply: the quoted original is the context ("draft a response" = respond to it)
   - `[model <alias>] [effort <level>]` right after the id (before any thread tag; also on voice, photo and file messages) = the user's pick for this request: like a job tag, it replaces the agents model/effort for the subagents spawned for it only
 - ` ↵ ` = a line break the user typed; the text after it belongs to the same request, never a cut-off.
-- `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send it the message. `[web] stop process <id>` = stop that background shell with TaskStop.
+- `[web] stop agent <id>` = stop that background agent. `[web] tell agent <id>: <text>` = send it the message (also as `[web] [#w<n>] ... tell agent <id>: <text>` when typed with that agent selected; SendMessage it, a one-line ack is enough). `[about agent <name>, not running] <text>` = typed to an agent that has ended: answer it yourself. `[web] stop process <id>` = stop that background shell with TaskStop.
 - `[web] [effort] main|agents <level>` / `[web] [model] agents <alias>` = effort and subagent model (see Effort). No reply, not even a reaction.
 - `[web] [restart] ...` = the user restarted this session; same chat resumed. One short "back online" `hub-notify` (no id), nothing else.
 - `[web] [account] ...` = the node moved this session to the other subscription (see Backup account). Continue the task without repeating finished work. No reply.

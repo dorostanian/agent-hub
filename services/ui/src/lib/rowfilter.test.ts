@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agents, ALL, filterRows, loadFilter, matches, saveFilter } from './rowfilter.ts';
+import { agentId, agents, ALL, filterRows, loadFilter, matches, saveFilter, selectedAgent } from './rowfilter.ts';
 
 const me = { id: 1, kind: 'text', text: 'do it', reply_to: null, direction: 'in' as const };
 const peer = { ...me, id: 2, peer: 'other' };
@@ -56,4 +56,29 @@ test('stores the filter per thread, All drops it, broken storage falls back', ()
   delete (globalThis as any).localStorage;
   assert.deepEqual(loadFilter('m', 4), ALL);
   saveFilter('m', 4, ALL);
+});
+
+test('a message typed to an agent shows under that agent and in the work view', () => {
+  const told = { id: 10, kind: 'text', text: 'use 2025', reply_to: null, direction: 'in' as const, worker: 'Fix CI' };
+  const list = [...rows, told];
+  const ids = (show: string, mine = false) => filterRows(list, { show, mine }).map(({ m }) => m.id);
+  assert.deepEqual(ids('agent:Fix CI'), [4, 10]);
+  assert.deepEqual(ids('agent:Fix CI', true), [1, 3, 4, 10]);
+  assert.deepEqual(ids('work'), [4, 5, 10]);
+  assert.deepEqual(ids('messages'), [1, 2, 3, 10]);
+  assert.deepEqual(agents(list), [['Fix CI', 1], ['worker w2', 1]]);
+});
+
+test('the selected agent and the running agent id it goes to', () => {
+  assert.equal(selectedAgent({ show: 'agent:Fix CI', mine: true }), 'Fix CI');
+  assert.equal(selectedAgent({ show: 'work', mine: true }), null);
+  assert.equal(selectedAgent(ALL), null);
+  const run = [
+    { id: 'a1', description: 'Fix CI', finished: false },
+    { id: 'a2', description: 'Old', finished: true },
+  ];
+  assert.equal(agentId('Fix CI', run), 'a1');
+  assert.equal(agentId('Old', run), null);
+  assert.equal(agentId('worker w2', run), null);
+  assert.equal(agentId('Fix CI', undefined), null);
 });
