@@ -110,6 +110,19 @@ ORDER_WAIT = 5.0
 RESTART_CHECK = 15
 # unstick: time for the CLI to end the turn after Escape before reading the input box
 UNSTICK_SETTLE = 1.5
+# a message still not taken after the retries: Escape ends a stuck turn and it goes in once more;
+# still not taken, the session restarts (same chat) and it is typed again from the backlog, at
+# most one such restart per RECOVER_GAP seconds (2026-11-24 w33802/w33805: the idle pane took no
+# input, both were lost)
+RECOVER_GAP = 15 * 60
+
+
+class Unconfirmed(Exception):
+    """deliver(recover=True): the message is not in the transcript after the Escape step."""
+
+    def __init__(self, tag: str) -> None:
+        super().__init__(tag)
+        self.tag = tag
 
 
 class RestartIn(BaseModel):
@@ -377,6 +390,8 @@ class Node:
         self.watchdog = watchdog.Watchdog()
         self.taken: dict[int, bool] = {}
         self.draining = False
+        # when deliver() last restarted the session for a message it could not get in
+        self.recovered: float | None = None
         # the task of the message taken last (see ORDER_WAIT)
         self.last_message: asyncio.Task | None = None
         # what changes the master's last activity even when its text stays the same: each
@@ -745,9 +760,12 @@ class Node:
             if time.monotonic() >= deadline:
                 return False, tmux.input_line(pane)
 
-    async def deliver(self, mid: int, line: str, prefix: str = "[web] ") -> None:
+    async def deliver(
+        self, mid: int, line: str, prefix: str = "[web] ", recover: bool = False
+    ) -> None:
         """Type a tagged message, confirm the agent CLI took it (retype if it was dropped) and
-        tell the hub: seen, or an alert to the user when it never arrived."""
+        tell the hub: seen, or an alert to the user when it never arrived. `recover`: one more
+        attempt after Escape (see RECOVER_GAP), then Unconfirmed instead of the alert."""
         text = self.shorten(f"{prefix}{line}")
         m = TAG.search(text)
         point = None if self.cfg.inbox_log or not m else await asyncio.to_thread(self.watch_point)
@@ -757,13 +775,21 @@ class Node:
         tag = m.group(0)
         needle = text[: m.end()]
         target, box = self.cfg.tmux_target, ""
-        for attempt in range(DELIVERY_RETRIES + 1):
+        tries = DELIVERY_RETRIES + 1 + recover
+        for attempt in range(tries):
+            if recover and attempt == tries - 1:
+                log.info("%s not taken: Escape, then once more", tag)
+                await asyncio.to_thread(tmux.interrupt, target)
+                await asyncio.sleep(UNSTICK_SETTLE)
+                box = tmux.input_line(await asyncio.to_thread(self.pane))
             if tag in box:
                 # still in the input box: only Enter, typing again would double it
                 await asyncio.to_thread(tmux.send_key, target, "Enter")
             elif attempt and box.strip():
                 # something else in the box: uncertain, never type over it
                 log.info("%s input box not empty, not typed again", tag)
+                if recover and attempt < tries - 1:
+                    continue
                 break
             else:
                 await asyncio.to_thread(tmux.send_text, target, text)
@@ -777,19 +803,33 @@ class Node:
             now = await asyncio.to_thread(self.watch_point)
             if now and now[0] != point[0]:
                 point = now
+        if recover:
+            raise Unconfirmed(tag)
         log.warning("%s may not have reached the assistant", tag)
         alert = f"⚠️ {html.escape(tag[1:-1])} may not have reached the assistant"
         await self.report("post", "/messages", json={"html": alert, "reply_to": mid})
 
     async def send(self, p: dict, line: str, prefix: str = "[web] ") -> None:
         """deliver() a user or peer message, or keep it for later (see RETRY_FIRST) when the pane
-        cannot take it or older ones still wait."""
+        cannot take it or older ones still wait. Not taken even after Escape: restart the session
+        and type it again from the backlog (see RECOVER_GAP)."""
+        lost = None
         if not self.backlog:
             try:
-                await self.deliver(p["id"], line, prefix)
+                await self.deliver(p["id"], line, prefix, recover=True)
                 return
             except subprocess.CalledProcessError as e:
                 log.warning("message %s not typed, kept: %s", p["id"], (e.stderr or "").strip())
+            except Unconfirmed as e:
+                ref = html.escape(e.tag[1:-1])
+                gap = self.recovered is not None and time.monotonic() - self.recovered < RECOVER_GAP
+                if gap:
+                    log.warning("%s may not have reached the assistant", e.tag)
+                    alert = f"⚠️ {ref} may not have reached the assistant"
+                    body = {"html": alert, "reply_to": p["id"]}
+                    await self.report("post", "/messages", json=body)
+                    return
+                lost = ref
         m = TAG.search(f"{prefix}{line}")
         tag = m.group(0)[1:-1] if m else f"message {p['id']}"
         self.backlog.append(
@@ -803,6 +843,13 @@ class Node:
                 "alerted": False,
             }
         )
+        if lost:
+            # kept first, so later messages wait behind it and drain() types it once (no recover)
+            self.recovered = time.monotonic()
+            log.warning("%s not taken after Escape: restarting the session", lost)
+            notice = f"⚠️ {lost} did not reach the assistant: session restarted, typing it again"
+            await self.report("post", "/messages", json={"html": notice})
+            await self.restart()
         if not self.draining:
             self.draining = True
             self.spawn(self.drain())

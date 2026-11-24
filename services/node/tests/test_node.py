@@ -1658,10 +1658,18 @@ def typed(tmp_path, monkeypatch):
     monkeypatch.setattr("node.tmux.capture", lambda target: "done\n────\n❯ \n────")
     monkeypatch.setattr("node.main.CONFIRM_SECONDS", 0.05)
     monkeypatch.setattr("node.main.CONFIRM_POLL", 0)
+    monkeypatch.setattr("node.main.UNSTICK_SETTLE", 0)
+    monkeypatch.setattr("node.main.RETRY_FIRST", 0)
     node = node_with(tmp_path, lambda r: httpx.Response(200, json={}))
     node.cfg.inbox_log, node.cfg.tmux_target = None, "fake:"
     node.cfg.project_dir = session.parent
-    state["node"] = node
+    state["node"], state["restarts"] = node, 0
+
+    async def restart(*a, **kw):
+        state["restarts"] += 1
+        return True
+
+    node.restart = restart
     return state
 
 
@@ -1686,16 +1694,42 @@ def test_delivery_dropped_once_then_retyped(typed, caplog):
     assert not [p for p in posts if p[1] == "/messages"]
 
 
-def test_delivery_never_taken_alerts_the_user(typed, caplog):
+def test_delivery_never_taken_escape_then_restart_then_alert(typed, caplog):
     typed["drop"] = 99
     posts = []
     with caplog.at_level("WARNING"):
         stream_once(typed["node"], DELIVER, posts)
-    assert len(typed["typed"]) == 2
+    # 2 tries, Escape and a 3rd, restart, then 2 more tries from the backlog
+    assert len(typed["typed"]) == 5 and typed["keys"] == ["Escape"]
+    assert typed["restarts"] == 1
+    notice = {"html": "⚠️ #w12 did not reach the assistant: session restarted, typing it again"}
+    alert = {"html": "⚠️ #w12 may not have reached the assistant", "reply_to": 12}
+    msgs = [p[2] for p in posts if p[1] == "/messages"]
+    assert msgs == [notice, alert]
+    assert not [p for p in posts if p[1].endswith("/seen")]
+    assert [p[1] for p in posts].count("/ack") == 1
+
+
+def test_delivery_taken_after_escape_needs_no_restart(typed):
+    typed["drop"] = 2
+    posts = []
+    stream_once(typed["node"], DELIVER, posts)
+    assert len(typed["typed"]) == 3 and typed["keys"] == ["Escape"]
+    assert typed["restarts"] == 0
+    assert ("POST", "/messages/12/seen", None) in posts
+    assert not [p for p in posts if p[1] == "/messages"]
+
+
+def test_delivery_restarts_at_most_once_per_gap(typed, caplog):
+    typed["drop"] = 99
+    typed["node"].recovered = time.monotonic()
+    posts = []
+    with caplog.at_level("WARNING"):
+        stream_once(typed["node"], DELIVER, posts)
+    assert len(typed["typed"]) == 3 and typed["restarts"] == 0
     assert "[#w12] may not have reached the assistant" in caplog.text
     alert = {"html": "⚠️ #w12 may not have reached the assistant", "reply_to": 12}
-    assert ("POST", "/messages", alert) in posts
-    assert not [p for p in posts if p[1].endswith("/seen")]
+    assert [p[2] for p in posts if p[1] == "/messages"] == [alert]
     assert [p[1] for p in posts].count("/ack") == 1
 
 
@@ -1704,7 +1738,8 @@ def test_delivery_stuck_in_input_box_gets_enter_not_retyped(typed, monkeypatch):
     pane = "done\n────\n❯ [web] [#w12] hi\n────"
     monkeypatch.setattr("node.tmux.capture", lambda target: pane)
     asyncio.run(typed["node"].handle(DELIVER))
-    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == ["Enter"]
+    # Enter, then Escape and Enter again (recovery), never typed twice
+    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == ["Enter", "Escape", "Enter"]
 
 
 def test_delivery_queued_above_the_box_while_busy_is_not_retyped(typed, monkeypatch):
@@ -1723,9 +1758,11 @@ def test_delivery_not_retyped_over_other_text_in_the_box(typed, monkeypatch, cap
     posts = []
     with caplog.at_level("WARNING"):
         stream_once(typed["node"], DELIVER, posts)
-    assert typed["typed"] == ["[web] [#w12] hi"] and typed["keys"] == []
+    # never typed over it: Escape, still there, restart; the backlog types it on the new session
+    assert typed["typed"] == ["[web] [#w12] hi"] * 2 and typed["keys"] == ["Escape"]
+    assert typed["restarts"] == 1
     alerts = [p for p in posts if p[1] == "/messages"]
-    assert len(alerts) == 1 and "may not have reached" in alerts[0][2]["html"]
+    assert len(alerts) == 2 and "may not have reached" in alerts[1][2]["html"]
 
 
 def test_delivery_rechecks_the_transcript_from_before_the_first_typing(typed, monkeypatch):
@@ -1749,9 +1786,9 @@ def test_delivery_rechecks_the_transcript_from_before_the_first_typing(typed, mo
 
     monkeypatch.setattr("node.tmux.send_text", send_text)
     asyncio.run(typed["node"].handle(DELIVER))
-    assert len(typed["typed"]) == 2
+    assert len(typed["typed"]) == 3  # 2 tries and one after Escape
     # the first poll of each attempt starts at the offset taken before the first typing
-    assert offsets.count(start) >= 2
+    assert offsets.count(start) >= 3
 
 
 def test_delivery_queued_while_busy_or_compacting(tmp_path):
