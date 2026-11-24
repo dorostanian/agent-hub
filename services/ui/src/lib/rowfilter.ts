@@ -1,0 +1,52 @@
+// In-thread filter: all rows, messages only, subagent work only, or one agent's rows;
+// kept per thread on this device
+import type { Msg } from './types.ts';
+import { isProgress, workerName } from './worker.ts';
+
+type Row = Pick<Msg, 'kind' | 'text' | 'reply_to' | 'direction'> & { worker?: string | null; peer?: string | null };
+
+/** show: 'all' | 'messages' | 'work' | 'agent:<name>'; mine: keep the user's messages with work rows */
+export type RowFilter = { show: string; mine: boolean };
+
+export const ALL: RowFilter = { show: 'all', mine: false };
+
+const mineRow = (m: Row) => m.direction === 'in' && !m.peer;
+
+export function matches(m: Row, f: RowFilter): boolean {
+  if (f.show === 'all') return true;
+  if (f.show === 'messages') return !isProgress(m);
+  if (f.mine && mineRow(m)) return true;
+  if (f.show === 'work') return isProgress(m);
+  return f.show.startsWith('agent:') && workerName(m) === f.show.slice(6);
+}
+
+/** The agents with progress rows, each with its row count, in first-seen order. */
+export function agents(list: Row[]): [string, number][] {
+  const n = new Map<string, number>();
+  for (const m of list) {
+    const w = workerName(m);
+    if (w) n.set(w, (n.get(w) ?? 0) + 1);
+  }
+  return [...n];
+}
+
+const key = (host: string, view: string | number) => `rowfilter:${host}|${view}`;
+
+export function loadFilter(host: string, view: string | number): RowFilter {
+  try {
+    const f = JSON.parse(localStorage.getItem(key(host, view)) ?? 'null');
+    return f && typeof f.show === 'string' ? { show: f.show, mine: !!f.mine } : ALL;
+  } catch {
+    return ALL;
+  }
+}
+
+/** The default (All) drops the stored entry. */
+export function saveFilter(host: string, view: string | number, f: RowFilter) {
+  try {
+    if (f.show === 'all' && !f.mine) localStorage.removeItem(key(host, view));
+    else localStorage.setItem(key(host, view), JSON.stringify(f));
+  } catch {
+    /* private mode */
+  }
+}
