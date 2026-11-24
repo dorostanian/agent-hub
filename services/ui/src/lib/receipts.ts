@@ -52,7 +52,7 @@ const UNCONFIRMED = /^⚠️ #[wp]\d+ may not have reached the assistant$/;
 
 type ReplyMsg = { direction: string; kind: string; reply_to: number | null; text?: string };
 // hub notices (the busy receipt, a worker's progress line, the pickup watchdog) are no answer
-const isAnswer = (m: ReplyMsg) =>
+export const isAnswer = (m: ReplyMsg) =>
   m.direction === 'out' && m.kind !== 'peer' && m.kind !== 'notice' && !!m.reply_to && !UNCONFIRMED.test(m.text ?? '');
 
 /** Ids of user messages the assistant replied to. */

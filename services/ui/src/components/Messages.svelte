@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowDown, Bot, ListFilter, MessageSquare, User } from '@lucide/svelte';
+  import { ArrowDown, Bot, ListFilter, MessageSquare, MessagesSquare } from '@lucide/svelte';
   import { tick } from 'svelte';
   import { fade } from 'svelte/transition';
   import { answeredIds } from '../lib/receipts';
@@ -10,7 +10,7 @@
   import Spinner from './Spinner.svelte';
   import StatusCard from './StatusCard.svelte';
   import { sameWorker } from '../lib/worker';
-  import { agents, loadFilter, matches, saveFilter, type RowFilter } from '../lib/rowfilter';
+  import { agents, filterRows, loadFilter, onWork as workView, saveFilter, type RowFilter } from '../lib/rowfilter';
 
   const list = $derived(store.current ? (store.messages[store.current] ?? []) : []);
   const byId = $derived(new Map(list.map((m) => [m.id, m])));
@@ -22,14 +22,16 @@
   let picks: Record<string, RowFilter> = $state({});
   const fkey = $derived(`${store.current}|${view}`);
   const filter = $derived(picks[fkey] ?? (store.current ? loadFilter(store.current, view) : { show: 'all', mine: false }));
-  const shown = $derived(filter.show === 'all' ? list : list.filter((m) => matches(m, filter)));
+  const shown = $derived(filterRows(list, filter));
   const workers = $derived(agents(list));
   const workCount = $derived(workers.reduce((n, [, c]) => n + c, 0));
+  // opening a work view brings each agent's request and replies along; the toggle hides them
   const pick = (f: RowFilter) => {
+    if (workView(f) && !workView(filter)) f = { ...f, mine: true };
     picks[fkey] = f;
     if (store.current) saveFilter(store.current, view, f);
   };
-  const onWork = $derived(filter.show === 'work' || filter.show.startsWith('agent:'));
+  const onWork = $derived(workView(filter));
   let stick = true;
   let lastTab: string | null = null;
   // scrolled up away from the last message: show the button that goes back down
@@ -50,7 +52,7 @@
   $effect(() => {
     // only a new row that the filter shows moves the view down
     void shown.length;
-    void shown[shown.length - 1]?.id;
+    void shown[shown.length - 1]?.m.id;
     // another host, tab or filter: start at the bottom
     const tab = `${store.current}|${view}|${filter.show}|${filter.mine}`;
     const switched = lastTab !== tab;
@@ -104,8 +106,8 @@
             </select>
           {/if}
           {#if onWork}
-            <button class="{chip} {filter.mine ? on : off}" aria-pressed={filter.mine} title="Also show my messages" onclick={() => pick({ show: filter.show, mine: !filter.mine })}>
-              <User size={11} strokeWidth={1.75} />with my messages
+            <button class="{chip} {filter.mine ? on : off}" aria-pressed={filter.mine} title="Also show the request each agent works on and the assistant's replies to it" onclick={() => pick({ show: filter.show, mine: !filter.mine })}>
+              <MessagesSquare size={11} strokeWidth={1.75} />with request and replies
             </button>
           {/if}
         </div>
@@ -119,8 +121,15 @@
           <button class="rounded-full border border-line px-3 py-1 text-[11px] text-mute hover:text-ink" onclick={older}>Load older</button>
         </div>
       {/if}
-      {#each shown as m, i (m.id)}
-        <Bubble {m} cont={sameWorker(shown[i - 1], m)} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
+      {#each shown as { m, ctx }, i (m.id)}
+        {#if ctx}
+          <div class="opacity-75" data-ctx={ctx}>
+            <div class="mb-0.5 px-1 text-[10px] tracking-wide text-mute uppercase {ctx === 'request' ? 'text-right' : ''}">{ctx === 'request' ? 'request' : 'assistant reply'}</div>
+            <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
+          </div>
+        {:else}
+          <Bubble {m} cont={sameWorker(shown[i - 1]?.m, m)} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
+        {/if}
       {:else}
         {#if list.length}
           <p class="pt-16 text-center text-[12px] text-mute">Nothing in this thread matches the filter.</p>

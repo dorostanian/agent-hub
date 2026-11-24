@@ -1,23 +1,42 @@
 // In-thread filter: all rows, messages only, subagent work only, or one agent's rows;
 // kept per thread on this device
 import type { Msg } from './types.ts';
+import { isAnswer } from './receipts.ts';
 import { isProgress, workerName } from './worker.ts';
 
 type Row = Pick<Msg, 'kind' | 'text' | 'reply_to' | 'direction'> & { worker?: string | null; peer?: string | null };
 
-/** show: 'all' | 'messages' | 'work' | 'agent:<name>'; mine: keep the user's messages with work rows */
+/** show: 'all' | 'messages' | 'work' | 'agent:<name>'; mine: with work rows, also the request
+ *  each agent works on and the assistant's replies to it */
 export type RowFilter = { show: string; mine: boolean };
 
 export const ALL: RowFilter = { show: 'all', mine: false };
 
-const mineRow = (m: Row) => m.direction === 'in' && !m.peer;
+export const onWork = (f: RowFilter) => f.show === 'work' || f.show.startsWith('agent:');
 
 export function matches(m: Row, f: RowFilter): boolean {
   if (f.show === 'all') return true;
   if (f.show === 'messages') return !isProgress(m);
-  if (f.mine && mineRow(m)) return true;
   if (f.show === 'work') return isProgress(m);
   return f.show.startsWith('agent:') && workerName(m) === f.show.slice(6);
+}
+
+/** A shown row; ctx marks the request an agent works on, or the assistant's reply to it. */
+export type Shown<T> = { m: T; ctx: 'request' | 'reply' | null };
+
+/** The rows the filter shows, in thread order. With `mine` on a work view, each agent's
+ *  request (its progress rows' reply_to) and the assistant's replies to it come along. */
+export function filterRows<T extends Row & { id: number }>(list: T[], f: RowFilter): Shown<T>[] {
+  const own = f.show === 'all' ? list : list.filter((m) => matches(m, f));
+  if (!f.mine || !onWork(f)) return own.map((m) => ({ m, ctx: null }));
+  const ids = new Set(own.map((m) => m.id));
+  const req = new Set(own.map((m) => m.reply_to).filter((r) => r !== null));
+  return list.flatMap((m): Shown<T>[] => {
+    if (ids.has(m.id)) return [{ m, ctx: null }];
+    if (req.has(m.id) && !isProgress(m)) return [{ m, ctx: 'request' }];
+    if (m.reply_to !== null && req.has(m.reply_to) && isAnswer(m)) return [{ m, ctx: 'reply' }];
+    return [];
+  });
 }
 
 /** The agents with progress rows, each with its row count, in first-seen order. */
