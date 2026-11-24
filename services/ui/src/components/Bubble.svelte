@@ -17,8 +17,13 @@
   import MsgItems from './MsgItems.svelte';
   import Viewer from './Viewer.svelte';
 
-  let { m, quoted, answered = false, replied = false }: { m: Msg; quoted?: Msg; answered?: boolean; replied?: boolean } =
-    $props();
+  let {
+    m,
+    quoted,
+    answered = false,
+    replied = false,
+    cont = false,
+  }: { m: Msg; quoted?: Msg; answered?: boolean; replied?: boolean; cont?: boolean } = $props();
   // assistant-to-assistant messages sit on the left in both chats: never the user's own
   const peer = $derived(m.kind === 'peer');
   const mine = $derived(m.direction === 'in' && !peer);
@@ -133,7 +138,7 @@
 <div
   id="m{m.id}"
   bind:this={root}
-  class="group relative flex {mine ? 'justify-end' : 'justify-start'} {selecting ? '' : 'pointer-coarse:[-webkit-touch-callout:none]'}"
+  class="group relative flex {mine ? 'justify-end' : 'justify-start'} {cont ? '-mt-1.5' : ''} {selecting ? '' : 'pointer-coarse:[-webkit-touch-callout:none]'}"
   role="presentation"
   oncontextmenu={onContext}
   use:longpress={selecting ? null : hold}
@@ -161,27 +166,40 @@
         <span class="min-w-0 truncate">{peerPreview(m)}</span>
         <span class="shrink-0 text-[10px] opacity-80">{m.action ? relTime(m.created_at, store.minute) : clock(m.created_at)}</span>
       </button>
+    {:else if m.kind === 'notice' && worker}
+      <!-- a worker's progress line: a title row (chip that jumps to the request, time at the
+           right end), the text at full width under it; a repeat of the same worker drops the title -->
+      <div
+        class="max-w-full min-w-0 rounded-md border-l-2 bg-line/25 py-0.5 pr-2 pl-1.5 text-[11.5px] text-mute"
+        style="border-left-color: hsl({workerHue(worker)} 35% 55% / 0.6)"
+        title={cont ? worker : undefined}
+        data-notice
+        data-progress={cont ? 'cont' : 'head'}
+      >
+        {#if cont}
+          <span class="float-right ml-2 text-[10px] opacity-80">{clock(m.created_at)}</span>
+        {:else}
+          <div class="flex min-w-0 items-start gap-2">
+            <button
+              class="flex min-w-0 items-start gap-1 rounded-md px-1.5 py-px text-left text-[10.5px] font-medium hover:brightness-125"
+              style="color: hsl({workerHue(worker)} 40% 65%); background: hsl({workerHue(worker)} 35% 55% / 0.14)"
+              title="{worker}: go to #w{m.reply_to}"
+              data-worker={worker}
+              onclick={() => m.reply_to && jumpToMessage(m.host, m.reply_to)}
+            >
+              <Bot size={10} class="mt-0.5 shrink-0" />
+              <span class="min-w-0 break-words">{worker}</span>
+            </button>
+            <span class="mt-px ml-auto shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
+          </div>
+        {/if}
+        <div class="rich min-w-0" use:enhance={refOpts(m.host)}>{@html body}</div>
+      </div>
     {:else if m.kind === 'notice'}
       <!-- a hub note: the assistant sorted a message of the user out of the Inbox (the thread
-           and the reply are refs, a tap opens them), a busy receipt, a worker's progress line -->
-      <div
-        class="flex max-w-full min-w-0 items-start gap-1.5 rounded-lg bg-line/25 px-2.5 py-1 text-[11.5px] text-mute {worker ? 'border-l-2' : ''}"
-        style={worker ? `border-left-color: hsl(${workerHue(worker)} 35% 55% / 0.6)` : undefined}
-        data-notice
-      >
+           and the reply are refs, a tap opens them), a busy receipt -->
+      <div class="flex max-w-full min-w-0 items-start gap-1.5 rounded-lg bg-line/25 px-2.5 py-1 text-[11.5px] text-mute" data-notice>
         <CornerDownRight size={12} class="mt-0.5 shrink-0 text-accent/70" />
-        {#if worker}
-          <button
-            class="flex max-w-[10rem] shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-medium hover:brightness-125"
-            style="color: hsl({workerHue(worker)} 40% 65%); background: hsl({workerHue(worker)} 35% 55% / 0.14)"
-            title="{worker}: go to #w{m.reply_to}"
-            data-worker={worker}
-            onclick={() => m.reply_to && jumpToMessage(m.host, m.reply_to)}
-          >
-            <Bot size={10} class="shrink-0" />
-            <span class="truncate">{worker}</span>
-          </button>
-        {/if}
         <div class="rich min-w-0" use:enhance={refOpts(m.host)}>{@html body}</div>
         <span class="mt-px shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
       </div>

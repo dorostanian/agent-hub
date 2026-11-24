@@ -27,3 +27,11 @@ export function workerRequest(msgs: Row[], description: string): number | null {
   }
   return null;
 }
+
+/** A progress row right after one of the same worker within `windowMs`: it drops the repeated title row. */
+export function sameWorker(prev: (Row & { created_at: string }) | undefined, m: Row & { created_at: string }, windowMs = 10 * 60_000): boolean {
+  const name = workerName(m);
+  if (!prev || !name || workerName(prev) !== name || prev.reply_to !== m.reply_to) return false;
+  const gap = new Date(m.created_at).getTime() - new Date(prev.created_at).getTime();
+  return gap >= 0 && gap < windowMs;
+}

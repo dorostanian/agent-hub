@@ -9,6 +9,7 @@
   import Bubble from './Bubble.svelte';
   import Spinner from './Spinner.svelte';
   import StatusCard from './StatusCard.svelte';
+  import { sameWorker } from '../lib/worker';
 
   const list = $derived(store.current ? (store.messages[store.current] ?? []) : []);
   const byId = $derived(new Map(list.map((m) => [m.id, m])));
@@ -64,8 +65,8 @@
           <button class="rounded-full border border-line px-3 py-1 text-[11px] text-mute hover:text-ink" onclick={older}>Load older</button>
         </div>
       {/if}
-      {#each list as m (m.id)}
-        <Bubble {m} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
+      {#each list as m, i (m.id)}
+        <Bubble {m} cont={sameWorker(list[i - 1], m)} quoted={m.reply_to ? byId.get(m.reply_to) : undefined} answered={answered.has(m.id)} replied={replied.has(m.id)} />
       {:else}
         {#if store.current && store.loading[store.current]}
           <div class="flex justify-center pt-16"><Spinner /></div>
