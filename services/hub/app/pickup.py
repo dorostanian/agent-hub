@@ -2,6 +2,7 @@
 while the session is busy, and a watchdog that ends the turn when nobody picked it up."""
 
 import html
+import re
 from datetime import timedelta
 
 from fastapi import FastAPI
@@ -24,6 +25,13 @@ STUCK = "⏱ Not picked up in 60 s: the assistant's turn was ended so it takes t
 # the node drops an unstick that waited longer than this (it came back late)
 UNSTICK_TTL = 60
 PROGRESS_MAX = 300
+TITLE_MAX = 40  # a worker's derived name: at most this many characters
+TITLE_WORDS = 6  # and words
+BOLD = re.compile(r"<b>(.*?)</b>", re.S)
+TAG = re.compile(r"<[^>]*>")
+REF = re.compile(r"\[[^\]]*\]|\bw\d+\b")  # [tags] and w<request> ids
+CLAUSE = re.compile(r"[.!?;:](?:\s|$)|\n")
+ID_NAME = re.compile(r"(?:worker|agent|subagent)?\s*w?\d*", re.I)  # `worker w123`: no name
 
 
 def notice(s: Session, h: Host, to: Message, text: str) -> Message:
@@ -54,6 +62,32 @@ def receipt(app: FastAPI, s: Session, h: Host, m: Message) -> Message | None:
     return n
 
 
+def title(text: str) -> str | None:
+    """A short readable name from a message: its bold title, else its first clause, without
+    tags, [tags], w<id> refs, leading emoji and trailing punctuation, cut at a word."""
+    b = BOLD.search(text)
+    t = re.sub(r"<br\s*/?>", "\n", b.group(1) if b else text)
+    t = REF.sub(" ", html.unescape(TAG.sub(" ", t)))
+    t = CLAUSE.split(t.strip(" \t"), maxsplit=1)[0]
+    words = re.sub(r"^[^\w#]+", "", " ".join(t.split())).split()[:TITLE_WORDS]
+    while words and len(" ".join(words)) > TITLE_MAX:
+        words = words[:-1] if len(words) > 1 else [words[0][:TITLE_MAX]]
+    t = " ".join(words).rstrip(" ,.;:!?-")
+    return t if re.search(r"[^\W\d_]", t) else None
+
+
+def worker_name(s: Session, m: Message) -> str | None:
+    """A name for a worker spawned without one: the title of the first reply to its request
+    (the main session's "on it" message), else of the request itself."""
+    reply = s.scalars(
+        select(Message.text)
+        .where(Message.reply_to == m.id, Message.direction == "out", Message.kind != NOTICE)
+        .order_by(Message.id)
+        .limit(1)
+    ).first()
+    return (reply and title(reply)) or title(m.text or "")
+
+
 def progress(
     app: FastAPI, s: Session, h: Host, m: Message, text: str, name: str | None = None
 ) -> Message:
@@ -61,7 +95,8 @@ def progress(
     `name`: the worker (its subagent description), shown as a chip that jumps to the request."""
     line = " ".join(text.split())[:PROGRESS_MAX]
     n = notice(s, h, m, f"⏳ {html.escape(line)}")
-    n.worker = " ".join((name or "").split())[:100] or None
+    name = " ".join((name or "").split())[:100]
+    n.worker = (None if ID_NAME.fullmatch(name) else name) or worker_name(s, m)
     s.commit()
     app.state.broker.publish("message", msg_json(n, h.name))
     return n

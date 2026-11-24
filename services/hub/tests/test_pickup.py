@@ -100,11 +100,37 @@ def test_progress_line_from_a_worker(client):
     assert r.status_code == 200 and n["kind"] == "notice" and n["reply_to"] == m["id"]
     assert n["text"] == "⏳ tests &lt;pass&gt; next: push"
     assert n["thread_id"] == m["thread_id"]
-    assert n["worker"] is None  # old callers send no name
+    assert n["worker"] == "fix it"  # old callers send no name: named after the request
     # only this node's messages
     client.post("/api/nodes/other/register", json={})
     r = client.post(f"/api/nodes/other/messages/{m['id']}/progress", json={"text": "x"})
     assert r.status_code == 404
+
+
+def test_unnamed_progress_is_named_after_the_reply_or_request(client):
+    busy(client, "idle")
+    m = client.post(
+        f"{H}/messages", json={"text": "[w12] please merge both PRs now. thanks"}
+    ).json()
+    n = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "a"}).json()
+    assert n["worker"] == "please merge both PRs now"  # the request's first clause
+    html_ = "🚦 <b>Merging #13863, then #13864!</b><br>A worker checks CI"
+    client.post(f"{N}/messages", json={"html": html_, "reply_to": m["id"]})
+    for name in (None, "worker w34868", "w34868", " "):
+        n = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "b", "name": name})
+        assert n.json()["worker"] == "Merging #13863, then #13864"  # the reply's bold title
+    n = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "c", "name": "Fix CI"})
+    assert n.json()["worker"] == "Fix CI"
+
+
+def test_title_is_short_and_plain():
+    from app.pickup import title
+
+    assert title("✅ <b>Done</b>") == "Done"
+    assert title("w123") is None and title("🚦") is None
+    long = "Restart the leanline demo server on the tailscale host and then check it"
+    assert title(long) == "Restart the leanline demo server on"
+    assert len(title("x" * 80)) <= 40
 
 
 def test_progress_line_carries_the_worker_name(client):
