@@ -51,14 +51,18 @@ export function filterRows<T extends Row & { id: number }>(list: T[], f: RowFilt
   });
 }
 
-/** The agents with progress rows, each with its row count, in first-seen order. */
+/** The agents with progress rows, each with its row count, the one with the latest row
+ *  (progress or a message typed to it) first; list is in thread order. */
 export function agents(list: Row[]): [string, number][] {
   const n = new Map<string, number>();
-  for (const m of list) {
+  const last = new Map<string, number>();
+  list.forEach((m, i) => {
     const w = workerName(m);
     if (w) n.set(w, (n.get(w) ?? 0) + 1);
-  }
-  return [...n];
+    const a = w ?? toAgent(m);
+    if (a) last.set(a, i);
+  });
+  return [...n].sort(([a], [b]) => last.get(b)! - last.get(a)!);
 }
 
 const key = (host: string, view: string | number) => `rowfilter:${host}|${view}`;

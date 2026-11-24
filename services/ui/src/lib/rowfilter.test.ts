@@ -33,9 +33,16 @@ test('brings each agent request and the assistant replies to it, once, in thread
   assert.equal(filterRows(list, ALL).length, list.length);
 });
 
-test('lists agents with counts in first-seen order', () => {
-  assert.deepEqual(agents([...rows, fix]), [['Fix CI', 2], ['worker w2', 1]]);
+test('lists agents with counts, the one with the latest row first', () => {
+  const fix2 = { ...fix, id: 6 };
+  assert.deepEqual(agents([...rows, fix2]), [['Fix CI', 2], ['worker w2', 1]]);
+  assert.deepEqual(agents(rows), [['worker w2', 1], ['Fix CI', 1]]);
   assert.deepEqual(agents([me, reply]), []);
+});
+
+test('a message typed to an agent makes it the latest', () => {
+  const told = { id: 6, kind: 'text', text: 'go on', reply_to: null, direction: 'in' as const, worker: 'Fix CI' };
+  assert.deepEqual(agents([...rows, told]), [['Fix CI', 1], ['worker w2', 1]]);
 });
 
 test('stores the filter per thread, All drops it, broken storage falls back', () => {
