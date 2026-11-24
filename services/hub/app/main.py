@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from . import (
     pickup,
     routes_auth,
+    routes_hooks,
     routes_node,
     routes_push,
     routes_root,
@@ -174,6 +175,7 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     app.include_router(routes_root.router)
     app.include_router(routes_secrets.node_router)
     app.include_router(routes_secrets.router)
+    app.include_router(routes_hooks.router)
     app.mount("/media", MediaFiles(directory=data / "media"), name="media")
 
     # failover standby polls this every 10 s: ok only while the DB answers
