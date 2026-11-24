@@ -27,3 +27,8 @@ assistant/job-schedules.json
 
 assistant/.codex/
 assistant/.copilot/
+
+assistant/running-agents.json
+assistant/agent-names.json
+assistant/main-calls.json
+assistant/.main-calls.json.lock
