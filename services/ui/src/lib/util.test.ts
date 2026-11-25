@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ago, awayFromBottom, fileSize, JUMP_PX, relTime, swipeOffset } from './util.ts';
+import { ago, awayFromBottom, fileSize, JUMP_PX, relTime, stamp, swipeOffset } from './util.ts';
 
 test('swipeOffset follows the finger, ignores left swipes, resists past the max', () => {
   assert.equal(swipeOffset(-30), 0);
@@ -48,4 +48,16 @@ test('ago: now, m, h, d, then a short date (year only if another year)', () => {
   assert.equal(ago(at(2026, 10, 1, 16, 0), now), '3d');
   assert.equal(ago(at(2026, 9, 20, 21, 4), now), '20 Oct');
   assert.equal(ago(at(2025, 11, 3, 21, 4), now), '3 Dec 2025');
+});
+
+test('stamp: time today, weekday and time this week, then a short date', () => {
+  const now = new Date(2026, 10, 25, 16, 30).getTime(); // Wed 25 Nov
+  const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo, d, h, mi).toISOString();
+  assert.equal(stamp(at(2026, 10, 25, 14, 32), now), '14:32');
+  assert.equal(stamp(at(2026, 10, 25, 0, 5), now), '00:05');
+  assert.equal(stamp(at(2026, 10, 24, 23, 59), now), 'Tue 23:59');
+  assert.equal(stamp(at(2026, 10, 19, 9, 0), now), 'Thu 09:00');
+  assert.equal(stamp(at(2026, 10, 18, 23, 0), now), '18 Nov');
+  assert.equal(stamp(at(2025, 11, 3, 21, 4), now), '3 Dec 2025');
+  assert.equal(stamp('', now), '');
 });

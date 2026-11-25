@@ -4,7 +4,7 @@
   import { fade } from 'svelte/transition';
   import { answeredIds } from '../lib/receipts';
   import { repliedIds } from '../lib/status';
-  import { awayFromBottom } from '../lib/util';
+  import { awayFromBottom, stamp } from '../lib/util';
   import { filterOf, loadMessages, setFilter, store, threadTitle, viewOf } from '../lib/store.svelte';
   import Bubble from './Bubble.svelte';
   import Spinner from './Spinner.svelte';
@@ -93,8 +93,8 @@
               }}
             >
               <option value="">Agent…</option>
-              {#each workers as [name, n] (name)}
-                <option value="agent:{name}">{name} ({n})</option>
+              {#each workers as [name, n, at] (name)}
+                <option value="agent:{name}">{name} ({n}){at ? ` · ${stamp(at, Date.now())}` : ''}</option>
               {/each}
             </select>
           {/if}

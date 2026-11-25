@@ -4,7 +4,7 @@ import type { Msg } from './types.ts';
 import { isAnswer } from './receipts.ts';
 import { isProgress, workerName } from './worker.ts';
 
-type Row = Pick<Msg, 'kind' | 'text' | 'reply_to' | 'direction'> & { worker?: string | null; peer?: string | null };
+type Row = Pick<Msg, 'kind' | 'text' | 'reply_to' | 'direction'> & { worker?: string | null; peer?: string | null; created_at?: string };
 
 /** show: 'all' | 'messages' | 'work' | 'agent:<name>'; mine: with work rows, also the request
  *  each agent works on and the assistant's replies to it */
@@ -51,18 +51,18 @@ export function filterRows<T extends Row & { id: number }>(list: T[], f: RowFilt
   });
 }
 
-/** The agents with progress rows, each with its row count, the one with the latest row
- *  (progress or a message typed to it) first; list is in thread order. */
-export function agents(list: Row[]): [string, number][] {
+/** The agents with progress rows, each with its row count and the time of its latest row
+ *  (progress or a message typed to it), that one first; list is in thread order. */
+export function agents(list: Row[]): [string, number, string][] {
   const n = new Map<string, number>();
-  const last = new Map<string, number>();
+  const last = new Map<string, [number, string]>();
   list.forEach((m, i) => {
     const w = workerName(m);
     if (w) n.set(w, (n.get(w) ?? 0) + 1);
     const a = w ?? toAgent(m);
-    if (a) last.set(a, i);
+    if (a) last.set(a, [i, m.created_at ?? '']);
   });
-  return [...n].sort(([a], [b]) => last.get(b)! - last.get(a)!);
+  return [...n].map(([a, c]): [string, number, string] => [a, c, last.get(a)![1]]).sort(([a], [b]) => last.get(b)![0] - last.get(a)![0]);
 }
 
 const key = (host: string, view: string | number) => `rowfilter:${host}|${view}`;

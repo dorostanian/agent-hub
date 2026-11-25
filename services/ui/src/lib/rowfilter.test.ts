@@ -33,16 +33,19 @@ test('brings each agent request and the assistant replies to it, once, in thread
   assert.equal(filterRows(list, ALL).length, list.length);
 });
 
-test('lists agents with counts, the one with the latest row first', () => {
+test('lists agents with counts and last time, the one with the latest row first', () => {
   const fix2 = { ...fix, id: 6 };
-  assert.deepEqual(agents([...rows, fix2]), [['Fix CI', 2], ['worker w2', 1]]);
-  assert.deepEqual(agents(rows), [['worker w2', 1], ['Fix CI', 1]]);
+  assert.deepEqual(agents([...rows, fix2]), [['Fix CI', 2, ''], ['worker w2', 1, '']]);
+  assert.deepEqual(agents(rows), [['worker w2', 1, ''], ['Fix CI', 1, '']]);
   assert.deepEqual(agents([me, reply]), []);
+  const at = (m: object, created_at: string) => ({ ...m, created_at }) as typeof fix;
+  const timed = [at(fix, '2026-11-25T10:00:00Z'), at(old, '2026-11-25T11:00:00Z'), at({ ...fix, id: 6 }, '2026-11-25T12:00:00Z')];
+  assert.deepEqual(agents(timed), [['Fix CI', 2, '2026-11-25T12:00:00Z'], ['worker w2', 1, '2026-11-25T11:00:00Z']]);
 });
 
 test('a message typed to an agent makes it the latest', () => {
-  const told = { id: 6, kind: 'text', text: 'go on', reply_to: null, direction: 'in' as const, worker: 'Fix CI' };
-  assert.deepEqual(agents([...rows, told]), [['Fix CI', 1], ['worker w2', 1]]);
+  const told = { id: 6, kind: 'text', text: 'go on', reply_to: null, direction: 'in' as const, worker: 'Fix CI', created_at: '2026-11-25T13:00:00Z' };
+  assert.deepEqual(agents([...rows, told]), [['Fix CI', 1, '2026-11-25T13:00:00Z'], ['worker w2', 1, '']]);
 });
 
 test('stores the filter per thread, All drops it, broken storage falls back', () => {
@@ -73,7 +76,7 @@ test('a message typed to an agent shows under that agent and in the work view', 
   assert.deepEqual(ids('agent:Fix CI', true), [1, 3, 4, 10]);
   assert.deepEqual(ids('work'), [4, 5, 10]);
   assert.deepEqual(ids('messages'), [1, 2, 3, 10]);
-  assert.deepEqual(agents(list), [['Fix CI', 1], ['worker w2', 1]]);
+  assert.deepEqual(agents(list), [['Fix CI', 1, ''], ['worker w2', 1, '']]);
 });
 
 test('the selected agent and the running agent id it goes to', () => {

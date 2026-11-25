@@ -57,6 +57,20 @@ export function ago(iso: string, now: number): string {
   return d.toLocaleDateString(['en-GB'], { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
 }
 
+/** Short time of the last activity: "14:32" today, "Tue 14:32" within the week, then "24 Nov"
+ * ("24 Nov 2025" in another year). */
+export function stamp(iso: string, now: number): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const day = new Date(now);
+  if (d.toDateString() === day.toDateString()) return hm;
+  day.setHours(0, 0, 0, 0);
+  if (d.getTime() >= day.getTime() - 6 * 86400000) return `${d.toLocaleDateString(['en-GB'], { weekday: 'short' })} ${hm}`;
+  const year = d.getFullYear() !== day.getFullYear();
+  return d.toLocaleDateString(['en-GB'], { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
+}
+
 /** Text of message HTML for previews and copy; block edges become line breaks, unlike textContent. */
 export function plain(html: string): string {
   return htmlText(html);
