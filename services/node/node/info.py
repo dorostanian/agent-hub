@@ -16,7 +16,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import agents, tmux
+from . import agents, later, tmux
 
 PARTS = ("account", "usage", "connectors", "host", "schedules", "rules", "knowledge")
 # collected on every connect; usage and knowledge only when the app asks, connectors also on a
@@ -340,7 +340,8 @@ def last_results(log) -> dict:
     return out
 
 
-def schedules(launch_agents: Path) -> dict:
+def schedules(launch_agents: Path, later_file: Path | None = None) -> dict:
+    """The assistant's launchd jobs, plus the waiting hub-later prompts when `later_file` is set."""
     jobs = []
     for job, label, plist, prompt in job_plists(launch_agents):
         interval = plist.get("StartInterval")
@@ -357,7 +358,13 @@ def schedules(launch_agents: Path) -> dict:
                 **last_results(plist.get("StandardErrorPath")),
             }
         )
-    return {"jobs": jobs}
+    out: dict = {"jobs": jobs}
+    if later_file:
+        out["later"] = [
+            {"id": i["id"], "at": i["at"], "prompt": i["prompt"][:200]}
+            for i in later.listing(later_file)[:50]
+        ]
+    return out
 
 
 def kickstart(job: str) -> bool:

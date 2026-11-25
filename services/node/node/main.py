@@ -1598,7 +1598,7 @@ class Node:
                 result.update(model=model, effort=used)
             return result
         if part == "schedules" and caps.get("schedules") and cfg.launch_agents:
-            return info.schedules(cfg.launch_agents)
+            return info.schedules(cfg.launch_agents, cfg.later_file)
         if part == "rules" and caps.get("rules") and cfg.assistant_dir:
             return info.rules(cfg.assistant_dir)
         if part == "knowledge" and caps.get("knowledge"):
@@ -1648,7 +1648,7 @@ class Node:
         if await asyncio.to_thread(
             job_schedule.sync, cfg.launch_agents, cfg.assistant_dir, settings
         ):
-            data = await asyncio.to_thread(info.schedules, cfg.launch_agents)
+            data = await asyncio.to_thread(info.schedules, cfg.launch_agents, cfg.later_file)
             try:
                 await self.client.put("/info", json={"parts": {"schedules": data}})
             except Exception as e:  # noqa: BLE001
@@ -1659,7 +1659,7 @@ class Node:
         if not self.caps.get("schedules") or not self.cfg.launch_agents:
             return
         ok = await asyncio.to_thread(info.kickstart, job)
-        data = await asyncio.to_thread(info.schedules, self.cfg.launch_agents)
+        data = await asyncio.to_thread(info.schedules, self.cfg.launch_agents, self.cfg.later_file)
         data["kicked"] = {"job": job, "ok": ok, "at": info.stamp()}
         try:
             await self.client.put("/info", json={"parts": {"schedules": data}, "req": req})

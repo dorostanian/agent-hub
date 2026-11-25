@@ -93,3 +93,37 @@ export function tidy(s: Schedule): Schedule {
   if ('at' in s) return { at: [...new Set(s.at)].sort(), ...days };
   return { every: s.every, from: s.from, to: s.to, ...days };
 }
+
+/** The next start of a launchd job from its calendar times ("08:00", "Mon 14:05", "hourly :30"),
+ * or null (interval, keep-alive or on-demand jobs: launchd does not say when). */
+export function nextRun(times: string[], now = new Date()): Date | null {
+  let best: Date | null = null;
+  for (const t of times) {
+    const m = /^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat) )?(?:(\d\d):(\d\d)|hourly :(\d\d))$/.exec(t);
+    if (!m) continue;
+    const day = m[1] ? DAY_NAMES.indexOf(m[1]) : null;
+    const hourly = m[4] != null;
+    for (let i = 0; i <= (hourly ? 8 * 24 : 7); i++) {
+      const d = new Date(now);
+      d.setSeconds(0, 0);
+      if (hourly) d.setHours(now.getHours() + i, Number(m[4]));
+      else {
+        d.setDate(now.getDate() + i);
+        d.setHours(Number(m[2]), Number(m[3]));
+      }
+      if (d <= now || (day != null && d.getDay() !== day)) continue;
+      if (!best || d < best) best = d;
+      break;
+    }
+  }
+  return best;
+}
+
+/** "14:05" today, "Mon 08:00" within a week, else "2026-12-01 08:00". */
+export function whenText(d: Date, now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return hm;
+  if (d.getTime() - now.getTime() < 6 * 86_400_000) return `${DAY_NAMES[d.getDay()]} ${hm}`;
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+}

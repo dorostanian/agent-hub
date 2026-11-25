@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from node import connectors, info, tmux
+from node import connectors, info, later, tmux
 from node.config import Config
 from node.main import Node, expired
 
@@ -650,3 +650,17 @@ def test_first_connector_check_right_after_register(tmp_path, monkeypatch):
 
     asyncio.run(run())
     assert pushed == [["connectors"]]  # once, the next one 30 min later
+
+
+def test_schedules_lists_waiting_hub_later_prompts(tmp_path, fake):
+    la = tmp_path / "LaunchAgents"
+    la.mkdir()
+    fake({})
+    path = tmp_path / "later.json"
+    assert "later" not in info.schedules(la)
+    assert info.schedules(la, path)["later"] == []
+    later.add(path, "+2h", "check the leanline build")
+    later.add(path, "+1h", "ping the accountant")
+    items = info.schedules(la, path)["later"]
+    assert [i["prompt"] for i in items] == ["ping the accountant", "check the leanline build"]
+    assert set(items[0]) == {"id", "at", "prompt"}

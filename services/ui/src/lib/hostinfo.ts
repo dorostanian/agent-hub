@@ -140,7 +140,9 @@ export function jobSetting(jobs: Record<string, JobSetting> | undefined, job: st
   return { model: jobs?.[job]?.model ?? 'default', effort: jobs?.[job]?.effort ?? 'default' };
 }
 
-export type SchedulesInfo = Stamped & { jobs?: Job[]; kicked?: { job: string; ok: boolean; at: string } };
+/** A waiting hub-later prompt: id `l3`, local ISO time, the prompt. */
+export type LaterItem = { id: string; at: string; prompt: string };
+export type SchedulesInfo = Stamped & { jobs?: Job[]; later?: LaterItem[]; kicked?: { job: string; ok: boolean; at: string } };
 export type RulesInfo = Stamped & {
   shared?: { text: string | null; sha: string | null; dirty: boolean | null; ahead: number | null; behind: number | null };
   local?: { exists: boolean; bytes: number };

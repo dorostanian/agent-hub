@@ -6,6 +6,7 @@
   import { inFlight } from '../lib/status';
   import type { ChecklistItem, ChecklistStatus } from '../lib/types';
   import { clock } from '../lib/util';
+  import ScheduledJobs from './ScheduledJobs.svelte';
   import StatusCard from './StatusCard.svelte';
 
   // the assistant's status (Working on / Done today from hub-status, last activity) on top, then
@@ -195,6 +196,7 @@
       {/if}
     </div>
   {/if}
+  {#if host}<ScheduledJobs host={host.name} />{/if}
   {#if thread}
     <div class="scroll-thin flex-1 overflow-y-auto px-1.5 py-2">
       {#if list.open.length}
