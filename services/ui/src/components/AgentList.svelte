@@ -59,8 +59,9 @@
     {#each workers as [name, n, at] (name)}
       {@const sel = filter.show === `agent:${name}`}
       {@const running = !!agentId(name, host?.agents?.active)}
+      {@const shells = running ? (host?.agents?.active?.find((a) => a.description === name && !a.finished)?.shells ?? 0) : 0}
       <div class="group relative">
-        <button class="{item} items-start pointer-fine:pr-7 {sel ? on : off}" aria-pressed={sel} title={`${name}${running ? ' · running' : ''}`} onclick={() => pick(toggleAgent(filter, name))} use:longpress={() => askDelete(name)} data-agent-item={name}>
+        <button class="{item} items-start pointer-fine:pr-7 {sel ? on : off}" aria-pressed={sel} title={`${name}${running ? ' · running' : ''}${shells ? ` · ${shells} shell${shells > 1 ? 's' : ''}` : ''}`} onclick={() => pick(toggleAgent(filter, name))} use:longpress={() => askDelete(name)} data-agent-item={name}>
           {#if running}
             <span class="mt-[3px] flex size-2.5 shrink-0" style="color: hsl({workerHue(name)} 45% 60%)" data-agent-busy><Spinner size={10} class="" label="running" /></span>
           {:else}

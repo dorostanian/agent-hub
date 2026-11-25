@@ -20,6 +20,8 @@ export type Agent = {
   effort?: string | null;
   /** model of its newest reply (`claude-opus-5-5`), or the alias it was spawned with */
   model?: string | null;
+  /** background shells it started that still run: it stays active (busy) while any do */
+  shells?: number;
   tail: Activity[];
 };
 

@@ -82,6 +82,8 @@ class SessionIndex:
         # task id -> when its newest end notice came (killed, completed, failed): the CLI never
         # writes `finished` into the meta of an agent it killed
         self.notices: dict[str, str] = {}
+        # when the newest compaction happened: the CLI then lists every shell still running
+        self.compacted_at: str | None = None
 
     def update(self, path: Path) -> None:
         if path != self.path:
@@ -151,6 +153,7 @@ class SessionIndex:
         elif kind == "system" and e.get("subtype") == "compact_boundary":
             # the CLI lists every shell still running right after this (task_status), so
             # whatever it leaves out ended unseen (e.g. absorbed while the CLI restarted)
+            self.compacted_at = e.get("timestamp")
             for s in self.shells.values():
                 if s["running"]:
                     s.update(running=False, status="gone", ended_at=e.get("timestamp"))
@@ -239,6 +242,26 @@ class SessionIndex:
 
 
 INDEX = SessionIndex()
+# per subagent transcript: the background shells that subagent started
+_agent_shells: dict[Path, SessionIndex] = {}
+
+
+def agent_shells(jsonl: Path, master: SessionIndex) -> int:
+    """Background shells this subagent started that still run. They end by a notice in its own
+    transcript or in the master's (it comes there once the agent is done), a stop call, or by
+    missing from the list of running shells the master writes after a compaction."""
+    idx = _agent_shells.setdefault(jsonl, SessionIndex())
+    idx.update(jsonl)
+    n = 0
+    for s in idx.shells.values():
+        if not s["running"] or s["id"] in master.notices:
+            continue
+        listed = master.shells.get(s["id"])
+        if master.compacted_at and (s["started_at"] or "") < master.compacted_at:
+            if not (listed and listed["running"]):
+                continue
+        n += 1
+    return n
 
 
 def strip_tags(prompt: str) -> str:
@@ -447,7 +470,9 @@ def agent_info(meta_path: Path) -> dict | None:
         "tool_use_id": meta.get("toolUseId"),
         "depth": meta.get("spawnDepth"),
         "shape": meta.get("requestShape"),
-        "finished": bool(meta.get("finished")),
+        # the CLI writes `finished` when it ends; a conversation line after that (SendMessage
+        # resumed it) makes it run again until it ends and writes the meta again
+        "finished": bool(meta.get("finished")) and (epoch(said) or 0) <= meta_mtime + 2,
         "interrupted": interrupted(tail),
         # when it last replied; the file time only when no conversation line is known
         "touched": epoch(replied) or epoch(said) or files_at,
@@ -490,11 +515,14 @@ def scan(
             stopped = info["interrupted"] or ended_by_notice(
                 info["last_at"], index.notices.get(info["id"])
             )
+            # an agent whose background shell still runs counts as busy, even after its turn
+            shells = agent_shells(p.with_name(p.name.replace(".meta.json", ".jsonl")), index)
             infos.append(
                 {
                     **info,
                     "kind": "scheduled" if scheduled else "work",
-                    "finished": info["finished"] or stale or stopped,
+                    "finished": (info["finished"] or stale or stopped) and not shells,
+                    "shells": shells,
                 }
             )
     active = sorted((i for i in infos if not i["finished"]), key=lambda i: i["started_at"] or "9")

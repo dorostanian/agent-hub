@@ -9,7 +9,7 @@ test('AgentList: running agents spin, finished agents keep the dot', async () =>
   const { render } = await vite.ssrLoadModule('svelte/server');
   const { store } = await vite.ssrLoadModule('/src/lib/store.svelte.ts');
   const C = (await vite.ssrLoadModule('/src/components/AgentList.svelte')).default;
-  store.hosts = [{ name: 'm', online: true, last_read_id: 0, agents: { active: [{ id: 'a1', description: 'build ui', finished: false }], finished: [] } }];
+  store.hosts = [{ name: 'm', online: true, last_read_id: 0, agents: { active: [{ id: 'a1', description: 'build ui', finished: false, shells: 2 }], finished: [] } }];
   store.current = 'm';
   store.view.m = 'all';
   store.messages.m = [
@@ -20,6 +20,8 @@ test('AgentList: running agents spin, finished agents keep the dot', async () =>
   const row = (name: string) => body.slice(body.indexOf(`data-agent-item="${name}"`), body.indexOf('</button>', body.indexOf(`data-agent-item="${name}"`)));
   assert.match(row('build ui'), /data-agent-busy/);
   assert.match(row('build ui'), /class="spinner\s*"[^>]*aria-label="running"/);
+  // an agent kept busy by its background shells says so on hover
+  assert.match(body, /title="build ui · running · 2 shells"/);
   assert.doesNotMatch(row('old fix'), /data-agent-busy|spinner/);
   assert.match(row('old fix'), /aria-label="ended"/);
   await vite.close();

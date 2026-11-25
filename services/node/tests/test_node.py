@@ -3531,3 +3531,63 @@ def test_hub_progress_posts_the_line_and_ticks_in_the_requests_thread(monkeypatc
         ("/progress", {"id": 32, "text": "a", "name": "Fix CI"}),
         ("/progress", {"id": 32, "text": "b", "name": "Restart leanline demo"}),
     ]
+
+
+def test_finished_agent_with_running_shell_stays_active(tmp_path):
+    """A subagent whose background shell still runs counts as busy after its turn ended; it is
+    finished once the shell's end notice arrives (in the master, where it lands when the agent
+    is done) or a compaction's running list leaves it out."""
+    session = tmp_path / "s1.jsonl"
+    session.write_text(jl({"type": "user", "message": {"content": "go"}}))
+    sub = tmp_path / "s1" / "subagents"
+    sub.mkdir(parents=True)
+    for aid in ("a1", "a2"):
+        (sub / f"agent-{aid}.meta.json").write_text(
+            json.dumps({"description": f"Job {aid}", "finished": True})
+        )
+    (sub / "agent-a1.jsonl").write_text(
+        jl(bash_call("t1", "sleep 60", "Wait a minute"), bg_started("t1", "b1"))
+    )
+    (sub / "agent-a2.jsonl").write_text(
+        jl(
+            bash_call("t2", "sleep 1", "Short"),
+            bg_started("t2", "b2"),
+            {
+                "type": "attachment",
+                "attachment": {"type": "queued_command", "prompt": notice("b2", "completed")},
+            },
+        )
+    )
+    index = agents.SessionIndex()
+    scan = agents.scan(tmp_path, index=index)
+    assert [(a["id"], a["shells"]) for a in scan["active"]] == [("a1", 1)]
+    assert [a["id"] for a in scan["finished"]] == ["a2"]
+    with session.open("a") as f:
+        f.write(
+            jl(
+                {
+                    "type": "queue-operation",
+                    "operation": "enqueue",
+                    "content": notice("b1", "completed"),
+                }
+            )
+        )
+    scan = agents.scan(tmp_path, index=index)
+    assert scan["active"] == []
+    # a compaction after the shell started that does not list it as running ends it too
+    (sub / "agent-a3.meta.json").write_text(json.dumps({"description": "Job a3", "finished": True}))
+    (sub / "agent-a3.jsonl").write_text(
+        jl(bash_call("t3", "sleep 60", "Gone"), bg_started("t3", "b3"))
+    )
+    assert [a["id"] for a in agents.scan(tmp_path, index=index)["active"]] == ["a3"]
+    with session.open("a") as f:
+        f.write(
+            jl(
+                {
+                    "type": "system",
+                    "subtype": "compact_boundary",
+                    "timestamp": "2026-10-29T09:00:00Z",
+                }
+            )
+        )
+    assert agents.scan(tmp_path, index=index)["active"] == []
