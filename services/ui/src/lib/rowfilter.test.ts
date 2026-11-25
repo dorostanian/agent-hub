@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentId, agents, ALL, filterRows, loadAgentListHidden, loadFilter, matches, saveAgentListHidden, saveFilter, selectedAgent, toggleAgent } from './rowfilter.ts';
+import { agentId, agents, endedAgentId, ALL, filterRows, loadAgentListHidden, loadFilter, matches, saveAgentListHidden, saveFilter, selectedAgent, toggleAgent } from './rowfilter.ts';
 
 const me = { id: 1, kind: 'text', text: 'do it', reply_to: null, direction: 'in' as const };
 const peer = { ...me, id: 2, peer: 'other' };
@@ -94,6 +94,18 @@ test('the selected agent and the running agent id it goes to', () => {
   assert.equal(agentId('Old', run), null);
   assert.equal(agentId('worker w2', run), null);
   assert.equal(agentId('Fix CI', undefined), null);
+});
+
+test('an ended agent is reopened by the id of its newest run with that name', () => {
+  const done = [
+    { id: 'a1', description: 'Fix CI', last_at: '2026-11-25T09:00:00Z' },
+    { id: 'a2', description: 'Fix CI', last_at: '2026-11-25T10:00:00Z' },
+    { id: 'a3', description: 'Other', last_at: null },
+  ];
+  assert.equal(endedAgentId('Fix CI', done), 'a2');
+  assert.equal(endedAgentId('Other', done), 'a3');
+  assert.equal(endedAgentId('Gone', done), null);
+  assert.equal(endedAgentId('Fix CI', undefined), null);
 });
 
 test('clicking an agent picks it, clicking it again goes back to All, keeping the toggle', () => {

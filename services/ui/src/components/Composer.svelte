@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { ArrowUp, Bot, Cpu, FileText, ImagePlus, Mic, Paperclip, Square, X, Zap } from '@lucide/svelte';
   import { clearFilter, currentHost, filterOf, isTouch, runCommand, send, sendFiles, sendPhotos, sendVoice, store, threadTitle, toast, viewOf } from '../lib/store.svelte';
-  import { agentId, selectedAgent } from '../lib/rowfilter';
+  import { agentId, endedAgentId, selectedAgent } from '../lib/rowfilter';
   import { workerHue } from '../lib/worker';
   import type { Command } from '../lib/types';
   import { buttons, cancel, initial, key, pickMime, press, started, verdict, type Action, type Rec } from '../lib/recorder';
@@ -24,6 +24,8 @@
   // one agent selected in the thread filter: typed messages go to it (attachments and voice do not)
   const toName = $derived(host ? selectedAgent(filterOf(host.name, viewOf(host.name))) : null);
   const toId = $derived(toName ? agentId(toName, host?.agents?.active) : null);
+  // an ended agent: the message reopens it (same agent, same context)
+  const reopenId = $derived(toName && !toId ? endedAgentId(toName, host?.agents?.finished) : null);
   const cmds = $derived(host?.commands ?? []);
   const pinned = $derived(cmds.filter((c) => c.pinned));
   let text = $state('');
@@ -213,7 +215,7 @@
         return;
       }
     }
-    send(t, { ...pick }, toName ? { worker: toName, agent_id: toId } : undefined);
+    send(t, { ...pick }, toName ? { worker: toName, agent_id: toId ?? reopenId } : undefined);
     text = '';
     resetPick();
   }
@@ -439,8 +441,8 @@
     {#if toName && host}
       <div class="mb-1.5 flex items-center gap-2 rounded-lg border-l-2 px-2.5 py-1 text-[11.5px]" style="border-left-color: hsl({workerHue(toName)} 35% 55% / 0.7); background: hsl({workerHue(toName)} 35% 55% / 0.1)" data-to-agent>
         <Bot size={13} class="shrink-0" style="color: hsl({workerHue(toName)} 40% 62%)" />
-        <span class="min-w-0 flex-1 truncate text-mute" title={toId ? `Sent as: tell agent ${toId}` : 'Not running: goes to the assistant, tagged with this agent'}>
-          To agent <span class="text-ink">{toName}</span>{#if !toId}<span> (not running, goes to the assistant)</span>{/if}
+        <span class="min-w-0 flex-1 truncate text-mute" title={toId ? `Sent as: tell agent ${toId}` : reopenId ? `Ended: sent as tell agent ${reopenId}, which reopens it` : 'Not running: goes to the assistant, tagged with this agent'}>
+          To agent <span class="text-ink">{toName}</span>{#if reopenId}<span> (ended, reopens {toName})</span>{:else if !toId}<span> (not running, goes to the assistant)</span>{/if}
         </span>
         <button class="flex items-center gap-1 text-mute hover:text-ink" onclick={() => clearFilter(host.name, viewOf(host.name))} title="Deselect the agent: messages go to the assistant" aria-label="Deselect agent"><X size={13} /></button>
       </div>

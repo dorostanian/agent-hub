@@ -37,6 +37,12 @@ export function agentId(name: string, running: { id: string; description: string
   return running?.find((a) => a.description === name && !a.finished)?.id ?? null;
 }
 
+/** The id of the newest ended agent with this name: a message to it resumes it (SendMessage). */
+export function endedAgentId(name: string, finished: { id: string; description: string; last_at: string | null }[] | undefined): string | null {
+  const same = (finished ?? []).filter((a) => a.description === name);
+  return same.sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? ''))[0]?.id ?? null;
+}
+
 /** A shown row; ctx marks the request an agent works on, or the assistant's reply to it. */
 export type Shown<T> = { m: T; ctx: 'request' | 'reply' | null };
 

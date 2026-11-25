@@ -119,6 +119,24 @@ def test_scan_treats_quiet_unfinished_agents_as_finished(tmp_path):
     assert [a["id"] for a in agents.scan(proj, index=agents.SessionIndex())["active"]] == ["a1"]
 
 
+def test_scan_finished_agent_resumed_by_a_message_is_active(tmp_path):
+    proj = make_project(tmp_path)
+    sub = proj / "11111111-2222" / "subagents"
+    old = time.time() - 600
+    os.utime(sub / "agent-a2.meta.json", (old, old))
+    assert "a2" in [a["id"] for a in agents.scan(proj, stale_after=1e12)["finished"]]
+    # SendMessage resumed it after the CLI wrote `finished`: running again
+    with (sub / "agent-a2.jsonl").open("a") as f:
+        at = datetime.now(UTC).isoformat()
+        f.write(jl({"type": "user", "timestamp": at, "message": {"content": "one more"}}))
+    res = agents.scan(proj, index=agents.SessionIndex(), stale_after=1e12)
+    assert "a2" in [a["id"] for a in res["active"]]
+    # it ends again: the CLI rewrites the meta
+    os.utime(sub / "agent-a2.meta.json", None)
+    res = agents.scan(proj, index=agents.SessionIndex(), stale_after=1e12)
+    assert "a2" in [a["id"] for a in res["finished"]]
+
+
 def agent_notice(sid: str, status: str, at: str) -> dict:
     text = (
         f"<task-notification>\n<task-id>{sid}</task-id>\n<status>{status}</status>\n"
