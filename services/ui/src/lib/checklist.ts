@@ -25,6 +25,10 @@ export function playText(thread: number, open: ChecklistItem[]): string {
   return [`[checklist] play t${thread}: ${n} open item${n === 1 ? '' : 's'}`, ...lines].join('\n');
 }
 
+/** The refresh button's message: the assistant checks the thread's open and in progress items
+ * against the current evidence and ticks, removes or undoes them. */
+export const refreshText = (thread: number) => `[checklist] refresh t${thread}`;
+
 /** One short line, as the hub keeps it. */
 export const checkText = (text: string) => text.split(/\s+/).filter(Boolean).join(' ');
 
