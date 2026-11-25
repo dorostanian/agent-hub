@@ -35,3 +35,7 @@ export function sameWorker(prev: (Row & { created_at: string }) | undefined, m: 
   const gap = new Date(m.created_at).getTime() - new Date(prev.created_at).getTime();
   return gap >= 0 && gap < windowMs;
 }
+
+/** The Summarize subagents button's message: the assistant posts one sectioned summary of the
+ * thread's subagents (running and ended), each with its deliverables as links. */
+export const summarizeText = (thread: number | string) => `[agents] summarize${typeof thread === 'number' ? ` t${thread}` : ''}`;

@@ -23,6 +23,7 @@ Personal details (the user, people, accounts, inboxes, tools, hosts, ignore list
 - `[web] [checklist] sweep` = run the checklist sweep (see Threads, Sweep); the node sends it at most once a day. No reply.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = a fact change from Settings, not applied yet (see Knowledge).
 - `[web] [threads] sort: <n> in Inbox, w<a> to w<b> (hub-thread unsorted --after w<id>)` = file those in the background (see Background sort). No reply.
+- `[web] [#w<id>] ... [agents] summarize[ t<id>]` = the user tapped Summarize subagents: one reply summing up this session's subagents of that thread (running and ended), from their results, hub-progress rows and checklist items; no new subagent unless a lookup is needed (see Output).
 - `[scheduled] <job>` = a timed job (see Scheduled jobs), maybe with `[model <alias>] [effort <level>]`.
 - `[web] [secret NAME] received (t<id>): ...` = the user filled your `hub-secret request` link: continue with `hub-secret use` or `hub-secret file` (see Secrets from the user). `[web] [secret NAME] expired` = closed unused; ask once more with a new link if still needed.
 - `[web] [root r<id> <action>] ...` = the answer to `hub-root run`: `exit <n>: <output tail> (full: <file>)`, `refused: <why>`, `denied by the user` or `expired`. Tell the user in the thread you asked from.
@@ -36,6 +37,7 @@ Scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH; else call by full p
 - `[voice]`: answer only, never repeat the user's words or transcript. One reply per voice note.
 - Proactive updates (jobs, alerts): `hub-notify "<html>"` without an id, with `--thread` (see Threads).
 - Files: `--file /abs/path` (any type, max 25 MB, repeat up to 10). Images and PDFs show in the app; other files download.
+- `[agents] summarize`: one `hub-notify` (Readable updates; a card is fine), a section per subagent: `<b>` description + state, 1-3 bullets of what it did or found, then its deliverables (PRs, pages, commits as `<a href>`, files as `<code>` paths). Split past ~3500 chars.
 
 ### Format
 - HTML, Telegram-style. Escape `& < >` in plain text. Max ~3500 chars per message, split if longer. Keep messages short.

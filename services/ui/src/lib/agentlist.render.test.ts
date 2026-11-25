@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'vite';
+import { summarizeText } from './worker.ts';
 
 // AgentList rendered (server side): a running agent shows the busy spinner, a finished one the plain dot
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, appType: 'custom', logLevel: 'error' });
@@ -24,5 +25,12 @@ test('AgentList: running agents spin, finished agents keep the dot', async () =>
   assert.match(body, /title="build ui · running · 2 shells"/);
   assert.doesNotMatch(row('old fix'), /data-agent-busy|spinner/);
   assert.match(row('old fix'), /aria-label="ended"/);
+  // the Summarize subagents button sits under the list once the thread has subagents
+  assert.match(body, /data-agent-summarize[^>]*>[\s\S]*?Summarize subagents/);
   await vite.close();
+});
+
+test('summarizeText: the Summarize subagents message names the thread', () => {
+  assert.equal(summarizeText(4), '[agents] summarize t4');
+  assert.equal(summarizeText('all'), '[agents] summarize');
 });

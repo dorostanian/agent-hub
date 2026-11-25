@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Bot, Layers, MessageSquare, MessagesSquare, PanelLeftClose, Trash2, UserRound, X } from '@lucide/svelte';
-  import { currentHost, filterOf, setFilter, store, toggleAgentList, viewOf } from '../lib/store.svelte';
+  import { Bot, Layers, MessageSquare, MessagesSquare, PanelLeftClose, ScrollText, Trash2, UserRound, X } from '@lucide/svelte';
+  import { currentHost, filterOf, send, setFilter, store, toast, toggleAgentList, viewOf } from '../lib/store.svelte';
   import { agentId, agents, ALL, onWork, selectedAgent, toggleAgent, type RowFilter } from '../lib/rowfilter';
   import { agentRows } from '../lib/rowdelete';
   import { longpress, stamp } from '../lib/util';
-  import { workerHue } from '../lib/worker';
+  import { summarizeText, workerHue } from '../lib/worker';
   import Spinner from './Spinner.svelte';
 
   // The thread's in-thread filter as a list: All, Messages, Subagents, then each agent, newest first.
@@ -26,6 +26,14 @@
   // trash on hover (long-press on touch): every row of that agent, after the confirm dialog
   function askDelete(name: string) {
     if (store.current) store.rowDelete = agentRows(store.current, list, name, view);
+  }
+
+  // Summarize subagents: the assistant posts one sectioned message, a section per subagent with
+  // its state, what it did and links to its deliverables ("[agents] summarize t<id>")
+  function summarize() {
+    send(summarizeText(view));
+    toast('Sent to assistant');
+    if (drawer) store.agentList = false;
   }
 
   const item = 'flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12px] transition-colors';
@@ -84,6 +92,13 @@
       <p class="px-2 py-1 text-[11px] text-mute/70">No subagents in this thread.</p>
     {/each}
   </div>
+  {#if workers.length}
+    <div class="border-t border-line/60 p-1.5">
+      <button class="{item} {off}" title="One message summarizing each subagent's work, with links to its deliverables" onclick={summarize} data-agent-summarize>
+        <ScrollText size={12} strokeWidth={1.75} class="shrink-0" /><span class="flex-1">Summarize subagents</span>
+      </button>
+    </div>
+  {/if}
   {#if onWork(filter)}
     <div class="border-t border-line/60 p-1.5">
       <button class="{item} {filter.mine ? on : off}" aria-pressed={filter.mine} title="Also show the request each agent works on and the assistant's replies to it" onclick={() => store.current && setFilter(store.current, view, { ...filter, mine: !filter.mine })}>
