@@ -4,6 +4,7 @@
   import { deleteRows, store } from '../lib/store.svelte';
   import { deleteQuestion } from '../lib/rowdelete';
   import { workerHue } from '../lib/worker';
+  import Spinner from './Spinner.svelte';
 
   // confirm before subagent rows go: one row (with its text) or every row of one agent
   const d = $derived(store.rowDelete);
@@ -85,8 +86,10 @@
         <button
           class="flex items-center gap-1 rounded-lg bg-danger/85 px-3 py-1.5 text-[12px] font-medium text-panel transition-colors hover:bg-danger disabled:opacity-40"
           disabled={busy}
+          aria-busy={busy}
           onclick={confirm}
-        ><Trash2 size={12} /> Delete</button>
+          data-row-delete-confirm
+        >{#if busy}<Spinner size={12} class="" label="Deleting" />{:else}<Trash2 size={12} />{/if} Delete</button>
       </div>
     </div>
   </div>

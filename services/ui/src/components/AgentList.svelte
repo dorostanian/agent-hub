@@ -5,6 +5,7 @@
   import { agentRows } from '../lib/rowdelete';
   import { longpress, stamp } from '../lib/util';
   import { workerHue } from '../lib/worker';
+  import Spinner from './Spinner.svelte';
 
   // The thread's in-thread filter as a list: All, Messages, Subagents, then each agent, newest first.
   // drawer: shown in the phone drawer (a close button, picking closes it)
@@ -60,11 +61,11 @@
       {@const running = !!agentId(name, host?.agents?.active)}
       <div class="group relative">
         <button class="{item} items-start pointer-fine:pr-7 {sel ? on : off}" aria-pressed={sel} title={`${name}${running ? ' · running' : ''}`} onclick={() => pick(toggleAgent(filter, name))} use:longpress={() => askDelete(name)} data-agent-item={name}>
-          <span
-            class="mt-[5px] size-1.5 shrink-0 rounded-full {running ? 'animate-pulse' : 'opacity-35'}"
-            style="background: {running ? `hsl(${workerHue(name)} 45% 60%)` : 'var(--mute)'}"
-            aria-label={running ? 'running' : 'ended'}
-          ></span>
+          {#if running}
+            <span class="mt-[3px] flex size-2.5 shrink-0" style="color: hsl({workerHue(name)} 45% 60%)" data-agent-busy><Spinner size={10} class="" label="running" /></span>
+          {:else}
+            <span class="mt-[5px] mx-0.5 size-1.5 shrink-0 rounded-full opacity-35" style="background: var(--mute)" aria-label="ended"></span>
+          {/if}
           <span class="min-w-0 flex-1">
             <span class="block truncate leading-snug">{name}</span>
             <span class="block text-[10px] text-mute/80 tabular-nums">{n} {n === 1 ? 'row' : 'rows'}{at ? ` · ${stamp(at, store.now)}` : ''}</span>
