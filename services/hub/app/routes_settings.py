@@ -23,6 +23,7 @@ from .schemas import (
     ConnectorToggleIn,
     HiddenIn,
     JobIn,
+    LaterIn,
     KnowledgeChangeIn,
     PeersIn,
     RefreshIn,
@@ -236,6 +237,38 @@ async def run_job(name: str, job: str, request: Request, s: Session = Depends(ge
     payload = command("kickstart", job=job)
     enqueue(request, s, h, payload)
     return {"req": payload["req"]}
+
+
+def later_command(request: Request, s: Session, name: str, lid: str, action: str, **fields):
+    """Edit, run now or delete one waiting hub-later prompt; the node answers with PUT /info."""
+    h = get_host(s, name)
+    capable(h, "later")
+    items = ((h.info or {}).get("schedules") or {}).get("later") or []
+    if not any(i.get("id") == lid for i in items):
+        raise HTTPException(404, f"{h.name} has no hub-later prompt {lid}")
+    payload = command("later", action=action, id=lid, **fields)
+    enqueue(request, s, h, payload)
+    return {"req": payload["req"]}
+
+
+@router.put("/hosts/{name}/settings/later/{lid}")
+async def edit_later(
+    name: str, lid: str, body: LaterIn, request: Request, s: Session = Depends(get_db)
+):
+    if body.when is None and body.prompt is None:
+        raise HTTPException(400, "nothing to change")
+    return later_command(request, s, name, lid, "edit", when=body.when, prompt=body.prompt)
+
+
+@router.post("/hosts/{name}/settings/later/{lid}/run")
+async def run_later(name: str, lid: str, request: Request, s: Session = Depends(get_db)):
+    """Type the prompt now, once; it stays waiting for its own time."""
+    return later_command(request, s, name, lid, "run")
+
+
+@router.delete("/hosts/{name}/settings/later/{lid}")
+async def delete_later(name: str, lid: str, request: Request, s: Session = Depends(get_db)):
+    return later_command(request, s, name, lid, "delete")
 
 
 @router.put("/hosts/{name}/settings/connectors")

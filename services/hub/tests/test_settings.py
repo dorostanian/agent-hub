@@ -22,6 +22,7 @@ CAPS = {
     "knowledge": True,
     "job_settings": True,
     "job_schedule": True,
+    "later": True,
 }
 
 
@@ -140,6 +141,35 @@ def test_run_job_only_allowlisted_and_reported(client):
     # a host that does not report launchd schedules cannot run jobs
     client.post(f"{N}/register", json={"capabilities": {**CAPS, "schedules": None}})
     assert client.post("/api/hosts/n1/settings/schedules/brief/run").status_code == 409
+
+
+def test_later_edit_run_delete_queue_node_commands(client):
+    client.post(f"{N}/register", json={"capabilities": CAPS})
+    later = [{"id": "l3", "at": "2026-11-25T15:00:00+01:00", "prompt": "ping"}]
+    client.put(f"{N}/info", json={"parts": {"schedules": {"jobs": [], "later": later}}})
+    base = "/api/hosts/n1/settings/later"
+    assert client.put(f"{base}/l9", json={"prompt": "x"}).status_code == 404
+    assert client.put(f"{base}/l3", json={}).status_code == 400
+    r = client.put(f"{base}/l3", json={"when": "16:00", "prompt": "ping again"})
+    assert r.status_code == 200
+    [d] = pending(client)
+    assert (d["cmd"], d["action"], d["id"], d["when"], d["prompt"]) == (
+        "later",
+        "edit",
+        "l3",
+        "16:00",
+        "ping again",
+    )
+    assert d["req"] == r.json()["req"]
+    assert client.post(f"{base}/l3/run").status_code == 200
+    assert client.delete(f"{base}/l3").status_code == 200
+    assert [(d["action"], d["id"]) for d in pending(client)][-2:] == [
+        ("run", "l3"),
+        ("delete", "l3"),
+    ]
+    # an older node without the later command
+    client.post(f"{N}/register", json={"capabilities": {**CAPS, "later": None}})
+    assert client.delete(f"{base}/l3").status_code == 409
 
 
 def test_reload_rules_sends_line(client):

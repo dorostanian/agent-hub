@@ -1204,6 +1204,8 @@ class Node:
             self.spawn(self.push_info(p.get("parts") or [], p.get("req")))
         elif cmd == "kickstart":
             self.spawn(self.run_job(str(p.get("job")), p.get("req")))
+        elif cmd == "later":
+            self.spawn(self.later_action(p))
         elif cmd == "knowledge":
             self.spawn(self.knowledge_change(p.get("req")))
         elif cmd == "connector":
@@ -1570,6 +1572,7 @@ class Node:
             "schedules": "launchd" if launchd else None,
             "job_settings": bool(cfg.assistant_dir and launchd),
             "job_schedule": bool(cfg.assistant_dir and launchd),
+            "later": bool(launchd and cfg.later_file),
             "rules": bool(cfg.assistant_dir and (cfg.assistant_dir / "rules.md").is_file()),
             "knowledge": bool(cfg.memory_dir and cfg.memory_dir.is_dir() and cfg.knowledge_dir),
             "agent_hook": self.hook_status() if agent == "claude" else None,
@@ -1663,6 +1666,35 @@ class Node:
         data["kicked"] = {"job": job, "ok": ok, "at": info.stamp()}
         try:
             await self.client.put("/info", json={"parts": {"schedules": data}, "req": req})
+        except Exception as e:  # noqa: BLE001
+            log.warning("info push failed: %s", e)
+
+    async def later_action(self, p: dict) -> None:
+        """Edit, run now (typed once, the entry keeps waiting) or delete a hub-later prompt from
+        the app; the schedules section goes back with the req and `later_done`."""
+        path, lid, action = self.cfg.later_file, str(p.get("id")), p.get("action")
+        if not path:
+            return
+        error = None
+        try:
+            if action == "edit":
+                item = await asyncio.to_thread(
+                    later.edit, path, lid, p.get("when"), p.get("prompt")
+                )
+            elif action == "delete":
+                item = await asyncio.to_thread(later.cancel, path, lid)
+            else:
+                item = next((i for i in later.listing(path) if i["id"] == lid), None)
+                if item and action == "run":
+                    await self.inject(f"[later] {item['prompt']}", "")
+            if not item:
+                error = "gone"
+        except ValueError as e:
+            error = str(e)
+        data = await asyncio.to_thread(info.schedules, self.cfg.launch_agents, path)
+        data["later_done"] = {"id": lid, "action": action, "ok": not error, "error": error}
+        try:
+            await self.client.put("/info", json={"parts": {"schedules": data}, "req": p.get("req")})
         except Exception as e:  # noqa: BLE001
             log.warning("info push failed: %s", e)
 

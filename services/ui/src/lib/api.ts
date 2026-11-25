@@ -138,6 +138,10 @@ export const api = {
   putJob: (host: string, job: string, patch: JobPatch) =>
     req<{ jobs: Record<string, JobSetting>; queued: boolean }>('PUT', `${h(host)}/settings/jobs/${encodeURIComponent(job)}`, patch),
   runJob: (host: string, job: string) => req<{ req: string }>('POST', `${h(host)}/settings/schedules/${encodeURIComponent(job)}/run`),
+  editLater: (host: string, id: string, patch: { when?: string; prompt?: string }) =>
+    req<{ req: string }>('PUT', `${h(host)}/settings/later/${encodeURIComponent(id)}`, patch),
+  runLater: (host: string, id: string) => req<{ req: string }>('POST', `${h(host)}/settings/later/${encodeURIComponent(id)}/run`),
+  deleteLater: (host: string, id: string) => req<{ req: string }>('DELETE', `${h(host)}/settings/later/${encodeURIComponent(id)}`),
   reloadRules: (host: string) => req<{ req: string }>('POST', `${h(host)}/settings/rules/reload`),
   // secrets of one assistant: names and masked values only, the hub never returns a value
   hostSecrets: (host: string) => req<{ items: SecretItem[] }>('GET', `${h(host)}/settings/secrets`),

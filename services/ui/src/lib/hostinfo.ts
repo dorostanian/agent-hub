@@ -18,6 +18,8 @@ export type Capabilities = {
   job_settings?: boolean | null;
   /** when a scheduled job runs; null or missing from nodes older than this */
   job_schedule?: boolean | null;
+  /** edit, run now and delete hub-later prompts; null or missing from older nodes */
+  later?: boolean | null;
   /** the Agent spawn hook (Claude hosts); null or missing from nodes older than this */
   agent_hook?: AgentHook | null;
 };
@@ -142,7 +144,12 @@ export function jobSetting(jobs: Record<string, JobSetting> | undefined, job: st
 
 /** A waiting hub-later prompt: id `l3`, local ISO time, the prompt. */
 export type LaterItem = { id: string; at: string; prompt: string };
-export type SchedulesInfo = Stamped & { jobs?: Job[]; later?: LaterItem[]; kicked?: { job: string; ok: boolean; at: string } };
+export type SchedulesInfo = Stamped & {
+  jobs?: Job[];
+  later?: LaterItem[];
+  kicked?: { job: string; ok: boolean; at: string };
+  later_done?: { id: string; action: 'edit' | 'run' | 'delete'; ok: boolean; error: string | null };
+};
 export type RulesInfo = Stamped & {
   shared?: { text: string | null; sha: string | null; dirty: boolean | null; ahead: number | null; behind: number | null };
   local?: { exists: boolean; bytes: number };

@@ -436,6 +436,7 @@ def test_capabilities_and_register(tmp_path, fake, pane, monkeypatch):
         "schedules": "launchd",
         "job_settings": True,
         "job_schedule": True,
+        "later": False,
         "rules": True,
         "knowledge": True,
         "agent_hook": None,
@@ -667,3 +668,50 @@ def test_schedules_lists_waiting_hub_later_prompts(tmp_path, fake):
     later.add(path, "+3h", "x" * 300)
     cut = info.schedules(la, path)["later"][-1]["prompt"]
     assert len(cut) == 200 and cut.endswith("…")
+
+
+def test_later_edit_run_delete_from_the_app(tmp_path, fake, pane, monkeypatch):
+    puts, typed = [], []
+
+    def handler(req):
+        if req.method == "PUT":
+            puts.append(json.loads(req.content))
+        return httpx.Response(200, json={"ok": True})
+
+    fake({"launchctl print": (0, LAUNCHCTL)})
+    path = tmp_path / "later.json"
+    node = make_node(tmp_path, handler, **full_setup(tmp_path), later_file=path)
+    node.caps = node.capabilities()
+    assert node.caps["later"] is True
+
+    async def inject(line, prefix="[web] "):
+        typed.append(prefix + line)
+
+    monkeypatch.setattr(node, "inject", inject)
+    item = later.add(path, "+2h", "check the build")
+
+    def go(**p):
+        puts.clear()
+        new = datetime.now(UTC).isoformat()
+
+        async def run():
+            await node.handle({"cmd": "later", "req": "r1", "ttl": 120, "at": new, **p})
+            await asyncio.gather(*node.tasks)
+
+        asyncio.run(run())
+        [put] = puts
+        assert put["req"] == "r1"
+        return put["parts"]["schedules"]
+
+    sch = go(action="edit", id=item["id"], when="+3h", prompt="check the leanline build")
+    assert sch["later_done"]["ok"] is True
+    [got] = sch["later"]
+    assert got["prompt"] == "check the leanline build" and got["at"] > item["at"]
+    sch = go(action="edit", id=item["id"], when="nope")
+    assert sch["later_done"]["ok"] is False and "not a time" in sch["later_done"]["error"]
+    sch = go(action="run", id=item["id"])
+    assert typed == ["[later] check the leanline build"] and len(sch["later"]) == 1
+    sch = go(action="delete", id=item["id"])
+    assert sch["later"] == [] and sch["later_done"]["ok"] is True
+    assert go(action="run", id=item["id"])["later_done"]["error"] == "gone"
+    assert typed == ["[later] check the leanline build"]

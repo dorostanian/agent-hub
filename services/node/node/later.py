@@ -103,6 +103,22 @@ def cancel(path: Path, lid: str) -> dict | None:
     return hit
 
 
+def edit(path: Path, lid: str, when: str | None = None, prompt: str | None = None) -> dict | None:
+    """New time and/or prompt for a waiting entry (same checks as add); None when it is gone."""
+    at = parse_when(when).isoformat(timespec="seconds") if when else None
+    if prompt is not None:
+        prompt = one_line(prompt)
+        if not prompt or len(prompt) > MAX_PROMPT:
+            raise ValueError(f"prompt empty or over {MAX_PROMPT} chars")
+    with _lock:
+        data = load(path)
+        hit = next((i for i in data["items"] if i["id"] == lid), None)
+        if hit:
+            hit.update({k: v for k, v in (("at", at), ("prompt", prompt)) if v})
+            save(path, data)
+    return hit
+
+
 def due(path: Path, now: datetime | None = None) -> list[dict]:
     now = now or now_local()
     return [i for i in listing(path) if datetime.fromisoformat(i["at"]) <= now]

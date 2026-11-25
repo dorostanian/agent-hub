@@ -55,6 +55,11 @@ export function onHostInfo(ev: { host: string; parts: HostInfo; req: string | nu
   }
   const kicked = ev.parts.schedules?.kicked;
   if (kicked && ev.req) toast(kicked.ok ? `${kicked.job} started on ${ev.host}` : `${kicked.job} did not start on ${ev.host}`);
+  const done = ev.parts.schedules?.later_done;
+  if (done && ev.req) {
+    const verb = { edit: 'saved', run: 'sent now', delete: 'deleted' }[done.action];
+    toast(done.ok ? `${done.id}: ${verb} on ${ev.host}` : `${done.id}: ${done.error ?? 'failed'} on ${ev.host}`);
+  }
   const rejected = ev.parts.knowledge?.rejected;
   if (rejected && ev.req) toast(`${ev.host} refused the change: ${rejected}`);
 }
@@ -99,6 +104,20 @@ export async function runJob(name: string, job: string) {
   try {
     await api.runJob(name, job);
     toast(`${job}: sent to ${name}`);
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+/** Edit, run now (once; it keeps its time) or delete a waiting hub-later prompt. */
+export async function laterAction(name: string, id: string, action: 'edit' | 'run' | 'delete', patch: { when?: string; prompt?: string } = {}) {
+  if (action === 'run' && !confirm(`Send ${id} to ${name} now? It still runs at its time.`)) return;
+  if (action === 'delete' && !confirm(`Delete hub-later prompt ${id} on ${name}?`)) return;
+  try {
+    if (action === 'edit') await api.editLater(name, id, patch);
+    else if (action === 'run') await api.runLater(name, id);
+    else await api.deleteLater(name, id);
+    toast(`${id}: sent to ${name}`);
   } catch (e) {
     toast(String(e));
   }

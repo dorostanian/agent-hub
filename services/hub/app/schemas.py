@@ -318,6 +318,8 @@ class Capabilities(BaseModel):
     job_settings: bool | None = None
     # when a scheduled job runs (the node rewrites its launchd plist); None from older nodes
     job_schedule: bool | None = None
+    # edit, run now and delete hub-later prompts from the app; None from older nodes
+    later: bool | None = None
     # the Agent spawn hook (Claude hosts); None from older nodes
     agent_hook: AgentHookIn | None = None
 
@@ -509,6 +511,14 @@ class JobIn(BaseModel):
     model: Literal["default", "haiku", "sonnet", "opus", "fable"] | None = None
     effort: Literal["default", "low", "medium", "high", "xhigh", "max"] | None = None
     schedule: ScheduleIn | Literal["default"] | None = None
+
+
+class LaterIn(BaseModel):
+    """A new time (`HH:MM`, `YYYY-MM-DD HH:MM` or `+30m`, as hub-later takes it) and/or prompt
+    for a waiting hub-later prompt; a missing field stays as it is."""
+
+    when: str | None = Field(default=None, min_length=1, max_length=40)
+    prompt: str | None = Field(default=None, min_length=1, max_length=4000)
 
 
 class TTSIn(BaseModel):
