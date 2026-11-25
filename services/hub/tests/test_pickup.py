@@ -131,9 +131,11 @@ def test_unnamed_progress_takes_the_one_named_worker_of_its_request(client):
     client.post(url, json={"text": "a", "name": "Eval cases for Roos items"})
     n = client.post(url, json={"text": "b"}).json()
     assert n["worker"] == "Eval cases for Roos items"  # not "Goal set"
-    # two named workers: no guess between them, the reply's title as before
+    # two named workers: the one that reported last, never a third name like "Goal set"
     client.post(url, json={"text": "c", "name": "Build agent gaps"})
-    assert client.post(url, json={"text": "d"}).json()["worker"] == "Goal set"
+    assert client.post(url, json={"text": "d"}).json()["worker"] == "Build agent gaps"
+    client.post(url, json={"text": "e", "name": "Eval cases for Roos items"})
+    assert client.post(url, json={"text": "f"}).json()["worker"] == "Eval cases for Roos items"
 
 
 def test_title_is_short_and_plain():
