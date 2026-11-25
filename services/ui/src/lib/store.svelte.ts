@@ -10,7 +10,7 @@ import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, s
 import { hitView } from './search';
 import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
-import { ALL, loadFilter, onWork, saveFilter, type RowFilter } from './rowfilter';
+import { ALL, loadAgentListHidden, loadFilter, onWork, saveAgentListHidden, saveFilter, type RowFilter } from './rowfilter';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import { dropHost } from './removehost';
@@ -66,6 +66,8 @@ export const store = $state({
   agent: null as string | null,
   // in-thread filter picks this session, per `host|view` (read with filterOf)
   rowFilter: {} as Record<string, RowFilter>,
+  agentList: false, // phones: the thread's agent list drawer is open
+  agentListHidden: loadAgentListHidden(), // desktop: the thread's agent list collapsed to a rail
   // "Needs you" popup: open when set, placed under its top-bar button
   needs: null as null | { top: number; right: number },
   now: Date.now(),
@@ -97,6 +99,11 @@ export const isTouch = () => matchMedia('(pointer: coarse)').matches;
 export function toast(text: string) {
   store.toast = text;
   setTimeout(() => store.toast === text && (store.toast = ''), 3000);
+}
+
+export function toggleAgentList() {
+  store.agentListHidden = !store.agentListHidden;
+  saveAgentListHidden(store.agentListHidden);
 }
 
 export function toggleSidebar() {

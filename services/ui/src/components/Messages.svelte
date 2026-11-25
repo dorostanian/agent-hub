@@ -1,16 +1,17 @@
 <script lang="ts">
-  import { ArrowDown, Bot, ListFilter, MessageSquare, MessagesSquare } from '@lucide/svelte';
+  import { ArrowDown, Bot, PanelLeftOpen } from '@lucide/svelte';
   import { tick } from 'svelte';
-  import { fade } from 'svelte/transition';
+  import { fade, fly } from 'svelte/transition';
   import { answeredIds } from '../lib/receipts';
   import { repliedIds } from '../lib/status';
-  import { awayFromBottom, stamp } from '../lib/util';
-  import { filterOf, loadMessages, setFilter, store, threadTitle, viewOf } from '../lib/store.svelte';
+  import { awayFromBottom } from '../lib/util';
+  import { filterOf, loadMessages, store, threadTitle, toggleAgentList, viewOf } from '../lib/store.svelte';
+  import AgentList from './AgentList.svelte';
   import Bubble from './Bubble.svelte';
   import Spinner from './Spinner.svelte';
   import StatusCard from './StatusCard.svelte';
   import { sameWorker, workerHue } from '../lib/worker';
-  import { agents, ALL, filterRows, onWork as workView, toAgent, type RowFilter } from '../lib/rowfilter';
+  import { agents, ALL, filterRows, toAgent } from '../lib/rowfilter';
 
   const list = $derived(store.current ? (store.messages[store.current] ?? []) : []);
   const byId = $derived(new Map(list.map((m) => [m.id, m])));
@@ -22,9 +23,8 @@
   const filter = $derived(store.current ? filterOf(store.current, view) : ALL);
   const shown = $derived(filterRows(list, filter));
   const workers = $derived(agents(list));
-  const workCount = $derived(workers.reduce((n, [, c]) => n + c, 0));
-  const pick = (f: RowFilter) => store.current && setFilter(store.current, view, f);
-  const onWork = $derived(workView(filter));
+  // the agent list shows once the thread has subagents (or a filter is on)
+  const hasList = $derived(workers.length > 0 || filter.show !== 'all');
   let stick = true;
   let lastTab: string | null = null;
   // scrolled up away from the last message: show the button that goes back down
@@ -63,49 +63,36 @@
   }
 </script>
 
-<div class="relative flex min-h-0 flex-1 flex-col">
-  <div bind:this={el} onscroll={onScroll} class="scroll-thin min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none">
-    <StatusCard />
-    {#if workers.length || filter.show !== 'all'}
-      {@const chip = 'flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors'}
-      {@const on = 'border-accent/40 bg-accent/10 text-ink'}
-      {@const off = 'border-line text-mute hover:text-ink'}
-      <div class="sticky top-0 z-10 border-b border-line/60 bg-bg/85 backdrop-blur-sm" data-row-filter>
-        <div class="scroll-thin mx-auto flex w-full max-w-3xl items-center gap-1.5 overflow-x-auto px-3 py-1.5 md:px-6">
-          <ListFilter size={13} strokeWidth={1.75} class="shrink-0 text-mute" aria-hidden="true" />
-          <button class="{chip} {filter.show === 'all' ? on : off}" aria-pressed={filter.show === 'all'} onclick={() => pick({ show: 'all', mine: filter.mine })}>
-            All <span class="tabular-nums opacity-60">{list.length}</span>
-          </button>
-          <button class="{chip} {filter.show === 'messages' ? on : off}" aria-pressed={filter.show === 'messages'} title="Messages without subagent rows" onclick={() => pick({ show: 'messages', mine: filter.mine })}>
-            <MessageSquare size={11} strokeWidth={1.75} />Messages <span class="tabular-nums opacity-60">{list.length - workCount}</span>
-          </button>
-          <button class="{chip} {filter.show === 'work' ? on : off}" aria-pressed={filter.show === 'work'} title="Only subagent progress rows" onclick={() => pick({ show: 'work', mine: filter.mine })}>
-            <Bot size={11} strokeWidth={1.75} />Subagents <span class="tabular-nums opacity-60">{workCount}</span>
-          </button>
-          {#if workers.length}
-            <select
-              class="{chip} max-w-40 truncate bg-transparent {filter.show.startsWith('agent:') ? on : off}"
-              aria-label="Only one agent's rows"
-              value={filter.show.startsWith('agent:') ? filter.show : ''}
-              onchange={(e) => {
-                const v = (e.currentTarget as HTMLSelectElement).value;
-                pick({ show: v || 'work', mine: filter.mine });
-              }}
-            >
-              <option value="">Agent…</option>
-              {#each workers as [name, n, at] (name)}
-                <option value="agent:{name}">{name} ({n}){at ? ` · ${stamp(at, Date.now())}` : ''}</option>
-              {/each}
-            </select>
-          {/if}
-          {#if onWork}
-            <button class="{chip} {filter.mine ? on : off}" aria-pressed={filter.mine} title="Also show the request each agent works on and the assistant's replies to it" onclick={() => pick({ show: filter.show, mine: !filter.mine })}>
-              <MessagesSquare size={11} strokeWidth={1.75} />with request and replies
-            </button>
-          {/if}
+<div class="flex min-h-0 flex-1">
+  {#if hasList}
+    <!-- desktop: the thread's agents as an inner left list, or a slim rail when collapsed -->
+    {#if store.agentListHidden}
+      <div class="hidden w-9 shrink-0 flex-col items-center gap-1 border-r border-line/60 pt-2 md:flex" data-agent-rail>
+        <button class="rounded-md p-1.5 text-mute hover:bg-line/50 hover:text-ink" onclick={toggleAgentList} title="Show agents" aria-label="Show agents">
+          <PanelLeftOpen size={14} strokeWidth={1.75} />
+        </button>
+        <span class="relative p-1.5 {filter.show === 'all' ? 'text-mute/60' : 'text-accent'}" title={filter.show === 'all' ? `${workers.length} agents` : 'Filtered'}>
+          <Bot size={14} strokeWidth={1.75} />
+        </span>
+      </div>
+    {:else}
+      <aside class="hidden w-56 shrink-0 border-r border-line/60 bg-panel/40 md:block">
+        <AgentList />
+      </aside>
+    {/if}
+    <!-- phones: a drawer opened from the header -->
+    {#if store.agentList}
+      <div class="fixed inset-0 z-40 md:hidden" data-agent-drawer>
+        <button class="absolute inset-0 bg-black/40" transition:fade={{ duration: 120 }} onclick={() => (store.agentList = false)} aria-label="Close agents"></button>
+        <div class="safe-top-gap-sm absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-line bg-panel shadow-xl" transition:fly={{ x: -288, duration: 160 }}>
+          <AgentList drawer />
         </div>
       </div>
     {/if}
+  {/if}
+  <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+  <div bind:this={el} onscroll={onScroll} class="scroll-thin min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-x-none">
+    <StatusCard />
     <div class="mx-auto w-full max-w-3xl space-y-2.5 px-3 py-4 md:px-6">
       {#if store.current && store.older[store.current]}
         <div class="flex h-[26px] items-center justify-center"><Spinner size={16} /></div>
@@ -157,4 +144,5 @@
       onclick={toBottom}
     ><ArrowDown size={15} strokeWidth={1.75} /></button>
   {/if}
+  </div>
 </div>

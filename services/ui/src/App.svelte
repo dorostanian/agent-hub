@@ -85,7 +85,7 @@
         select(h.name);
       }
     } else if (e.key === 'Escape') {
-      if (store.palette || store.search || store.help || store.settings || store.agent || store.sidebar || store.needs || store.checklistSheet) {
+      if (store.palette || store.search || store.help || store.settings || store.agent || store.sidebar || store.needs || store.checklistSheet || store.agentList) {
         store.palette = null;
         store.search = false;
         store.help = false;
@@ -94,6 +94,7 @@
         store.sidebar = false;
         store.needs = null;
         store.checklistSheet = false;
+        store.agentList = false;
       }
     } else if (e.key === '?' && !typing) {
       e.preventDefault();

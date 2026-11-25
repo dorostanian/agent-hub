@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Archive, Bot, Check, ChevronDown, Clock, ListChecks, Menu, Moon, PanelLeftOpen, RotateCw, Search, Settings, SquareTerminal, Sun, UserRound } from '@lucide/svelte';
-  import { clearSummarize, currentHost, store, toggleChecklist, toggleSidebar, toggleTheme, viewOf } from '../lib/store.svelte';
+  import { clearSummarize, currentHost, filterOf, store, toggleChecklist, toggleSidebar, toggleTheme, viewOf } from '../lib/store.svelte';
+  import { agents } from '../lib/rowfilter';
   import { checklistOf } from '../lib/checklist';
   import { hostLabel } from '../lib/sidebar';
   import { groupRuns, runLabel, splitFinished } from '../lib/group';
@@ -32,6 +33,9 @@
   const view = $derived(host ? viewOf(host.name) : 'all');
   const thread = $derived(host && typeof view === 'number' ? store.threads[host.name]?.find((t) => t.id === view) : undefined);
   const todo = $derived(checklistOf(thread).open.length);
+  // phones: the thread's agent list opens as a drawer from here
+  const filtered = $derived(host ? filterOf(host.name, view).show !== 'all' : false);
+  const agentCount = $derived(host ? agents(store.messages[host.name] ?? []).length : 0);
   function clearThread() {
     if (!host || !thread) return;
     const msg = `Clear + summarize "${thread.title}"?\n\n${hostLabel(host)} writes a summary of this thread as a new pin, then archives the messages. Archived messages stay searchable and can be restored (hub-thread unarchive t${thread.id}).`;
@@ -107,6 +111,18 @@
         {#if thread}
           <button class="rounded-lg p-1.5 text-mute/70 hover:bg-line/50 hover:text-mute" onclick={clearThread} title="Clear + summarize" aria-label="Clear + summarize">
             <Archive size={15} strokeWidth={1.75} />
+          </button>
+        {/if}
+        {#if agentCount || filtered}
+          <button
+            class="relative rounded-lg p-1.5 hover:bg-line/50 md:hidden {filtered ? 'text-accent' : 'text-mute'}"
+            onclick={() => (store.agentList = true)}
+            title="Agents"
+            aria-label="Agents"
+            data-agent-list-toggle
+          >
+            <Bot size={15} strokeWidth={1.75} />
+            {#if filtered}<span class="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-accent ring-2 ring-panel"></span>{/if}
           </button>
         {/if}
         <NeedsYouButton />

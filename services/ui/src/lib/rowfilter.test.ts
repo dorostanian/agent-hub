@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentId, agents, ALL, filterRows, loadFilter, matches, saveFilter, selectedAgent } from './rowfilter.ts';
+import { agentId, agents, ALL, filterRows, loadAgentListHidden, loadFilter, matches, saveAgentListHidden, saveFilter, selectedAgent, toggleAgent } from './rowfilter.ts';
 
 const me = { id: 1, kind: 'text', text: 'do it', reply_to: null, direction: 'in' as const };
 const peer = { ...me, id: 2, peer: 'other' };
@@ -91,4 +91,27 @@ test('the selected agent and the running agent id it goes to', () => {
   assert.equal(agentId('Old', run), null);
   assert.equal(agentId('worker w2', run), null);
   assert.equal(agentId('Fix CI', undefined), null);
+});
+
+test('clicking an agent picks it, clicking it again goes back to All, keeping the toggle', () => {
+  assert.deepEqual(toggleAgent({ show: 'work', mine: true }, 'Fix CI'), { show: 'agent:Fix CI', mine: true });
+  assert.deepEqual(toggleAgent({ show: 'agent:Fix CI', mine: true }, 'Fix CI'), { show: 'all', mine: true });
+  assert.deepEqual(toggleAgent({ show: 'agent:Fix CI', mine: false }, 'Docs'), { show: 'agent:Docs', mine: false });
+});
+
+test('agent list collapsed state round-trips, broken storage reads as shown', () => {
+  const data = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => data.set(k, v),
+    removeItem: (k: string) => data.delete(k),
+  };
+  assert.equal(loadAgentListHidden(), false);
+  saveAgentListHidden(true);
+  assert.equal(loadAgentListHidden(), true);
+  saveAgentListHidden(false);
+  assert.equal(data.size, 0);
+  delete (globalThis as any).localStorage;
+  assert.equal(loadAgentListHidden(), false);
+  saveAgentListHidden(true);
 });

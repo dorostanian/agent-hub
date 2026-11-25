@@ -85,3 +85,27 @@ export function saveFilter(host: string, view: string | number, f: RowFilter) {
     /* private mode */
   }
 }
+
+/** Desktop: the thread's agent list collapsed to a rail, kept per device. Phones use a drawer. */
+const LIST_KEY = 'agentlist-hidden';
+
+export function loadAgentListHidden(): boolean {
+  try {
+    return localStorage.getItem(LIST_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAgentListHidden(hidden: boolean) {
+  try {
+    if (hidden) localStorage.setItem(LIST_KEY, '1');
+    else localStorage.removeItem(LIST_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Clicking an agent in the list picks it; clicking the picked one again goes back to All. */
+export const toggleAgent = (f: RowFilter, name: string): RowFilter =>
+  selectedAgent(f) === name ? { show: 'all', mine: f.mine } : { show: `agent:${name}`, mine: f.mine };
