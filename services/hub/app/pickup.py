@@ -77,14 +77,25 @@ def title(text: str) -> str | None:
 
 
 def worker_name(s: Session, m: Message) -> str | None:
-    """A name for a worker spawned without one: the title of the first reply to its request
-    (the main session's "on it" message), else of the request itself."""
+    """A name for a progress line sent without one: the only named worker already reporting
+    under its request, else the title of the first reply to the request (the main session's
+    "on it" message), else of the request itself."""
     reply = s.scalars(
         select(Message.text)
         .where(Message.reply_to == m.id, Message.direction == "out", Message.kind != NOTICE)
         .order_by(Message.id)
         .limit(1)
     ).first()
+    guesses = {(reply and title(reply)) or None, title(m.text or "")}
+    named = set(
+        s.scalars(
+            select(Message.worker).where(
+                Message.reply_to == m.id, Message.kind == NOTICE, Message.worker.is_not(None)
+            )
+        )
+    ) - guesses
+    if len(named) == 1:
+        return named.pop()
     return (reply and title(reply)) or title(m.text or "")
 
 

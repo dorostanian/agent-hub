@@ -123,6 +123,19 @@ def test_unnamed_progress_is_named_after_the_reply_or_request(client):
     assert n.json()["worker"] == "Fix CI"
 
 
+def test_unnamed_progress_takes_the_one_named_worker_of_its_request(client):
+    busy(client, "idle")
+    m = client.post(f"{H}/messages", json={"text": "all cases green please"}).json()
+    client.post(f"{N}/messages", json={"html": "🎯 <b>Goal set</b><br>plan", "reply_to": m["id"]})
+    url = f"{N}/messages/{m['id']}/progress"
+    client.post(url, json={"text": "a", "name": "Eval cases for Roos items"})
+    n = client.post(url, json={"text": "b"}).json()
+    assert n["worker"] == "Eval cases for Roos items"  # not "Goal set"
+    # two named workers: no guess between them, the reply's title as before
+    client.post(url, json={"text": "c", "name": "Build agent gaps"})
+    assert client.post(url, json={"text": "d"}).json()["worker"] == "Goal set"
+
+
 def test_title_is_short_and_plain():
     from app.pickup import title
 
