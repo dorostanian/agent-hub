@@ -361,8 +361,9 @@ def schedules(launch_agents: Path, later_file: Path | None = None) -> dict:
     out: dict = {"jobs": jobs}
     if later_file:
         out["later"] = [
-            {"id": i["id"], "at": i["at"], "prompt": i["prompt"][:200]}
+            {"id": i["id"], "at": i["at"], "prompt": p if len(p) <= 200 else p[:199] + "…"}
             for i in later.listing(later_file)[:50]
+            for p in [i["prompt"]]
         ]
     return out
 

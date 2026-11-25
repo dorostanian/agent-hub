@@ -664,3 +664,6 @@ def test_schedules_lists_waiting_hub_later_prompts(tmp_path, fake):
     items = info.schedules(la, path)["later"]
     assert [i["prompt"] for i in items] == ["ping the accountant", "check the leanline build"]
     assert set(items[0]) == {"id", "at", "prompt"}
+    later.add(path, "+3h", "x" * 300)
+    cut = info.schedules(la, path)["later"][-1]["prompt"]
+    assert len(cut) == 200 and cut.endswith("…")

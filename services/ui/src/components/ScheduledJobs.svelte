@@ -74,7 +74,7 @@
                 <span class="min-w-0 flex-1"></span>
                 <span class="shrink-0 text-[10.5px] text-accent/80">{whenText(new Date(l.at), now)}</span>
               </div>
-              <div class="pl-4 text-[11px] leading-snug break-words">{l.prompt}</div>
+              <div class="line-clamp-3 pl-4 text-[11px] leading-snug break-words" title={l.prompt}>{l.prompt}</div>
             </li>
           {/each}
         </ul>
