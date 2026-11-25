@@ -1,7 +1,8 @@
 import type { Msg } from './types';
+import { isProgress } from './worker.ts';
 
 /** Actions of the message context menu (right-click, long-press or the ⋯ button), default order. */
-export const ACTIONS = ['reply', 'answer', 'copy', 'speak', 'select', 'forward', 'move', 'pin', 'copy-id'] as const;
+export const ACTIONS = ['reply', 'answer', 'copy', 'speak', 'select', 'forward', 'move', 'pin', 'copy-id', 'delete'] as const;
 export type MenuAction = (typeof ACTIONS)[number];
 
 export const LABELS: Record<MenuAction, string> = {
@@ -14,6 +15,7 @@ export const LABELS: Record<MenuAction, string> = {
   move: 'Move to thread',
   pin: 'Pin to thread',
   'copy-id': 'Copy message id',
+  delete: 'Delete row',
 };
 
 /** Hub-wide menu setting: actions in display order, each on or off. Empty = defaults. */
@@ -83,6 +85,8 @@ export function menuActions(m: Msg, env: MenuEnv): MenuAction[] {
   // the thread's pinned message, shown above its messages
   if (real && text && m.thread_id) out.push('pin');
   if (real) out.push('copy-id');
+  // a subagent's progress row (the user's and the assistant's messages stay)
+  if (real && isProgress(m)) out.push('delete');
   return out;
 }
 

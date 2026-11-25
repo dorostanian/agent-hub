@@ -102,6 +102,17 @@ def progress(
     return n
 
 
+def is_progress(m: Message) -> bool:
+    """A worker's progress line (the only rows the user can delete one by one)."""
+    return m.kind == NOTICE and (m.text or "").startswith("⏳")
+
+
+def progress_worker(m: Message) -> str:
+    """The worker a progress row shows under, as the UI names it: its description, else
+    `worker w<request>`."""
+    return (m.worker or "").strip() or (f"worker w{m.reply_to}" if m.reply_to else "worker")
+
+
 def picked_up(s: Session, m: Message) -> bool:
     """A reaction, a reply, a worker's progress line, or the watchdog already acted: anything
     under it but the receipt."""

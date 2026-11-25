@@ -162,7 +162,7 @@ test('prefs: saved order wins, unknown and duplicate entries drop, new actions a
   ];
   assert.deepEqual(
     normalizePrefs(saved).map((p) => `${p.action}:${p.on}`),
-    ['copy-id:true', 'reply:false', 'answer:true', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true', 'pin:true'],
+    ['copy-id:true', 'reply:false', 'answer:true', 'copy:true', 'speak:true', 'select:true', 'forward:true', 'move:true', 'pin:true', 'delete:true'],
   );
   assert.deepEqual(applyPrefs(['reply', 'copy', 'forward', 'copy-id'], saved), ['copy-id', 'copy', 'forward']);
 });
@@ -176,4 +176,12 @@ test('peerPreview folds the message to one line', () => {
   assert.equal(peerPreview(msg({ html: '', text: ' raw\n text ' })), 'raw text');
   assert.equal(peerPreview(msg({ html: '', text: '', images: ['/a.jpg'] })), '(photo)');
   assert.equal(peerPreview(msg({ html: '', text: '' })), '');
+});
+
+test('a subagent progress row can be deleted, other messages not', () => {
+  const row = msg({ kind: 'notice', text: '⏳ tests pass', html: '⏳ tests pass', reply_to: 4 });
+  assert.equal(menuActions(row, env).at(-1), 'delete');
+  assert.ok(!menuActions(msg({ kind: 'notice', text: '📥 queued', html: '📥 queued' }), env).includes('delete'));
+  assert.ok(!menuActions(msg({ direction: 'in' }), env).includes('delete'));
+  assert.ok(!menuActions({ ...row, id: -1 }, env).includes('delete'));
 });

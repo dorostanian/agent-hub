@@ -5,7 +5,7 @@
   import { toast } from '../lib/store.svelte';
 
   // hub-wide: every device shows the same message menu; each change saves at once
-  const HINTS: Record<string, string> = { select: 'touch only', speak: 'assistant messages', forward: 'prefills, never sends', pin: 'messages in a thread', answer: 'your messages with a reply' };
+  const HINTS: Record<string, string> = { select: 'touch only', speak: 'assistant messages', forward: 'prefills, never sends', pin: 'messages in a thread', answer: 'your messages with a reply', delete: 'subagent rows' };
   const rows = $derived(normalizePrefs(menu.prefs));
   let busy = $state(false);
 

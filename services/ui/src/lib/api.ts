@@ -89,6 +89,10 @@ export const api = {
   // messages: delete them too, else they move to the Inbox
   deleteThread: (id: number, messages = false) =>
     req<{ ok: boolean; moved?: number; deleted?: number }>('DELETE', `/api/threads/${id}${messages ? '?messages=true' : ''}`),
+  // subagent progress rows: one row, or every row of one agent in a thread (ids deleted)
+  deleteRow: (id: number) => req<{ ok: boolean; deleted: number[] }>('DELETE', `/api/messages/${id}`),
+  deleteWorkerRows: (thread: number, name: string) =>
+    req<{ ok: boolean; deleted: number[] }>('DELETE', `/api/threads/${thread}/workers?name=${encodeURIComponent(name)}`),
   // every message of thread `id` moves to `into`, then `id` is deleted; returns the target
   mergeThread: (id: number, into: number) =>
     req<Thread & { moved: number }>('POST', `/api/threads/${id}/merge`, { into }),

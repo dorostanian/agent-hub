@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bell, Bot, Check, ChevronUp, Clock, Copy, CornerDownRight, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, TriangleAlert, Volume2 } from '@lucide/svelte';
+  import { Bell, Bot, Check, ChevronUp, Clock, Copy, CornerDownRight, Download, Ellipsis, Eye, FileText, Hash, LoaderCircle, Reply, Square, Trash2, TriangleAlert, Volume2 } from '@lucide/svelte';
   import { itemsFor, menu, openMenu } from '../lib/menu.svelte';
   import { reading, toggleRead } from '../lib/player.svelte';
   import { peerPreview } from '../lib/msgmenu';
@@ -7,6 +7,7 @@
   import { answeredItem, cardKind, dueOf, msgAnswered } from '../lib/status';
   import { answer, isTouch, jumpToMessage, refOpts, setView, store, threadTitle, viewOf } from '../lib/store.svelte';
   import { workerHue, workerName } from '../lib/worker';
+  import { oneRow } from '../lib/rowdelete';
   import type { Msg } from '../lib/types';
   import { clock, copy, enhance, fileSize, longpress, plain, relTime, swipe } from '../lib/util';
   import { fileKind } from '../lib/media';
@@ -130,6 +131,10 @@
   // a worker's progress line: its name as a chip that jumps to the request it works on
   const worker = $derived(workerName(m));
 
+  // hover trash on a progress row (touch: Delete row in the long-press menu)
+  const delRow = () => (store.rowDelete = oneRow(m.host, m));
+  const trash = 'shrink-0 rounded p-0.5 text-mute/70 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger focus-visible:opacity-100 pointer-coarse:hidden';
+
   function jump() {
     document.getElementById(`m${m.reply_to}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
@@ -177,6 +182,7 @@
         data-progress={cont ? 'cont' : 'head'}
       >
         {#if cont}
+          {#if m.id > 0}<button class="{trash} float-right ml-1" title="Delete row" aria-label="Delete row" data-row-trash onclick={delRow}><Trash2 size={11} /></button>{/if}
           <span class="float-right ml-2 text-[10px] opacity-80">{clock(m.created_at)}</span>
         {:else}
           <div class="flex min-w-0 items-start gap-2">
@@ -191,6 +197,7 @@
               <span class="min-w-0 break-words">{worker}</span>
             </button>
             <span class="mt-px ml-auto shrink-0 text-[10px] opacity-80">{clock(m.created_at)}</span>
+            {#if m.id > 0}<button class="{trash} -mr-1" title="Delete row" aria-label="Delete row" data-row-trash onclick={delRow}><Trash2 size={11} /></button>{/if}
           </div>
         {/if}
         <div class="rich min-w-0" use:enhance={refOpts(m.host)}>{@html body}</div>

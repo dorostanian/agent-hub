@@ -4,6 +4,7 @@
   import ChecklistPanel from './components/ChecklistPanel.svelte';
   import Approvals from './components/Approvals.svelte';
   import Composer from './components/Composer.svelte';
+  import DeleteRows from './components/DeleteRows.svelte';
   import Help from './components/Help.svelte';
   import Lock from './components/Lock.svelte';
   import Logo from './components/Logo.svelte';
@@ -149,6 +150,7 @@
   <MessageSearch />
   <Help />
   <MessageMenu />
+  <DeleteRows />
   <Approvals />
 
   {#if store.toast}

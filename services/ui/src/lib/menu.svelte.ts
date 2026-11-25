@@ -1,8 +1,8 @@
-import { Copy, CornerDownRight, FolderInput, Forward, Hash, Pin, Reply, TextCursor, Volume2 } from '@lucide/svelte';
+import { Copy, CornerDownRight, FolderInput, Forward, Hash, Pin, Reply, TextCursor, Trash2, Volume2 } from '@lucide/svelte';
 import { applyPrefs, menuActions, type MenuAction, type MenuPref } from './msgmenu';
 import type { Msg } from './types';
 
-export const ICONS = { reply: Reply, answer: CornerDownRight, copy: Copy, speak: Volume2, select: TextCursor, forward: Forward, move: FolderInput, pin: Pin, 'copy-id': Hash };
+export const ICONS = { reply: Reply, answer: CornerDownRight, copy: Copy, speak: Volume2, select: TextCursor, forward: Forward, move: FolderInput, pin: Pin, 'copy-id': Hash, delete: Trash2 };
 
 /** Message context menu state, kept apart from the main store. */
 export const menu = $state({

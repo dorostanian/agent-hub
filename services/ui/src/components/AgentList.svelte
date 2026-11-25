@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { Bot, Layers, MessageSquare, MessagesSquare, PanelLeftClose, UserRound, X } from '@lucide/svelte';
+  import { Bot, Layers, MessageSquare, MessagesSquare, PanelLeftClose, Trash2, UserRound, X } from '@lucide/svelte';
   import { currentHost, filterOf, setFilter, store, toggleAgentList, viewOf } from '../lib/store.svelte';
   import { agentId, agents, ALL, onWork, selectedAgent, toggleAgent, type RowFilter } from '../lib/rowfilter';
-  import { stamp } from '../lib/util';
+  import { agentRows } from '../lib/rowdelete';
+  import { longpress, stamp } from '../lib/util';
   import { workerHue } from '../lib/worker';
 
   // The thread's in-thread filter as a list: All, Messages, Subagents, then each agent, newest first.
@@ -19,6 +20,11 @@
   function pick(f: RowFilter) {
     if (store.current) setFilter(store.current, view, f);
     if (drawer) store.agentList = false;
+  }
+
+  // trash on hover (long-press on touch): every row of that agent, after the confirm dialog
+  function askDelete(name: string) {
+    if (store.current) store.rowDelete = agentRows(store.current, list, name, view);
   }
 
   const item = 'flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[12px] transition-colors';
@@ -52,17 +58,26 @@
     {#each workers as [name, n, at] (name)}
       {@const sel = filter.show === `agent:${name}`}
       {@const running = !!agentId(name, host?.agents?.active)}
-      <button class="{item} items-start {sel ? on : off}" aria-pressed={sel} title={`${name}${running ? ' · running' : ''}`} onclick={() => pick(toggleAgent(filter, name))} data-agent-item={name}>
-        <span
-          class="mt-[5px] size-1.5 shrink-0 rounded-full {running ? 'animate-pulse' : 'opacity-35'}"
-          style="background: {running ? `hsl(${workerHue(name)} 45% 60%)` : 'var(--mute)'}"
-          aria-label={running ? 'running' : 'ended'}
-        ></span>
-        <span class="min-w-0 flex-1">
-          <span class="block truncate leading-snug">{name}</span>
-          <span class="block text-[10px] text-mute/80 tabular-nums">{n} {n === 1 ? 'row' : 'rows'}{at ? ` · ${stamp(at, store.now)}` : ''}</span>
-        </span>
-      </button>
+      <div class="group relative">
+        <button class="{item} items-start pointer-fine:pr-7 {sel ? on : off}" aria-pressed={sel} title={`${name}${running ? ' · running' : ''}`} onclick={() => pick(toggleAgent(filter, name))} use:longpress={() => askDelete(name)} data-agent-item={name}>
+          <span
+            class="mt-[5px] size-1.5 shrink-0 rounded-full {running ? 'animate-pulse' : 'opacity-35'}"
+            style="background: {running ? `hsl(${workerHue(name)} 45% 60%)` : 'var(--mute)'}"
+            aria-label={running ? 'running' : 'ended'}
+          ></span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate leading-snug">{name}</span>
+            <span class="block text-[10px] text-mute/80 tabular-nums">{n} {n === 1 ? 'row' : 'rows'}{at ? ` · ${stamp(at, store.now)}` : ''}</span>
+          </span>
+        </button>
+        <button
+          class="absolute top-1/2 right-1 -translate-y-1/2 rounded-md p-1 text-mute/70 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-danger/10 hover:text-danger focus-visible:opacity-100 pointer-coarse:hidden"
+          title="Delete all rows of {name}"
+          aria-label="Delete all rows of {name}"
+          data-agent-trash={name}
+          onclick={() => askDelete(name)}
+        ><Trash2 size={12} strokeWidth={1.75} /></button>
+      </div>
     {:else}
       <p class="px-2 py-1 text-[11px] text-mute/70">No subagents in this thread.</p>
     {/each}

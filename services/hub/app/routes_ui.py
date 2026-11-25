@@ -62,6 +62,7 @@ from .core import (
 )
 from .hostremove import remove_host
 from .models import Delivery, Host, Link, Message, Setting, Thread
+from .pickup import is_progress, progress_worker
 from .render import TAP_MAX, openui_strings, render, tap_text
 from .routes_settings import hidden_hosts
 from .schemas import (
@@ -540,6 +541,49 @@ async def delete_thread(
         publish_msg(request, m, h)
     publish_threads(request, s, h)
     return {"ok": True, "moved": len(moved)}
+
+
+def delete_progress(request: Request, s: Session, h: Host, rows: list[Message]) -> dict:
+    """Subagent progress rows go for good; every device drops them."""
+    ids = [m.id for m in rows]
+    for m in rows:
+        s.delete(m)
+    s.commit()
+    request.app.state.broker.publish(
+        "messages_deleted",
+        {"host": h.name, "thread_id": rows[0].thread_id if rows else None, "ids": ids},
+    )
+    publish_threads(request, s, h)
+    return {"ok": True, "deleted": ids}
+
+
+@router.delete("/messages/{mid}")
+async def delete_message(mid: int, request: Request, s: Session = Depends(get_db)):
+    """One subagent progress row goes. The user's and the assistant's messages stay (409)."""
+    m = s.get(Message, mid)
+    if not m:
+        raise HTTPException(404, "message not found")
+    if not is_progress(m):
+        raise HTTPException(409, "only subagent progress rows can be deleted")
+    return delete_progress(request, s, s.get(Host, m.host_id), [m])
+
+
+@router.delete("/threads/{tid}/workers")
+async def delete_worker_rows(
+    tid: int, request: Request, name: str = Query(min_length=1), s: Session = Depends(get_db)
+):
+    """Every progress row of one subagent (named as the agent list shows it) in the thread,
+    archived ones too. Messages typed to it and the assistant's replies stay."""
+    t = s.get(Thread, tid)
+    if not t:
+        raise HTTPException(404, "thread not found")
+    q = select(Message).where(
+        Message.thread_id == t.id, Message.kind == NOTICE, Message.text.startswith("⏳")
+    )
+    rows = [m for m in s.scalars(q) if progress_worker(m) == name.strip()]
+    if not rows:
+        raise HTTPException(404, "no rows of this subagent in the thread")
+    return delete_progress(request, s, s.get(Host, t.host_id), rows)
 
 
 @router.post("/threads/{tid}/merge")

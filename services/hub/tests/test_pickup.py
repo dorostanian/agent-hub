@@ -143,3 +143,54 @@ def test_progress_line_carries_the_worker_name(client):
         "thread_id": m["thread_id"],
         "archived": False,
     }
+
+
+def test_delete_one_progress_row_only(client, app):
+    from tests.conftest import drain
+
+    busy(client, "idle")
+    m = client.post(f"{H}/messages", json={"text": "fix it"}).json()
+    a = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "a", "name": "Fix CI"})
+    b = client.post(f"{N}/messages/{m['id']}/progress", json={"text": "b", "name": "Fix CI"})
+    reply = client.post(f"{N}/messages", json={"html": "done", "reply_to": m["id"]}).json()
+    q = app.state.broker.subscribe()
+    r = client.delete(f"/api/messages/{a.json()['id']}")
+    assert r.json() == {"ok": True, "deleted": [a.json()["id"]]}
+    assert (
+        "messages_deleted",
+        {"host": "test-node", "thread_id": m["thread_id"], "ids": [a.json()["id"]]},
+    ) in drain(q)
+    ids = [x["id"] for x in client.get(f"{H}/messages").json()]
+    assert a.json()["id"] not in ids and b.json()["id"] in ids
+    # the user's and the assistant's messages are not deletable here
+    assert client.delete(f"/api/messages/{m['id']}").status_code == 409
+    assert client.delete(f"/api/messages/{reply['id']}").status_code == 409
+    assert client.delete("/api/messages/999999").status_code == 404
+
+
+def test_delete_all_rows_of_one_subagent(client, app):
+    busy(client, "idle")
+    m = client.post(f"{H}/messages", json={"text": "fix it"}).json()
+    other = client.post(f"{H}/messages", json={"text": "other"}).json()
+    rows = [
+        client.post(f"{N}/messages/{m['id']}/progress", json={"text": t, "name": "Fix CI"}).json()
+        for t in "abc"
+    ]
+    keep = client.post(
+        f"{N}/messages/{other['id']}/progress", json={"text": "x", "name": "Deploy"}
+    ).json()
+    # a row with no name is listed as `worker w<request>`
+    with app.state.Session() as s:
+        s.get(Message, keep["id"]).worker = None
+        s.commit()
+    tid = m["thread_id"]
+    r = client.delete(f"/api/threads/{tid}/workers", params={"name": "Fix CI"})
+    assert r.json() == {"ok": True, "deleted": [x["id"] for x in rows]}
+    ids = [x["id"] for x in client.get(f"{H}/messages").json()]
+    assert m["id"] in ids and keep["id"] in ids and not any(x["id"] in ids for x in rows)
+    assert (
+        client.delete(f"/api/threads/{tid}/workers", params={"name": "Fix CI"}).status_code == 404
+    )
+    r = client.delete(f"/api/threads/{tid}/workers", params={"name": f"worker w{other['id']}"})
+    assert r.json()["deleted"] == [keep["id"]]
+    assert client.delete("/api/threads/999999/workers", params={"name": "x"}).status_code == 404

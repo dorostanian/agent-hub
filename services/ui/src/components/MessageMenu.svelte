@@ -5,6 +5,7 @@
   import { ICONS, closeMenu, itemsFor, menu } from '../lib/menu.svelte';
   import { LABELS, forwardText, mergeAnswers, messageText, msgRef, nextAnswer, placeMenu, type Answer, type MenuAction } from '../lib/msgmenu';
   import { answersTo } from '../lib/receipts';
+  import { oneRow } from '../lib/rowdelete';
   import { hostLabel } from '../lib/sidebar';
   import { addPin, goToMessage, moveMessage, newThread, select, store, toast, viewOf } from '../lib/store.svelte';
   import { clock, copy } from '../lib/util';
@@ -110,6 +111,7 @@
       const id = msgRef(m);
       toast((await copy(id)) ? `Copied ${id}` : 'Copy needs https');
     } else if (a === 'speak') toggleRead(m);
+    else if (a === 'delete') store.rowDelete = oneRow(m.host, m);
     else if (a === 'pin' && m.thread_id) {
       // a new last pin: the open thread shows the first one, so a toast says where it went
       const t = await addPin(m.host, m.thread_id, { message_id: m.id });

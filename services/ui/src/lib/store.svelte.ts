@@ -10,7 +10,8 @@ import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, s
 import { hitView } from './search';
 import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
-import { loadAgentListHidden, loadFilter, onWork, saveAgentListHidden, saveFilter, type RowFilter } from './rowfilter';
+import { loadAgentListHidden, loadFilter, onWork, saveAgentListHidden, saveFilter, selectedAgent, type RowFilter } from './rowfilter';
+import type { RowDelete } from './rowdelete';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import { dropHost } from './removehost';
@@ -68,6 +69,8 @@ export const store = $state({
   rowFilter: {} as Record<string, RowFilter>,
   agentList: false, // phones: the thread's agent list drawer is open
   agentListHidden: loadAgentListHidden(), // desktop: the thread's agent list collapsed to a rail
+  // subagent rows waiting for a yes in the delete dialog (one row or all of one agent)
+  rowDelete: null as RowDelete | null,
   // "Needs you" popup: open when set, placed under its top-bar button
   needs: null as null | { top: number; right: number },
   now: Date.now(),
@@ -849,6 +852,22 @@ export function setFilter(host: string, view: View, f: RowFilter) {
 }
 
 export const clearFilter = (host: string, view: View) => setFilter(host, view, { ...filterOf(host, view), show: 'all' });
+
+/** Delete subagent rows (confirmed in the dialog): they leave this list at once and every other
+ * device drops them on the hub's messages_deleted event. All rows of the picked agent: back to All. */
+export async function deleteRows(d: RowDelete) {
+  try {
+    const r = d.id ? await api.deleteRow(d.id) : await api.deleteWorkerRows(d.thread, d.name);
+    const list = store.messages[d.host];
+    if (list) store.messages[d.host] = dropMessages(list, r.deleted);
+    const view = viewOf(d.host);
+    if (!d.id && selectedAgent(filterOf(d.host, view)) === d.name) clearFilter(d.host, view);
+    const n = r.deleted.length;
+    toast(`Deleted ${n} ${n === 1 ? 'row' : 'rows'} from ${d.name}`);
+  } catch (e) {
+    toast(String(e));
+  }
+}
 
 /** `to`: the selected agent; the message shows under it and goes to it while it runs. */
 export function send(text: string, run?: Run, to?: { worker: string; agent_id: string | null }) {
