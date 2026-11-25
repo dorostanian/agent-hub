@@ -10,7 +10,7 @@ import { bumpThread, cleanTitle, defaultView, dropMessages, inView, parseView, s
 import { hitView } from './search';
 import { hostLabel, loadSidebarHidden, saveSidebarHidden } from './sidebar';
 import { loadChecklistShown, saveChecklistShown } from './checklist';
-import { ALL, loadAgentListHidden, loadFilter, onWork, saveAgentListHidden, saveFilter, type RowFilter } from './rowfilter';
+import { loadAgentListHidden, loadFilter, onWork, saveAgentListHidden, saveFilter, type RowFilter } from './rowfilter';
 import { emptyNav, step, visit, type Nav, type Place } from './history';
 import { plain } from './util';
 import { dropHost } from './removehost';
@@ -848,7 +848,7 @@ export function setFilter(host: string, view: View, f: RowFilter) {
   saveFilter(host, view, f);
 }
 
-export const clearFilter = (host: string, view: View) => setFilter(host, view, { ...ALL, mine: filterOf(host, view).mine });
+export const clearFilter = (host: string, view: View) => setFilter(host, view, { ...filterOf(host, view), show: 'all' });
 
 /** `to`: the selected agent; the message shows under it and goes to it while it runs. */
 export function send(text: string, run?: Run, to?: { worker: string; agent_id: string | null }) {

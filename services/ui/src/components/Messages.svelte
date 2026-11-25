@@ -47,7 +47,7 @@
     void shown.length;
     void shown[shown.length - 1]?.m.id;
     // another host, tab or filter: start at the bottom
-    const tab = `${store.current}|${view}|${filter.show}|${filter.mine}`;
+    const tab = `${store.current}|${view}|${filter.show}|${filter.mine}|${filter.me}`;
     const switched = lastTab !== tab;
     lastTab = tab;
     if (switched) [stick, away] = [true, false];

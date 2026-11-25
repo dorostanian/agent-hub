@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Bot, Layers, MessageSquare, MessagesSquare, PanelLeftClose, X } from '@lucide/svelte';
+  import { Bot, Layers, MessageSquare, MessagesSquare, PanelLeftClose, UserRound, X } from '@lucide/svelte';
   import { currentHost, filterOf, setFilter, store, toggleAgentList, viewOf } from '../lib/store.svelte';
-  import { agentId, agents, ALL, onWork, toggleAgent, type RowFilter } from '../lib/rowfilter';
+  import { agentId, agents, ALL, onWork, selectedAgent, toggleAgent, type RowFilter } from '../lib/rowfilter';
   import { stamp } from '../lib/util';
   import { workerHue } from '../lib/worker';
 
@@ -37,13 +37,13 @@
     {/if}
   </div>
   <div class="space-y-px px-1.5">
-    <button class="{item} {filter.show === 'all' ? on : off}" aria-pressed={filter.show === 'all'} onclick={() => pick({ show: 'all', mine: filter.mine })}>
+    <button class="{item} {filter.show === 'all' ? on : off}" aria-pressed={filter.show === 'all'} onclick={() => pick({ ...filter, show: 'all' })}>
       <Layers size={12} strokeWidth={1.75} class="shrink-0" /><span class="flex-1">All</span><span class="text-[10.5px] tabular-nums opacity-60">{list.length}</span>
     </button>
-    <button class="{item} {filter.show === 'messages' ? on : off}" aria-pressed={filter.show === 'messages'} title="Messages without subagent rows" onclick={() => pick({ show: 'messages', mine: filter.mine })}>
+    <button class="{item} {filter.show === 'messages' ? on : off}" aria-pressed={filter.show === 'messages'} title="Messages without subagent rows" onclick={() => pick({ ...filter, show: 'messages' })}>
       <MessageSquare size={12} strokeWidth={1.75} class="shrink-0" /><span class="flex-1">Messages</span><span class="text-[10.5px] tabular-nums opacity-60">{list.length - workCount}</span>
     </button>
-    <button class="{item} {filter.show === 'work' ? on : off}" aria-pressed={filter.show === 'work'} title="Only subagent rows" onclick={() => pick({ show: 'work', mine: filter.mine })}>
+    <button class="{item} {filter.show === 'work' ? on : off}" aria-pressed={filter.show === 'work'} title="Only subagent rows" onclick={() => pick({ ...filter, show: 'work' })}>
       <Bot size={12} strokeWidth={1.75} class="shrink-0" /><span class="flex-1">Subagents</span><span class="text-[10.5px] tabular-nums opacity-60">{workCount}</span>
     </button>
   </div>
@@ -69,9 +69,14 @@
   </div>
   {#if onWork(filter)}
     <div class="border-t border-line/60 p-1.5">
-      <button class="{item} {filter.mine ? on : off}" aria-pressed={filter.mine} title="Also show the request each agent works on and the assistant's replies to it" onclick={() => store.current && setFilter(store.current, view, { show: filter.show, mine: !filter.mine })}>
+      <button class="{item} {filter.mine ? on : off}" aria-pressed={filter.mine} title="Also show the request each agent works on and the assistant's replies to it" onclick={() => store.current && setFilter(store.current, view, { ...filter, mine: !filter.mine })}>
         <MessagesSquare size={12} strokeWidth={1.75} class="shrink-0" /><span class="flex-1">with request and replies</span>
       </button>
+      {#if selectedAgent(filter)}
+        <button class="{item} {filter.me ? on : off}" aria-pressed={filter.me} title="Also show the messages you typed in this thread" onclick={() => store.current && setFilter(store.current, view, { ...filter, me: !filter.me })}>
+          <UserRound size={12} strokeWidth={1.75} class="shrink-0" /><span class="flex-1">with my messages</span>
+        </button>
+      {/if}
     </div>
   {/if}
 </div>
