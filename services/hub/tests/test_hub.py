@@ -452,8 +452,15 @@ def test_render_turns_markdown_pipe_tables_into_tables():
         '<b>t</b><table><thead><tr><th>a</th><th class="l">b</th></tr></thead><tbody>'
         '<tr><td>x | y</td><td class="l">ok</td></tr></tbody></table>z\n'
     )
+    # t4 w43177: a question whose lines end in <br> shows its table too, not raw pipes
+    out = render("<b>t</b><br>| a | b |<br>|---|---|<br>| x | y |<br>z<br>w")
+    assert out == (
+        '<b>t</b><table><thead><tr><th>a</th><th class="l">b</th></tr></thead><tbody>'
+        '<tr><td>x</td><td class="l">y</td></tr></tbody></table>z<br>w'
+    )
     # no separator row: not a table; inside <pre> it stays text
     assert render("a | b\nc | d") == "a | b\nc | d"
+    assert render("<b>a</b> | b<br>c | d") == "<b>a</b> | b<br>c | d"
     pre = "<pre>| a | b |\n|---|---|\n| 1 | 2 |</pre>"
     assert render(f"<b>t</b>{pre}") == f"<b>t</b>{pre}"
     assert render("```\n| a | b |\n|---|---|\n```") == "<pre>| a | b |\n|---|---|</pre>"

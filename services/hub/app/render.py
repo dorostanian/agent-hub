@@ -59,6 +59,7 @@ BREAK = re.compile(r"<br\s*/?>|</?(?:p|li|tr|table|blockquote|pre|div)\b[^>]*>",
 CELL = re.compile(r"</t[dh]>", re.I)
 # markdown pipe tables: a header row, a |---|:--:| separator row, then body rows
 PRE_PART = re.compile(r"(<pre\b.*?</pre>)", re.S | re.I)
+LINE_END = re.compile(r"(\n|<br\s*/?>)", re.I)
 PIPE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 NUMBER = re.compile(r"^[~≈<>±+\-−$€£]*\s*[\d.,]+\s*[%kKmMbBx×hds]?$|^[-–—]$|^$")
 # an agent's "a\nb" in a double-quoted shell argument arrives as a backslash and an n, not a
@@ -134,7 +135,9 @@ def pipe_tables(text: str) -> str:
         return text
     parts = PRE_PART.split(text)
     for k in range(0, len(parts), 2):
-        lines = parts[k].split("\n")
+        # rows may end in <br> too (an HTML question written on one line)
+        pieces = LINE_END.split(parts[k])
+        lines, ends = pieces[::2], pieces[1::2] + [""]
         out: list[str] = []
         i = 0
         while i < len(lines):
@@ -142,12 +145,14 @@ def pipe_tables(text: str) -> str:
                 j = i + 2
                 while j < len(lines) and "|" in lines[j] and lines[j].strip():
                     j += 1
-                out.append(pipe_table(lines[i], lines[i + 1], lines[i + 2 : j]))
+                if out:
+                    out[-1] = "\n"
+                out += [pipe_table(lines[i], lines[i + 1], lines[i + 2 : j]), ends[j - 1] and "\n"]
                 i = j
             else:
-                out.append(lines[i])
+                out += [lines[i], ends[i]]
                 i += 1
-        parts[k] = "\n".join(out)
+        parts[k] = "".join(out)
     return "".join(parts)
 
 
