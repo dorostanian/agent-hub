@@ -392,6 +392,8 @@ class Node:
         self.draining = False
         # when deliver() last restarted the session for a message it could not get in
         self.recovered: float | None = None
+        # (line, prefix) of messages alerted as maybe not reached, typed again by missed_tick
+        self.missed: list[tuple[str, str]] = []
         # the task of the message taken last (see ORDER_WAIT)
         self.last_message: asyncio.Task | None = None
         # what changes the master's last activity even when its text stays the same: each
@@ -805,9 +807,25 @@ class Node:
                 point = now
         if recover:
             raise Unconfirmed(tag)
+        await self.unreached(mid, tag, line, prefix)
+
+    async def unreached(self, mid: int, tag: str, line: str, prefix: str) -> None:
+        """Alert the user that the message may not have reached the assistant, and keep it so
+        missed_tick types it again once the session is idle (2026-11-29 w49022: the user had to
+        type "pick up the unhandled messages")."""
         log.warning("%s may not have reached the assistant", tag)
         alert = f"⚠️ {html.escape(tag[1:-1])} may not have reached the assistant"
         await self.report("post", "/messages", json={"html": alert, "reply_to": mid})
+        self.missed.append((line, prefix))
+
+    async def missed_tick(self, state: str) -> None:
+        """Type the messages unreached() kept, once each, as `[missed]`, when the session is idle
+        and nothing else waits for the pane."""
+        if not self.missed or self.backlog or state != "idle":
+            return
+        missed, self.missed = self.missed, []
+        for line, prefix in missed:
+            await self.inject(f"[missed] {line}", prefix)
 
     async def send(self, p: dict, line: str, prefix: str = "[web] ") -> None:
         """deliver() a user or peer message, or keep it for later (see RETRY_FIRST) when the pane
@@ -824,10 +842,7 @@ class Node:
                 ref = html.escape(e.tag[1:-1])
                 gap = self.recovered is not None and time.monotonic() - self.recovered < RECOVER_GAP
                 if gap:
-                    log.warning("%s may not have reached the assistant", e.tag)
-                    alert = f"⚠️ {ref} may not have reached the assistant"
-                    body = {"html": alert, "reply_to": p["id"]}
-                    await self.report("post", "/messages", json=body)
+                    await self.unreached(p["id"], e.tag, line, prefix)
                     return
                 lost = ref
         m = TAG.search(f"{prefix}{line}")
@@ -1919,6 +1934,7 @@ class Node:
                 await self.sweep_tick(snap["master_state"])
                 await self.later_tick(snap["master_state"])
                 await self.idle_tick(snap["master_state"])
+                await self.missed_tick(snap["master_state"])
                 if self.enrolled != "approved" and time.monotonic() - self.enroll_at > 300:
                     await self.enroll()
                 await self.watch_knowledge()

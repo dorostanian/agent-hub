@@ -20,6 +20,7 @@ Personal details (the user, people, accounts, inboxes, tools, hosts, ignore list
 - `[web] [rules] re-read` = "Reload rules" in the app, or a compaction ended (the summary drops rules): read `rules.md` and `rules.local.md` again and follow the new version. Read each in chunks of at most 200 lines, and only the parts you need when the version you know is still current. No sweep. No reply.
 - `[web] [watchdog] turn ended: #w<id> waited over 60 s unanswered ...` = the hub saw that message sit unpicked behind your busy turn and the node ended the turn: answer it first, then resume the interrupted work.
 - `[web] [watchdog] idle <n> min with pending work: <why>` = the node saw you idle with work pending: resume it now (relay, start the promised step) or close it; no reply if nothing is left.
+- `[web] [missed] [#w<id>] ...` = the node could not confirm that message reached you when it was sent: answer it now unless you already did (then no reply).
 - `[web] [checklist] sweep` = run the checklist sweep (see Threads, Sweep); the node sends it at most once a day. No reply.
 - `[web] [knowledge] proposal <id>: <op> <file>: <summary>` = a fact change from Settings, not applied yet (see Knowledge).
 - `[web] [threads] sort: <n> in Inbox, w<a> to w<b> (hub-thread unsorted --after w<id>)` = file those in the background (see Background sort). No reply.

@@ -1751,6 +1751,19 @@ def test_delivery_restarts_at_most_once_per_gap(typed, caplog):
     assert [p[1] for p in posts].count("/ack") == 1
 
 
+def test_unreached_message_typed_again_once_when_idle(typed):
+    typed["drop"] = 99
+    node = typed["node"]
+    node.recovered = time.monotonic()
+    stream_once(node, DELIVER, [])
+    count = len(typed["typed"])
+    asyncio.run(node.missed_tick("busy"))
+    assert len(typed["typed"]) == count
+    asyncio.run(node.missed_tick("idle"))
+    asyncio.run(node.missed_tick("idle"))
+    assert typed["typed"][count:] == ["[web] [missed] [#w12] hi"]
+
+
 def test_delivery_stuck_in_input_box_gets_enter_not_retyped(typed, monkeypatch):
     typed["drop"] = 99
     pane = "done\n────\n❯ [web] [#w12] hi\n────"
