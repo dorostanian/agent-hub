@@ -92,6 +92,7 @@ from .schemas import (
     StatusReplyIn,
     StatusTapIn,
     ThreadIn,
+    ThreadMuteIn,
 )
 from .similar import similar_threads
 from .tts import TTSError, get_voice
@@ -468,6 +469,19 @@ async def rename_thread(tid: int, body: ThreadIn, request: Request, s: Session =
     if other and other.id != t.id:
         raise HTTPException(409, f"a thread named {other.title} already exists")
     t.title = title
+    s.commit()
+    publish_threads(request, s, h)
+    return thread_json(s, h, t)
+
+
+@router.put("/threads/{tid}/mute")
+async def mute_thread(tid: int, body: ThreadMuteIn, request: Request, s: Session = Depends(get_db)):
+    """Mute on every device: no push, toast or sound; messages and unread still show."""
+    t = s.get(Thread, tid)
+    if not t:
+        raise HTTPException(404, "thread not found")
+    h = s.get(Host, t.host_id)
+    t.muted = body.muted
     s.commit()
     publish_threads(request, s, h)
     return thread_json(s, h, t)

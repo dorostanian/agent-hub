@@ -260,6 +260,36 @@ def test_muted_host_skips_push_on_every_device(client, app, sent):
     assert client.put("/api/push/mutes", json={"host": "nope", "muted": True}).status_code == 404
 
 
+def test_muted_thread_skips_push_on_every_device(client, app, sent):
+    client.post(f"{N}/register", json={})
+    subscribe(client, "device-phone", "https://push.example/phone")
+    subscribe(client, "device-mac", "https://push.example/mac")
+    quiet = client.post("/api/hosts/test-node/threads", json={"title": "Quiet"}).json()
+    loud = client.post("/api/hosts/test-node/threads", json={"title": "Loud"}).json()
+    q = app.state.broker.subscribe()
+    r = client.put(f"/api/threads/{quiet['id']}/mute", json={"muted": True})
+    assert r.json()["muted"] is True
+    events = drain(q)
+    assert any(e == "threads" and any(t["muted"] for t in d["threads"]) for e, d in events)
+    # muted thread: no push for a reply or a question; the message still lands
+    client.post(f"{N}/messages", json={"html": "build done", "thread": quiet["id"]})
+    ask = {"html": "Deploy?", "buttons": [["Yes"]], "thread": quiet["id"]}
+    client.post(f"{N}/messages", json=ask)
+    client.post(f"{N}/messages", json={"html": "other thread", "thread": loud["id"]})
+    assert wait_for(lambda: len(sent) == 2)
+    time.sleep(0.1)
+    assert all("other thread" in d for _, d in sent)
+    threads = client.get("/api/hosts/test-node/threads").json()
+    assert next(t for t in threads if t["id"] == quiet["id"])["count"] == 2
+    # unmuted: pushes again
+    sent.clear()
+    r = client.put(f"/api/threads/{quiet['id']}/mute", json={"muted": False})
+    assert r.json()["muted"] is False
+    client.post(f"{N}/messages", json={"html": "again", "thread": quiet["id"]})
+    assert wait_for(lambda: len(sent) == 2)
+    assert client.put("/api/threads/999/mute", json={"muted": True}).status_code == 404
+
+
 def test_push_titles_use_the_renamed_display_name(client, sent):
     client.post(f"{N}/register", json={})
     subscribe(client)

@@ -115,6 +115,8 @@ class Thread(Base):
     # written by the assistant, shown to the user under the status line; summary_at: when
     summary: Mapped[str] = mapped_column(Text, default="", server_default="")
     summary_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # silenced on every device: no push, toast or sound (messages and unread still show)
+    muted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class ThreadPin(Base):

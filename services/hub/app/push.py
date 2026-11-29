@@ -16,7 +16,7 @@ from py_vapid import Vapid01, b64urlencode
 from pywebpush import WebPushException, webpush
 from sqlalchemy import func, select
 
-from .models import Host, Message, PushSub
+from .models import Host, Message, PushSub, Thread
 
 log = logging.getLogger("agent-hub.push")
 EVENTS = ("message", "question", "agent", "alert")
@@ -147,11 +147,17 @@ class Pusher:
                 s.commit()
         return len(subs) - len(gone)
 
-    def targets(self, host: str, event: str) -> list[PushSub]:
+    def targets(self, host: str, event: str, message_id: int | None = None) -> list[PushSub]:
         now = datetime.now().astimezone()
         with self.app.state.Session() as s:
             if s.scalar(select(Host.muted).where(Host.name == host)):
                 return []  # muted on every device
+            if message_id and s.scalar(
+                select(Thread.muted)
+                .join(Message, Message.thread_id == Thread.id)
+                .where(Message.id == message_id)
+            ):
+                return []  # the message's thread is muted on every device
             subs = list(s.scalars(select(PushSub)))
         return [
             sub
@@ -188,7 +194,7 @@ class Pusher:
 
     def notify(self, host: str, event: str, title: str, body: str, message_id: int | None = None):
         """Fire and forget: pick targets now, send in a worker thread."""
-        subs = self.targets(host, event)
+        subs = self.targets(host, event, message_id)
         if not subs:
             return None
         url = f"/?host={host}" + (f"#m{message_id}" if message_id else "")

@@ -210,7 +210,7 @@ function announce(m: Msg) {
   maxSeen = Math.max(maxSeen, m.id);
   // a desktop window behind others is still "visible": count it only while focused
   const visible = document.visibilityState === 'visible' && document.hasFocus();
-  const muted = store.muted.includes(m.host);
+  const muted = store.muted.includes(m.host) || !!store.threads[m.host]?.find((t) => t.id === m.thread_id)?.muted;
   if (shouldPlay({ direction: m.direction, kind: m.kind, live: true, fresh, visible, enabled: soundOn(m.host) && !muted })) playBlip();
   if (shouldToast({ direction: m.direction, kind: m.kind, host: m.host, current: store.current, fresh, visible, muted })) toast(`${labelOf(m.host)}: ${plain(m.html).slice(0, 90)}`);
 }
@@ -502,6 +502,16 @@ export function select(name: string) {
   else markReadSoon();
   if (!store.threads[name]) loadThreads(name).catch(() => {});
   reportPresence();
+}
+
+/** Silence a thread on every device (push, toast and sound); messages and unread still show. */
+export async function toggleThreadMute(host: string, t: Thread) {
+  try {
+    putThread(host, await api.muteThread(t.id, !t.muted));
+    toast(t.muted ? `${t.title} unmuted` : `${t.title} muted on all devices`);
+  } catch (e) {
+    toast(String(e));
+  }
 }
 
 /** Silence a host on every device (push, toast and sound); the unread count still updates. */

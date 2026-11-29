@@ -62,6 +62,10 @@ class ThreadIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
 
 
+class ThreadMuteIn(BaseModel):
+    muted: bool
+
+
 class MoveIn(BaseModel):
     """The user moves a message (and its replies) to a thread; null = the Inbox."""
 

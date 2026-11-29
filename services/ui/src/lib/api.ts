@@ -86,6 +86,7 @@ export const api = {
   threads: (host: string) => req<Thread[]>('GET', `${h(host)}/threads`),
   createThread: (host: string, title: string) => req<Thread>('POST', `${h(host)}/threads`, { title }),
   renameThread: (id: number, title: string) => req<Thread>('PUT', `/api/threads/${id}`, { title }),
+  muteThread: (id: number, muted: boolean) => req<Thread>('PUT', `/api/threads/${id}/mute`, { muted }),
   // messages: delete them too, else they move to the Inbox
   deleteThread: (id: number, messages = false) =>
     req<{ ok: boolean; moved?: number; deleted?: number }>('DELETE', `/api/threads/${id}${messages ? '?messages=true' : ''}`),

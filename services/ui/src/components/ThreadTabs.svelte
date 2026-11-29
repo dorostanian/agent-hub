@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Inbox, Merge, Plus, Trash2 } from '@lucide/svelte';
-  import { currentHost, newThread, renameThread, seenOf, setView, store, viewOf } from '../lib/store.svelte';
+  import { Bell, BellOff, Inbox, Merge, Plus, Trash2 } from '@lucide/svelte';
+  import { currentHost, newThread, renameThread, seenOf, setView, store, toggleThreadMute, viewOf } from '../lib/store.svelte';
   import { hasNew, inboxFirst, mergeTargets } from '../lib/threads';
   import { ago, longpress } from '../lib/util';
   import type { Thread, View } from '../lib/types';
@@ -103,6 +103,14 @@
       {#if editing === t.id}
         <span class="flex shrink-0 items-center gap-0.5">
           <input use:focus bind:value={draft} onkeydown={onKey} onblur={save} maxlength="60" class={box} aria-label="Thread title" />
+          <button
+            class="rounded-full p-1 text-mute hover:text-accent"
+            onmousedown={(e) => e.preventDefault()}
+            onclick={() => toggleThreadMute(host.name, t)}
+            title={t.muted ? 'Unmute thread' : 'Mute thread on all devices (no push, toast or sound)'}
+            aria-label={t.muted ? 'Unmute thread' : 'Mute thread'}
+            aria-pressed={!!t.muted}
+          >{#if t.muted}<Bell size={12} />{:else}<BellOff size={12} />{/if}</button>
           {#if mergeTargets(threads, t.id).length}
             <button
               class="rounded-full p-1 text-mute hover:text-accent"
@@ -127,10 +135,11 @@
           onclick={() => open(t.id)}
           ondblclick={() => edit(t)}
           use:longpress={() => edit(t)}
-          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'}${t.inbox ? ', the ones with no topic yet' : ''} · updated ${full(t.last_at)} (double-click or hold to ${t.inbox ? '' : 'rename, '}merge or delete)`}
+          title={`${t.title} · ${t.count} message${t.count === 1 ? '' : 's'}${t.inbox ? ', the ones with no topic yet' : ''} · updated ${full(t.last_at)} ${t.muted ? ' · muted' : ''} (double-click or hold to ${t.inbox ? '' : 'rename, '}mute, merge or delete)`}
         >
           {#if t.inbox}<Inbox size={11} class="shrink-0" />{/if}
           <span class="max-w-[160px] truncate">{t.title}</span>
+          {#if t.muted}<BellOff size={10} class="shrink-0 text-mute/70" aria-label="muted" />{/if}
           <span class="hidden shrink-0 text-[10px] text-mute/70 tabular-nums md:inline">{ago(t.last_at, store.minute)}</span>
           {#if view !== t.id && hasNew(t, seen[t.id], host.last_read_id)}
             <span class="size-1.5 shrink-0 rounded-full bg-danger" aria-label="new messages"></span>

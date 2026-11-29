@@ -174,6 +174,8 @@ export type Thread = {
   summary_at?: string | null;
   /** the host's Inbox: messages with no topic yet land here until the assistant files them */
   inbox?: boolean;
+  /** silenced on every device: no push, toast or sound (messages and unread still show) */
+  muted?: boolean;
 };
 
 /** One of a thread's pins. */

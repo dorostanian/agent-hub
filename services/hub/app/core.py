@@ -370,6 +370,7 @@ def threads_json(s: Session, h: Host) -> list[dict]:
             "summary": t.summary,
             "summary_at": iso(t.summary_at),
             "inbox": is_inbox(t),
+            "muted": bool(t.muted),
         }
         for t, last_id, last_out_id, count, last_at in rows
     ]
