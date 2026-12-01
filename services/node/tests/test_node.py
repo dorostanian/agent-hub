@@ -884,6 +884,29 @@ def test_hub_notify_refuses_wall_of_text(capsys):
     assert notify.parse([wall, "", "Ok|Later"])["buttons"]
 
 
+def test_hub_notify_refuses_openui_the_ui_cannot_draw(capsys):
+    # w54461 (mondrio): invented syntax shows as raw code in the chat instead of a card
+    notify = load_script("hub-notify")
+    for block in (
+        'Card(title="w54324 queue done", items=[\n Row(label="#15540", value="merged")\n])',
+        '{"type":"card","title":"MON-16687","items":[{"label":"Part 1","value":"ok"}]}',
+        'root = Card("Queue", [Row("a", "b")])',
+        'root = Card(title="Queue", children=[Text("a")])',
+    ):
+        with pytest.raises(SystemExit) as e:
+            notify.parse(['#13885 merged.<pre class="openui">' + block + "</pre>"])
+        assert e.value.code == 2
+        assert "OpenUI" in capsys.readouterr().err
+    for ok in (
+        '<pre class="openui">root = Card("Nightly backup", [stats, bar])\n'
+        'stats = Stack([a], "row")\na = Stat("Files", 1243, null, "good")\n'
+        'bar = Progress("Uploaded", 82)</pre>',
+        '<pre class="openui">\nroot = Card("x = Row(a=1)", [Text("Use Card(title=)")])</pre>',
+        "<pre>Card(title=1)</pre>",
+    ):
+        assert notify.parse(["🚀 <b>Deploy</b>\n" + ok])["html"].endswith(ok)
+
+
 def test_hub_notify_file_arg(tmp_path, monkeypatch):
     notify = load_script("hub-notify")
     (tmp_path / "a.pdf").write_bytes(b"x")

@@ -177,6 +177,27 @@ def wall_of_text(html: str) -> bool:
     return longest_line(html) > LINE_CHARS
 
 
+# an OpenUI block the chat cannot draw shows as raw code (w54461): it must start with "root =",
+# use only the UI's components and positional args (assistant/rules.md, OpenUI)
+OPENUI_PARTS = {"Stack", "Card", "Text", "Stat", "Badge", "Progress", "Button", "Table"}
+_OPENUI = re.compile(r'<pre class="openui">(.*?)</pre>|```openui\n(.*?)```', re.S)
+_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
+
+def bad_openui(html: str) -> str:
+    """Why an OpenUI block of the message would show as code, or "" when all can be drawn."""
+    for m in _OPENUI.finditer(html.replace("\\n", "\n")):
+        code = _STRING.sub('""', htmllib.unescape(m.group(1) or m.group(2) or "")).strip()
+        if not re.match(r"root\s*=", code):
+            return 'the first line is not "root = ..."'
+        unknown = sorted(set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", code)) - OPENUI_PARTS)
+        if unknown:
+            return f"unknown component {', '.join(unknown)}"
+        if re.search(r"[(,]\s*\w+\s*=", code):
+            return "named args (title=...); args are positional"
+    return ""
+
+
 def parse(argv: list[str]) -> dict:
     p = argparse.ArgumentParser(
         prog="hub-notify", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -256,6 +277,13 @@ def parse(argv: list[str]) -> dict:
             f"{LINE_CHARS}): start with an emoji + <b>title</b> line, then one short fact per "
             "line as \"\\n• \" (a real newline, never an inline •), bold the key words, end "
             "with the next step (assistant/rules.md, Readable updates)"
+        )
+    if why := bad_openui(html):
+        p.error(
+            f"the OpenUI block would show as raw code: {why}. Write it as in assistant/rules.md "
+            '(OpenUI): first line root = Card("title", [a, b]), then one name = Component(args) '
+            "per line, positional args, only Stack, Card, Text, Stat, Badge, Progress, Button, "
+            "Table"
         )
 
     body = {"html": html, "voice": a.voice}
