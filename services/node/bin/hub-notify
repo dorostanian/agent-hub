@@ -445,6 +445,21 @@ def apply_checklist(
     return f"t{tid} checklist: {', '.join(parts)}", checks
 
 
+def unanswered_warning(body: dict, m: dict) -> str:
+    """A warning when a post with no reply id and no --thread (not a proactive job post) goes
+    out while a user [web] request the node typed in is still unanswered (w57946); empty when
+    none is or the node does not say (older node)."""
+    open_ids = m.get("unanswered")
+    if body.get("reply_to") or "thread" in body or "thread_title" in body:
+        return ""
+    if not isinstance(open_ids, list) or not open_ids:
+        return ""
+    return (
+        f"WARNING: no reply id; a user request (#w{open_ids[-1]}) is still unanswered, "
+        "reply to its id"
+    )
+
+
 def main(argv: list[str]) -> int:
     # `--done w<id>` on its own closes asks; `--done c<id>` belongs to a message
     if argv[:1] == ["--done"] and not any(CHECK_ID.match(v) for v in argv[1:]):
@@ -460,6 +475,8 @@ def main(argv: list[str]) -> int:
     m = post("/notify", body, timeout=300 if body.get("files") else 30)
     print(m["id"], flush=True)
     # on stderr: scripts read the id from stdout
+    if warning := unanswered_warning(body, m):
+        print(warning, file=sys.stderr)
     if tick or add or doing or add_human:
         report, checks = apply_checklist(m, tick, add, doing, add_human)
         print(report, file=sys.stderr)

@@ -117,6 +117,9 @@ UNSTICK_SETTLE = 1.5
 # most one such restart per RECOVER_GAP seconds (2026-11-24 w33802/w33805: the idle pane took no
 # input, both were lost)
 RECOVER_GAP = 15 * 60
+# user [web] messages typed into the session and not yet replied to by id: /notify returns them
+# so hub-notify warns on a post without a reply id (w57946); older ones count no more
+OPEN_TTL = 60 * 60
 
 
 class Unconfirmed(Exception):
@@ -401,6 +404,8 @@ class Node:
         # what changes the master's last activity even when its text stays the same: each
         # reply and each new busy turn (opencode shows the same tool line for minutes)
         self.activity_mark = 0
+        # {message id: time typed} of user [web] messages not yet replied to (see OPEN_TTL)
+        self.open_requests: dict[int, float] = {}
         self.activity_key: tuple | None = None
         self.last_state = ""
         # hub-work jobs (opencode run processes), off without a work dir
@@ -915,6 +920,8 @@ class Node:
         the one before it, acked unless it waits for the pane."""
         try:
             line, prefix = await self.message_line(p)
+            if prefix == "[web] " and p.get("id"):
+                self.open_requests[p["id"]] = time.time()
             if before:
                 await asyncio.wait([before], timeout=ORDER_WAIT)
             await self.send(p, line, prefix)
@@ -1982,6 +1989,12 @@ class Node:
         self.activity_mark += 1  # a reply: the activity line is current again
         if body.voice or self.prefs.get("voice_replies"):
             self.spawn(self.speak(m["id"], body.html))
+        if body.reply_to:
+            self.open_requests.pop(body.reply_to, None)
+        cutoff = time.time() - OPEN_TTL
+        self.open_requests = {i: t for i, t in self.open_requests.items() if t > cutoff}
+        if self.open_requests:
+            m = {**m, "unanswered": sorted(self.open_requests)}
         return m
 
     async def speak(self, mid: int, html: str) -> None:

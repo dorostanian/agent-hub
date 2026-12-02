@@ -3648,3 +3648,54 @@ def test_finished_agent_with_running_shell_stays_active(tmp_path):
             )
         )
     assert agents.scan(tmp_path, index=index)["active"] == []
+
+
+def test_notify_returns_unanswered_user_requests(tmp_path, monkeypatch):
+    """w57946: a [web] request typed into the session stays open until a post replies to its id;
+    /notify returns the open ones so hub-notify can warn on a post without a reply id."""
+    from node import main as node_main
+    from node.main import NotifyIn
+
+    node = node_with(tmp_path, lambda r: httpx.Response(200, json={"id": 9}))
+
+    async def line(p):
+        return f"[#w{p['id']}] hi", "" if p.get("kind") == "peer" else "[web] "
+
+    async def nothing(*a, **kw):
+        return None
+
+    monkeypatch.setattr(node, "message_line", line)
+    monkeypatch.setattr(node, "send", nothing)
+    monkeypatch.setattr(node, "ack", nothing)
+    for i, kind in ((5, "text"), (6, "text"), (7, "peer")):
+        p = {"cmd": "deliver", "id": i, "delivery": i, "kind": kind}
+        asyncio.run(node.take_message(p, None))
+    assert sorted(node.open_requests) == [5, 6]  # a peer message is no user request
+    assert asyncio.run(node.notify(NotifyIn(html="x")))["unanswered"] == [5, 6]
+    assert asyncio.run(node.notify(NotifyIn(html="x", reply_to=6)))["unanswered"] == [5]
+    node.open_requests[5] -= node_main.OPEN_TTL + 1  # too old: counts no more
+    assert asyncio.run(node.notify(NotifyIn(html="x"))) == {"id": 9}
+
+
+def test_hub_notify_warns_without_reply_id_while_a_request_is_open(monkeypatch, capsys):
+    notify = load_script("hub-notify")
+    reply = {"id": 9, "unanswered": [5, 6]}
+    monkeypatch.setattr(notify, "post", lambda path, body, timeout=30: reply)
+    assert notify.main(["🛠 progress"]) == 0  # exit code unchanged, message still sent
+    out, err = capsys.readouterr()
+    assert out == "9\n"
+    assert err == (
+        "WARNING: no reply id; a user request (#w6) is still unanswered, reply to its id\n"
+    )
+    # a reply id, a proactive post with --thread, nothing open or an older node: no warning
+    for argv, m in (
+        (["✅ done", "w6"], reply),
+        (["📬 job", "--thread", "t17"], reply),
+        (["📬 job", "--thread", "Updates"], reply),
+        (["x"], {"id": 9, "unanswered": []}),
+        (["x"], {"id": 9}),
+    ):
+        monkeypatch.setattr(notify, "post", lambda path, body, timeout=30, m=m: m)
+        monkeypatch.setattr(notify, "thread_id", lambda v: 17 if v == "t17" else None)
+        assert notify.main(argv) == 0
+        assert "WARNING" not in capsys.readouterr().err
