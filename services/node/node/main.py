@@ -59,6 +59,8 @@ from .formatting import (
 
 log = logging.getLogger("agent-hub-node")
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+# docker containers (the task app's reminders) reach the node by this name, for /notify only
+DOCKER_HOST = "host.docker.internal"
 # seconds the hub keeps a knowledge listing (and this node keeps it current)
 KNOWLEDGE_WATCH = 600
 # a typed message counts as taken once its tag shows in the transcript (or above the prompt box)
@@ -2015,7 +2017,9 @@ class Node:
             """Refuse other Host names (DNS rebinding from a web page) and cross-site posts."""
             host = request.headers.get("host", "").rsplit(":", 1)[0]
             site = request.headers.get("sec-fetch-site", "none")
-            if host not in LOCAL_HOSTS or site not in ("none", "same-origin"):
+            notify = request.method == "POST" and request.url.path == "/notify"
+            allowed = host in LOCAL_HOSTS or (notify and host == DOCKER_HOST)
+            if not allowed or site not in ("none", "same-origin"):
                 return PlainTextResponse("forbidden", 403)
             return await call_next(request)
 

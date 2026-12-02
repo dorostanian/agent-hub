@@ -1186,6 +1186,9 @@ def test_local_api_refuses_other_hosts_and_cross_site(tmp_path):
     assert api.post("/notify", json={"html": "x", "items": items}).json() == {"id": 1}
     assert sent[-1]["items"] == items and "voice" not in sent[-1]
     assert api.get("/health", headers={"Host": "rebind.example:8791"}).status_code == 403
+    docker = {"Host": "host.docker.internal:8791"}
+    assert api.post("/notify", json={"html": "x"}, headers=docker).json() == {"id": 1}
+    assert api.get("/health", headers=docker).status_code == 403
     cross = {"Sec-Fetch-Site": "cross-site"}
     assert api.post("/notify", json={"html": "x"}, headers=cross).status_code == 403
 
