@@ -219,6 +219,7 @@ main() {
   if [ -d "$DIR/.git" ]; then say "  1. update $DIR (git pull --ff-only)"; else say "  1. clone $REPO into $DIR"; fi
   if [ -f "$env" ]; then say "  2. set NODE_NAME and HUB_URL in $env (other lines kept)"; else say "  2. create $env from .env.example"; fi
   say "  3. uv sync in services/node"
+  say "     UX skills from assistant/skills (assistant/install-skills.sh)"
   if [ "$os" = mac ]; then
     say "     speech to text: ffmpeg + whisper.cpp (brew), whisper model in $STT_HOME/models"
   else
@@ -243,6 +244,7 @@ main() {
   set_env "$env" HUB_URL "$HUB_URL"
   [ -z "${NODE_DESCRIPTION:-}" ] || set_env "$env" NODE_DESCRIPTION "$NODE_DESCRIPTION"
   (cd "$DIR/services/node" && uv sync -q </dev/null)
+  bash "$DIR/assistant/install-skills.sh" || say "   UX skills not installed: run $DIR/assistant/install-skills.sh"
   say "Speech to text"
   setup_stt "$os" "$env" || say "STT not ready: setup stopped early, see Voice in $DIR/README.md"
 

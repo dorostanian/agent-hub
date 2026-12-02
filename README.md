@@ -226,6 +226,8 @@ Or let the hub do it: `curl -fsSL <hub>/install.sh | NODE_NAME=<name> bash` (Set
 
 Update later with `task node:update` (or `deploy/update-node.sh`): fast-forward pull, `uv sync`, node tests, and a restart of the launchd job when node code changed. It prints the new commits and any changed rules or config, so the assistant can adapt its instructions.
 
+UX skills: `/install.sh` and every `task node:update` run `assistant/install-skills.sh`, which copies `emil-design-eng`, `break-ui` and `learn-taste` from `assistant/skills/` into `~/.claude/skills`. Plain file copy, no network: a skill already identical is left alone, other skills are not touched, hosts without `~/.claude` are skipped, and a failure only prints a warning. The three folders are vendored unchanged from [emilkowalski/skills](https://github.com/emilkowalski/skills) at commit `cbf2854` (MIT, Copyright (c) 2026 Emil Kowalski, see `assistant/skills/LICENSE`). To update them, copy the new folders over and review the diff.
+
 Put `services/node/bin` on the assistant's PATH (or call the scripts by absolute path).
 
 | Variable | Default | Meaning |
