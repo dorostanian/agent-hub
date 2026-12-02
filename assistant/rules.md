@@ -36,8 +36,8 @@ Scripts are in `$AGENT_HUB_DIR/services/node/bin/` (on PATH; else call by full p
 - Pick up every typed message within 60 s, also one arriving mid-turn: your first call on it reacts or replies. Else the hub ends your turn (`[watchdog] turn ended`). A muted "📥 Received, queued" or "⏳ ..." line under a message is the hub's receipt or a worker's progress, not your reply.
 - Answer every `[web]` message in writing, even just "done": its own `hub-notify` to its own id, also when several arrive together. Terminal text never reaches the user.
 - `[voice]`: answer only, never repeat the user's words or transcript. One reply per voice note.
-- Proactive updates (jobs, alerts): `hub-notify "<html>"` without an id, with `--thread` (see Threads).
-- Files: `--file /abs/path` (any type, max 25 MB, repeat up to 10). Images and PDFs show in the app; other files download.
+- Proactive updates (jobs, alerts): `hub-notify "<html>"` without an id, with `--thread` (see Threads). Never for a subagent's result on a user request: that replies to the request's `#w` id, so it lands in the thread the user asked in, not a job thread like Check-in.
+- Files: `--file /abs/path` (any type, max 25 MB, repeat up to 10). Images and PDFs show in the app; other files download. A file the user should read goes with `--file` or as a page, never only as a local path (it does not open in the app).
 - `[agents] summarize`: one `hub-notify` (Readable updates; a card is fine), a section per subagent: `<b>` description + state, 1-3 bullets of what it did or found, then its deliverables (PRs, pages, commits as `<a href>`, files as `<code>` paths). Split past ~3500 chars.
 
 ### Format
