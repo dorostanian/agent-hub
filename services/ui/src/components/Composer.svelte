@@ -12,6 +12,7 @@
   import { loadDraft, saveDraft } from '../lib/drafts';
   import { attachments } from '../lib/attachments';
   import { recallKey, sentTexts } from '../lib/recall';
+  import { completeShortcode, emojiQuery, insertEmoji, searchEmoji, type Emoji } from '../lib/emoji';
   import Icon from './Icon.svelte';
   import EffortIcon from './EffortIcon.svelte';
 
@@ -74,6 +75,31 @@
       : cmds.filter((c) => c.name.includes(query) || c.description.toLowerCase().includes(query)),
   );
 
+  // `:sm` at the caret suggests emoji (lib/emoji.ts); Esc shuts the list until the next colon
+  let caret = $state(0);
+  let emoShut = $state(-1);
+  const emo = $derived(slash.length ? null : emojiQuery(text, caret));
+  const emoList = $derived(emo && emo.start !== emoShut ? searchEmoji(emo.q) : []);
+  function syncCaret() {
+    if (ta) caret = ta.selectionStart;
+  }
+  function onInput() {
+    if (!ta) return;
+    const done = completeShortcode(ta.value, ta.selectionStart);
+    if (!done) return syncCaret();
+    text = done.text;
+    caret = done.caret;
+    tick().then(() => ta?.setSelectionRange(done.caret, done.caret));
+  }
+  function pickEmoji(e: Emoji) {
+    if (!emo) return;
+    const r = insertEmoji(text, emo.start, caret, e.emoji);
+    text = r.text;
+    caret = r.caret;
+    ta?.focus();
+    tick().then(() => ta?.setSelectionRange(r.caret, r.caret));
+  }
+
   function fit() {
     if (!ta) return;
     ta.style.height = 'auto';
@@ -85,6 +111,7 @@
   });
   $effect(() => {
     void query;
+    void emo?.q;
     hi = 0;
   });
   // "Forward to": prefill from the message menu, cursor at the end, never sent on its own
@@ -236,6 +263,23 @@
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault();
         choose(slash[hi]);
+        return;
+      }
+    }
+    if (emoList.length && emo && !e.isComposing) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        hi = (hi + (e.key === 'ArrowDown' ? 1 : emoList.length - 1)) % emoList.length;
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        pickEmoji(emoList[hi]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        emoShut = emo.start;
         return;
       }
     }
@@ -405,6 +449,24 @@
       </div>
     {/if}
 
+    {#if emoList.length}
+      <div class="absolute bottom-full left-0 mb-2 w-64 max-w-full overflow-hidden rounded-xl border border-line bg-raised p-1 shadow-lg" role="listbox" aria-label="Emoji">
+        {#each emoList as e, i (e.name)}
+          <button
+            class="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left {i === hi ? 'bg-accent-soft' : 'hover:bg-line/40'}"
+            role="option"
+            aria-selected={i === hi}
+            onpointerdown={(ev) => ev.preventDefault()}
+            onmouseenter={() => (hi = i)}
+            onclick={() => pickEmoji(e)}
+          >
+            <span class="w-5 text-center text-[15px] leading-none">{e.emoji}</span>
+            <span class="truncate font-mono text-[11.5px] text-mute">:{e.name}:</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
     {#if pinned.length}
       <div class="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto">
         {#each pinned as c (c.name)}
@@ -533,6 +595,10 @@
             bind:this={ta}
             bind:value={text}
             onkeydown={onKey}
+            oninput={onInput}
+            onkeyup={syncCaret}
+            onclick={syncCaret}
+            onblur={syncCaret}
             rows="1"
             placeholder={!host ? 'Pick an assistant' : photos.length || docs.length ? 'Add a caption…' : toName ? `Message agent ${toName}…` : `Message ${thread ?? host.name}…`}
             disabled={!host}
