@@ -1,0 +1,4 @@
+# age public keys that can open the hub key bundle (keys.tar.age in R2), one per line.
+# Add one line per promotable node (task hub:kit-install prints it) plus the recovery key,
+# whose private half lives only in 1Password (op://assistant/agent-hub-recovery-age).
+# Public keys only: never put an identity (AGE-SECRET-KEY-...) here.

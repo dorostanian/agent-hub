@@ -32,3 +32,4 @@ assistant/running-agents.json
 assistant/agent-names.json
 assistant/main-calls.json
 assistant/.main-calls.json.lock
+deploy/failover/failover.local.env
