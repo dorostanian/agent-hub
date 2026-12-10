@@ -1,12 +1,12 @@
 # Litestream: streams services/hub/data/hub.db (WAL) to Cloudflare R2.
 # Run through deploy/litestream-run.sh, which loads the R2_* values from the login Keychain
-# (service agent-hub-litestream) and sets HUB_DB. No secrets in this file.
+# (service agent-hub-litestream) and sets HUB_DB and R2_PATH (hub, or hub/e<N> after a failover). No secrets in this file.
 dbs:
   - path: ${HUB_DB}
     replica:
       type: s3
       bucket: ${R2_BUCKET}
-      path: hub
+      path: ${R2_PATH}
       endpoint: ${R2_ACCOUNT_ID}
       region: auto
       force-path-style: true

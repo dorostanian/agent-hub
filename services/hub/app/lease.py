@@ -181,3 +181,28 @@ class LeaseGuard:
                 await JSONResponse({"moved": True}, 503)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI for the failover scripts: show | take [--force] | release. Prints JSON, no secrets."""
+    import sys
+
+    args = sys.argv[1:] if argv is None else argv
+    store, me = S3Store(), holder_name()
+    cmd = args[0] if args else "show"
+    if cmd == "show":
+        cur, _ = read(store)
+        print(json.dumps(cur.__dict__ if cur else None))
+        return 0
+    if cmd == "take":
+        got = acquire(store, me, force="--force" in args)
+        print(json.dumps(got.__dict__ if got else None))
+        return 0 if got else 1
+    if cmd == "release":
+        return 0 if release(store, me) else 1
+    print("usage: python -m app.lease show|take [--force]|release", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
