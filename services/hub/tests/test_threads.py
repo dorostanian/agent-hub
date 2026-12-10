@@ -681,18 +681,21 @@ def test_user_pins_many_edits_reorders_and_deletes(client, app):
     for ids in ([p2["id"]], [p1["id"], p1["id"]], [p1["id"], p2["id"], 999]):
         assert client.put(f"/api/threads/{tax['id']}/pins", json={"ids": ids}).status_code == 400
 
-    # limits: text length, a long message cut (as plain text), the number of pins
+    # no limits: a long message is pinned in full with its formatting, any text length, any count
     long = send(client, "**long** text " * 120, thread_id=tax["id"])
     t = client.post(f"/api/threads/{tax['id']}/pins", json={"message_id": long["id"]}).json()
-    cut = t["pins"][-1]["text"]
-    assert len(cut) == 1000 and cut.endswith("…") and "*" not in cut
-    r = client.post(f"/api/threads/{tax['id']}/pins", json={"text": "x" * 1001})
-    assert r.status_code == 422
+    full = t["pins"][-1]["text"]
+    assert len(full) > 1000 and full.startswith("**long**") and not full.endswith("…")
+    r = client.post(f"/api/threads/{tax['id']}/pins", json={"text": "x" * 20000})
+    assert r.status_code == 200 and r.json()["pins"][-1]["text"] == "x" * 20000
     assert client.post(f"/api/threads/{tax['id']}/pins", json={"text": " "}).status_code == 400
-    for i in range(9):
+    for i in range(30):
         client.post(f"/api/threads/{tax['id']}/pins", json={"text": f"pin {i}"})
     r = client.post(f"/api/threads/{tax['id']}/pins", json={"text": "one more"})
-    assert r.status_code == 400 and "at most 12" in r.text
+    assert r.status_code == 200 and len(r.json()["pins"]) == 35
+    ids = [p["id"] for p in r.json()["pins"]][::-1]
+    r = client.put(f"/api/threads/{tax['id']}/pins", json={"ids": ids})
+    assert [p["id"] for p in r.json()["pins"]] == ids
     # only a message of this thread, with text
     other = send(client, "lease", thread_id=car["id"])
     r = client.post(f"/api/threads/{car['id']}/pins", json={"message_id": m["id"]})
@@ -708,7 +711,7 @@ def test_user_pins_many_edits_reorders_and_deletes(client, app):
     assert client.delete(f"/api/threads/{tax['id']}/pins/{cid}").status_code == 404
 
     t = client.delete(f"/api/threads/{tax['id']}/pins/{p2['id']}").json()
-    assert len(t["pins"]) == 11 and p2["id"] not in [p["id"] for p in t["pins"]]
+    assert len(t["pins"]) == 34 and p2["id"] not in [p["id"] for p in t["pins"]]
     assert client.delete(f"/api/threads/{tax['id']}/pins").json()["pins"] == []
     assert len(client.get(f"/api/threads/{car['id']}/pins").json()) == 1
 

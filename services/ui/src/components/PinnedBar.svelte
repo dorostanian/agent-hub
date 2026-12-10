@@ -3,7 +3,7 @@
   import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, CornerDownRight, Pencil, Pin, Plus, Trash2 } from '@lucide/svelte';
   import { addPin, currentHost, deletePin, editPin, openLink, orderPins, refOpts, store, viewOf } from '../lib/store.svelte';
   import { layout } from '../lib/rich';
-  import { PIN_COUNT, PIN_MAX, PIN_TITLE_MAX, movePin, pinCount } from '../lib/threads';
+  import { PIN_TITLE_MAX, movePin, pinCount } from '../lib/threads';
   import type { Pin as PinT } from '../lib/types';
   import { clock, enhance } from '../lib/util';
 
@@ -126,7 +126,6 @@
       bind:value={draft}
       onkeydown={onKey}
       rows="3"
-      maxlength={PIN_MAX}
       placeholder="Key facts: decisions, live config, links. **bold**, `code`, • bullets"
       aria-label="Pin text"
       class="scroll-thin max-h-[40vh] w-full resize-y rounded-md border border-line bg-raised px-2 py-1 text-[16px] leading-snug outline-none focus:border-accent/50 md:text-[12px]"
@@ -136,7 +135,6 @@
         <button class={icon} disabled={i === 0} onclick={() => move(i, i - 1)} title="Move up" aria-label="Move up"><ArrowUp size={12} /></button>
         <button class={icon} disabled={i === pins.length - 1} onclick={() => move(i, i + 1)} title="Move down" aria-label="Move down"><ArrowDown size={12} /></button>
       {/if}
-      <span class="text-mute/80 tabular-nums">{[...draft].length}/{PIN_MAX}</span>
       <span class="hidden text-mute/70 md:inline">· ⌘/Ctrl + Enter saves, Esc cancels</span>
       <button class="ml-auto rounded-md px-2 py-0.5 text-mute hover:bg-line/40 hover:text-ink" onclick={() => (editing = null)}>Cancel</button>
       <button class="rounded-md bg-accent px-2 py-0.5 text-panel disabled:opacity-40" disabled={!p && !draft.trim()} onclick={save}>
@@ -211,15 +209,14 @@
         <div class="flex items-center gap-2 pt-1 text-[11px] text-mute">
           {#if editing !== 'new'}
             <button
-              class="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-line/40 hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"
-              disabled={pins.length >= PIN_COUNT}
-              title={pins.length >= PIN_COUNT ? `At most ${PIN_COUNT} pins: edit or delete one` : 'Add a pin'}
+              class="flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-line/40 hover:text-ink"
+              title="Add a pin"
               onclick={() => edit('new')}
             >
               <Plus size={12} /> Add pin
             </button>
           {/if}
-          <span class="text-mute/70 tabular-nums">{pins.length}/{PIN_COUNT}</span>
+          <span class="text-mute/70 tabular-nums">{pinCount(pins.length)}</span>
           <button class="ml-auto flex items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-line/40 hover:text-ink" onclick={() => ((open = false), (editing = null))} aria-expanded="true">
             <ChevronUp size={12} /> Collapse
           </button>

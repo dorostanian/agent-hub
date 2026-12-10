@@ -23,9 +23,9 @@
                                                    user sees it under the status line
   hub-thread pin t<id>                             print the thread's pins, numbered, in full
   hub-thread pin t<id> "<text>"|-|w<id> [--title X]
-                                                   add a pin: the text or message w<id> (max
-                                                   1000 chars, 12 pins); the user sees the pins
-                                                   at the top of the thread
+                                                   add a pin: the text or message w<id> (no
+                                                   count or length limit); the user sees the
+                                                   pins at the top of the thread
   hub-thread pin t<id> --edit N ["<text>"|-] [--title X]
                                                    edit pin N: its text, its title or both
   hub-thread pin t<id> --rm N                      remove pin N
@@ -53,10 +53,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from _hub import get, msg_id, post, text_arg, thread_id  # noqa: E402
 
-# the hub's limits for a thread note and a pin
+# the hub's limits for a thread note and summary (pins have none)
 NOTE_MAX = 600
 SUMMARY_MAX = 800
-PIN_MAX = 1000
 # each pin's text in `notes`, at most
 PIN_NOTES = 300
 
@@ -136,10 +135,7 @@ def pin_list(pins: list[dict]) -> list[str]:
 
 
 def pin_text(value: str) -> str:
-    text = text_arg(value).strip()
-    if len(text) > PIN_MAX:
-        raise SystemExit(f"hub-thread: the pin has {len(text)} chars, max {PIN_MAX}")
-    return text
+    return text_arg(value).strip()
 
 
 def pin(a: argparse.Namespace) -> list[str]:

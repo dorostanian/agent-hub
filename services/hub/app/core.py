@@ -29,11 +29,8 @@ SORT_THREADS = 10
 SORT_TITLE = 30
 # messages one move takes along (the message plus its reply chain)
 MOVE_MAX = 500
-# a thread's pins: at most PIN_COUNT, each at most PIN_MAX characters (a pinned message is cut
-# to it) with an optional title of at most PIN_TITLE_MAX
-PIN_MAX = 1000
+# a thread's pins: any number, any length, each with an optional title of at most PIN_TITLE_MAX
 PIN_TITLE_MAX = 80
-PIN_COUNT = 12
 # a thread's checklist: each item at most CHECK_MAX characters (one short line), at most
 # CHECK_COUNT items not counting done ones; an add keeps only the newest CHECK_DONE_KEEP done
 CHECK_MAX = 200
@@ -705,14 +702,11 @@ def pin_title(title: str) -> str:
 
 
 def message_pin(s: Session, t: Thread, message_id: int) -> str:
-    """Pin text from message `message_id` (one of the thread's), formatting kept, cut to
-    PIN_MAX (a cut one as plain text, so no markup is left half open)."""
+    """Pin text from message `message_id` (one of the thread's), formatting kept, in full."""
     m = s.get(Message, message_id)
     if not m or m.thread_id != t.id:
         raise HTTPException(400, "the message is not in this thread")
     text = pin_text(source(m.html) if m.html else m.text)
-    if len(text) > PIN_MAX:
-        text = clip(pin_text(plain(m.html) or m.text), PIN_MAX)
     if not text:
         raise HTTPException(400, "the message has no text to pin")
     return text
@@ -738,8 +732,6 @@ def add_pin(
     """A new last pin: the text of message `message_id`, else `text`. `by`: "user" or
     "assistant"."""
     pins = thread_pins(s, t)
-    if len(pins) >= PIN_COUNT:
-        raise HTTPException(400, f"a thread holds at most {PIN_COUNT} pins; edit or remove one")
     text = message_pin(s, t, message_id) if message_id is not None else pin_text(text)
     if not text:
         raise HTTPException(400, "empty pin")

@@ -1,10 +1,8 @@
 import type { Msg, Thread, View } from './types';
 
 export const TITLE_MAX = 60;
-/** the hub's limits for a thread's pins: characters of text and title, pins per thread */
-export const PIN_MAX = 1000;
+/** the hub's limit for a pin's title in characters; pin count and text length have none */
 export const PIN_TITLE_MAX = 80;
-export const PIN_COUNT = 12;
 
 /** Pin ids with the one at `from` moved to `to` (clamped to the list). */
 export function movePin(ids: readonly number[], from: number, to: number): number[] {

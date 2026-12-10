@@ -106,17 +106,17 @@ class SummaryIn(BaseModel):
 
 class PinIn(BaseModel):
     """Older nodes' single pin (PUT .../pin): pin 1 becomes the text of `message_id` (a
-    message of the thread), else `text`; "" removes every pin. Max length: PIN_MAX in core."""
+    message of the thread), else `text`; "" removes every pin. No length limit."""
 
-    text: str = Field(default="", max_length=1000)
+    text: str = ""
     message_id: int | None = None
 
 
 class PinAddIn(BaseModel):
-    """A new pin: the text of `message_id` (a message of the thread), else `text`. Limits:
-    PIN_MAX, PIN_TITLE_MAX and PIN_COUNT in core."""
+    """A new pin: the text of `message_id` (a message of the thread), else `text`. Any number of
+    pins, any text length; the title is cut to PIN_TITLE_MAX in core."""
 
-    text: str = Field(default="", max_length=1000)
+    text: str = ""
     title: str = Field(default="", max_length=200)
     message_id: int | None = None
 
@@ -124,7 +124,7 @@ class PinAddIn(BaseModel):
 class PinEditIn(BaseModel):
     """New text and/or title for a pin; a field left out stays."""
 
-    text: str | None = Field(default=None, max_length=1000)
+    text: str | None = None
     title: str | None = Field(default=None, max_length=200)
 
 
@@ -172,7 +172,7 @@ class CheckWorkIn(BaseModel):
 class PinOrderIn(BaseModel):
     """Every pin id of the thread, in the new order."""
 
-    ids: list[int] = Field(max_length=100)
+    ids: list[int]
 
 
 class AssignIn(BaseModel):

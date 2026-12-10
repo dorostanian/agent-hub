@@ -3101,8 +3101,6 @@ def test_hub_thread_pin(monkeypatch):
         ("/threads/5/pins/order", {"ids": [71, 72, 70]}),
         ("/threads/5/pins/clear", {}),
     ]
-    with pytest.raises(SystemExit, match="1001 chars"):
-        run("x" * 1001)
     with pytest.raises(SystemExit, match="has 3 pins, no pin 4"):
         run("--rm", "4")
     with pytest.raises(SystemExit, match="needs a text"):
