@@ -465,6 +465,27 @@ Goal: any allowed node can become the hub. Off until `HUB_FAILOVER=on` is set in
 - **Lease**: one `lease.json` in R2 (`{holder, epoch, expires_at}`), taken and renewed every 15 s with a 60 s TTL using conditional writes, so one host holds it. `services/hub/app/lease.py`.
 - **Read-only guard**: with failover on, a hub without the lease answers `503 {"moved": true}` on every write and on the node stream. `/healthz` adds `"writer": true|false`.
 - Needs `uv sync --extra failover` (boto3) and the `R2_*` values in the hub environment.
+- **Settings**: `deploy/failover/failover.env` (committed), per host overrides in `deploy/failover/failover.local.env` (gitignored). `FAILOVER_DENY` defaults to `t martingale-tokyo` (never hub); `FAILOVER_ALLOW` empty means every other node, Mac or Linux; `FAILOVER_DOWN_MIN` (default 10); `FAILOVER_ORDER` decides who tries first.
+- **Replication** (`deploy/failover/replicate.sh`, every 60 s on the hub): media to R2 through an rclone crypt remote (no deletes; `--full` nightly), one `keys.tar.age` bundle (`root_signing.pem`, `secret_drop.key`, `vapid_private.pem`, hub `.env`) age-encrypted to every public key in `deploy/failover/recipients.txt`, and the built UI as `static.tar.gz`, so a Linux node needs no npm. hub.db stays on Litestream; after a failover each epoch writes to its own path `hub/e<N>`, so a stale hub can never overwrite the live replica.
+- **Recovery key**: one extra age key whose private half lives only in 1Password (`op://assistant/agent-hub-recovery-age`). Its public key goes in `recipients.txt`, so the bundle opens even if every node is lost.
+- **Stable name**: a Tailscale Service, `svc:agent-hub` (`https://agent-hub.<tailnet>.ts.net`). The hub that holds the lease runs `tailscale serve --service=svc:agent-hub --https=443 http://127.0.0.1:8790`; nodes (`HUB_URL`) and the phone use that name, so nothing changes for them after a move.
+- **Commands** (need `rclone`, `age`, `aws`, `litestream`, `uv`):
+  - `task hub:kit-install` once per promotable node: R2 creds and the media crypt password from 1Password `op://assistant/agent-hub-promote/*` into the Keychain (Linux: `~/.config/agent-hub/promote.env`, mode 600), creates `~/.config/agent-hub/age.key` and prints its public key for `recipients.txt`.
+  - `task hub:promote` (`-- --dry-run` checks only): take the lease, restore the DB, media and key bundle, start hub + Litestream + replicate (launchd on macOS, `systemd --user` on Linux), serve the Tailscale Service, post to t4.
+  - `task hub:stepdown` on the current hub: stop, last sync, stop serving the service, release the lease.
+  - `task hub:watch`: standby watcher. After `FAILOVER_DOWN_MIN` minutes of the stable name failing and only once the lease has expired, it waits `rank*60 s` plus 0 to 30 s of jitter, checks again and promotes. The conditional lease write means only one node can win.
+
+### One-time setup (admin)
+1. Tailscale admin console, Services: create `svc:agent-hub` (port tcp:443) and approve each promotable node as a host for it. Tailscale Services need tagged devices: tag the promotable nodes (for example `tag:agent-hub`) and add an ACL/grant that lets your devices reach the service. Installed tailscale must be 1.86 or newer (`tailscale serve --service`).
+2. 1Password item `assistant/agent-hub-promote` with `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` (bucket-scoped read+write token) and `MEDIA_CRYPT_PASS`; item `assistant/agent-hub-recovery-age` with a fresh age identity.
+3. On each promotable node: `brew install rclone age` (Linux: package manager), `task hub:kit-install`, add the printed key to `recipients.txt`, commit.
+4. On the hub: set `HUB_FAILOVER=on` in `deploy/failover/failover.local.env` and `services/hub/.env`, `uv sync --extra failover`, run `deploy/failover/service.sh start` to add the replicate job. Then switch each node to `HUB_URL=https://agent-hub.<tailnet>.ts.net` and restart it.
+
+### Failure drill
+1. Planned move: on the hub `task hub:stepdown`; on the target `task hub:promote -- --dry-run`, then `task hub:promote`. Check: `/healthz` on the stable name shows `"writer": true`, the UI loads, a node reconnects, the last message before the move is there, media opens, a root helper request verifies, push arrives.
+2. Fail back the same way.
+3. Hub crash: stop the hub without stepdown. Within 60 s the lease expires; after `FAILOVER_DOWN_MIN` minutes the first watcher in `FAILOVER_ORDER` promotes. Start the old hub again: it sees a higher epoch and answers `503 {"moved": true}` on writes.
+4. Expected loss: about 2 s of DB, up to 60 s of media. `tts/` is a cache and is not copied.
 
 ## Assistant
 
