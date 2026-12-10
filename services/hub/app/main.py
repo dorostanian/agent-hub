@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import sessionmaker
 
 from . import (
+    lease,
     pickup,
     routes_auth,
     routes_hooks,
@@ -118,7 +119,9 @@ async def watchdog(app: FastAPI, every: float = 20) -> None:
                 last[h.name] = info["online"]
 
 
-def create_app(data_dir: str | None = None, static_dir: str | None = None) -> FastAPI:
+def create_app(
+    data_dir: str | None = None, static_dir: str | None = None, lease_store=None
+) -> FastAPI:
     load_dotenv(os.getenv("HUB_ENV_FILE") or None)
     data = Path(data_dir or os.getenv("HUB_DATA_DIR", ROOT / "data")).resolve()
     (data / "media").mkdir(parents=True, exist_ok=True)
@@ -130,13 +133,23 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
     async def lifespan(app: FastAPI):
         migrate(db_url)
         task = asyncio.create_task(watchdog(app))
+        renew = asyncio.create_task(lease.run(lease_state)) if lease_state else None
         yield
         task.cancel()
+        if renew:
+            renew.cancel()
 
     app = FastAPI(title="agent-hub", lifespan=lifespan)
+    # failover (HUB_FAILOVER=on): writes only while this host holds the R2 lease
+    lease_state = None
+    if lease_store is not None or lease.enabled():
+        lease_state = lease.LeaseState(lease_store or lease.S3Store(), lease.holder_name())
+    app.state.lease = lease_state
     # Guard (added last) runs first: host and origin checks, then the PIN lock
     app.add_middleware(PinLock)
     app.add_middleware(Guard)
+    if lease_state:  # outermost: a read-only hub says "moved" before any other check
+        app.add_middleware(lease.LeaseGuard, state=lease_state)
     engine = create_engine(db_url, connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
@@ -186,6 +199,8 @@ def create_app(data_dir: str | None = None, static_dir: str | None = None) -> Fa
                 s.execute(text("SELECT 1"))
         except Exception:
             return JSONResponse({"ok": False}, 503)
+        if app.state.lease is not None:
+            return {"ok": True, "writer": app.state.lease.held}
         return {"ok": True}
 
     # no session: the script holds no secrets, and Guard still limits it to the allowed hosts

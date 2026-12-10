@@ -458,6 +458,14 @@ API: `GET /api/auth/status`, `POST /api/auth/setup`, `/unlock`, `/lock`, `/chang
 
 Cmd/Ctrl+K palette (Tab in it searches all messages of every assistant that is not hidden), Cmd/Ctrl+1..9 switch assistant, Cmd/Ctrl+B hide or show the sidebar on desktop (also the panel icon in the sidebar header, or in the top bar while hidden; kept per device), Cmd/Ctrl+Shift+I interrupt, `/` commands, ArrowUp in an empty composer brings back the last message you sent in that tab (again for older ones, ArrowDown for newer and back to empty) to edit and send as a new message, `?` help, Esc closes panels and collapses the "Needs you" strip above the status line.
 
+## Hub failover (off by default)
+
+Goal: any allowed node can become the hub. Off until `HUB_FAILOVER=on` is set in `services/hub/.env`; with it off nothing below changes the hub.
+
+- **Lease**: one `lease.json` in R2 (`{holder, epoch, expires_at}`), taken and renewed every 15 s with a 60 s TTL using conditional writes, so one host holds it. `services/hub/app/lease.py`.
+- **Read-only guard**: with failover on, a hub without the lease answers `503 {"moved": true}` on every write and on the node stream. `/healthz` adds `"writer": true|false`.
+- Needs `uv sync --extra failover` (boto3) and the `R2_*` values in the hub environment.
+
 ## Assistant
 
 [`assistant/`](assistant/README.md) holds the always-on assistant setup: generic rules plus a gitignored personal file, the tmux session launcher, early compaction, and launchd jobs for mail-watch, check-ins and the morning brief. Setup for a new laptop is in [assistant/README.md](assistant/README.md).

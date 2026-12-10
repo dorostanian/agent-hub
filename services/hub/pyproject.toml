@@ -15,6 +15,10 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+[project.optional-dependencies]
+# hub failover lease in R2 (HUB_FAILOVER=on): uv sync --extra failover
+failover = ["boto3>=1.40"]
+
 [dependency-groups]
 dev = [
     "black>=26.10.1",
