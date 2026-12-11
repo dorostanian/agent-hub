@@ -41,13 +41,13 @@ def from_tailnet(headers: Headers) -> bool:
 
 
 def node_call(path: str, headers: Headers) -> bool:
-    """A node daemon's own call: /api/nodes/<name>/... (not enroll) with a bearer token, no
-    browser and no Funnel. Its node token is the credential (checked in auth), so a node on a
-    tagged device, which has no Tailscale login, still gets in."""
+    """A node daemon's own call: /api/nodes/<name>/... (not enroll) or a /media/ download
+    (photos, voice notes, files) with a bearer token, no browser and no Funnel. Its node token is
+    the credential (checked in auth), so a node on a tagged device, which has no Tailscale login,
+    still gets in."""
     m = NODE_PATH.match(path)
     return bool(
-        m
-        and m.group(2) != "enroll"
+        ((m and m.group(2) != "enroll") or path.startswith("/media/"))
         and headers.get("authorization", "").lower().startswith("bearer ")
         and "sec-fetch-mode" not in headers
         and "tailscale-funnel-request" not in headers
