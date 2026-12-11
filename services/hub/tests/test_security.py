@@ -65,6 +65,31 @@ def test_login_allowlist():
     assert check("GET", h(**via_serve), HOSTS, []) is None  # opt-in
 
 
+def test_node_call_from_tagged_device_skips_login_only_with_node_tokens():
+    logins = ["amin@example.com"]
+    tagged = {"host": "agent-hub.t.ts.net", "x_forwarded_for": "100.64.0.2"}
+    node = h(**tagged, authorization="Bearer tok")
+    path = f"{N}/state"
+    assert check("POST", node, HOSTS, logins, path, node_tokens=True) is None
+    assert check("POST", node, HOSTS, logins, path, node_tokens=False)  # grace: still refused
+    assert check("POST", h(**tagged), HOSTS, logins, path, node_tokens=True)  # no token
+    assert check("POST", node, HOSTS, logins, f"{N}/enroll", node_tokens=True)  # enroll strict
+    assert check("GET", node, HOSTS, logins, "/api/hosts", node_tokens=True)  # not a node route
+    browser = h(**tagged, authorization="Bearer tok", sec_fetch_mode="cors")
+    assert check("POST", browser, HOSTS, logins, path, node_tokens=True)
+    funnel = h(**tagged, authorization="Bearer tok", tailscale_funnel_request="?1")
+    assert check("POST", funnel, HOSTS, logins, path, node_tokens=True)
+
+
+def test_node_call_with_bad_token_still_refused(app, monkeypatch):
+    monkeypatch.setenv("HUB_ALLOWED_LOGINS", "amin@example.com")
+    monkeypatch.setenv("HUB_REQUIRE_NODE_TOKEN", "1")
+    app.state.require_node_token = True
+    with TestClient(app, base_url="http://agent-hub.t.ts.net") as c:
+        bad = {"X-Forwarded-For": "100.64.0.2", "Authorization": "Bearer wrong"}
+        assert c.post(f"{N}/state", json={}, headers=bad).status_code in (401, 403)
+
+
 def test_login_allowlist_env(app, monkeypatch):
     monkeypatch.setenv("HUB_ALLOWED_LOGINS", "amin@example.com")
     with TestClient(app, base_url="http://127.0.0.1:8790") as c:

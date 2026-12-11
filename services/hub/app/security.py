@@ -13,6 +13,8 @@ import os
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 
+from .auth import NODE_PATH
+
 log = logging.getLogger("agent-hub.security")
 DEFAULT_HOSTS = "localhost,127.0.0.1,*.ts.net"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -38,11 +40,33 @@ def from_tailnet(headers: Headers) -> bool:
     return bool(headers.get("tailscale-user-login")) or "x-forwarded-for" not in headers
 
 
-def check(method: str, headers: Headers, hosts: list[str], logins: list[str]) -> str | None:
-    """Return why the request is refused, or None."""
+def node_call(path: str, headers: Headers) -> bool:
+    """A node daemon's own call: /api/nodes/<name>/... (not enroll) with a bearer token, no
+    browser and no Funnel. Its node token is the credential (checked in auth), so a node on a
+    tagged device, which has no Tailscale login, still gets in."""
+    m = NODE_PATH.match(path)
+    return bool(
+        m
+        and m.group(2) != "enroll"
+        and headers.get("authorization", "").lower().startswith("bearer ")
+        and "sec-fetch-mode" not in headers
+        and "tailscale-funnel-request" not in headers
+    )
+
+
+def check(
+    method: str,
+    headers: Headers,
+    hosts: list[str],
+    logins: list[str],
+    path: str = "",
+    node_tokens: bool = False,
+) -> str | None:
+    """Return why the request is refused, or None. With node_tokens (HUB_REQUIRE_NODE_TOKEN on),
+    node calls skip the login allowlist."""
     if not host_ok(headers.get("host", ""), hosts):
         return "host not allowed"
-    if logins:
+    if logins and not (node_tokens and node_call(path, headers)):
         login = (headers.get("tailscale-user-login") or "").lower()
         proxied = "x-forwarded-for" in headers or login
         if proxied and login not in logins:
@@ -66,12 +90,16 @@ class Guard:
         self.hosts = split(hosts if hosts is not None else os.getenv("HUB_ALLOWED_HOSTS", ""))
         self.hosts = self.hosts or split(DEFAULT_HOSTS)
         self.logins = split(logins if logins is not None else os.getenv("HUB_ALLOWED_LOGINS", ""))
+        flag = os.getenv("HUB_REQUIRE_NODE_TOKEN", "").lower()
+        self.node_tokens = flag in ("1", "true", "yes", "on")
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         headers = Headers(scope=scope)
-        reason = check(scope["method"], headers, self.hosts, self.logins)
+        reason = check(
+            scope["method"], headers, self.hosts, self.logins, scope["path"], self.node_tokens
+        )
         if reason:
             log.warning("refused %s %s: %s", scope["method"], scope["path"], reason)
             return await PlainTextResponse(reason, 403)(scope, receive, send)
