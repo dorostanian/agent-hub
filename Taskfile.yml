@@ -51,7 +51,7 @@ tasks:
     cmd: deploy/failover/promote.sh {{.CLI_ARGS}}
 
   hub:stepdown:
-    desc: Hand the hub off (on the current hub): stop, last sync to R2, release the lease
+    desc: "Hand the hub off (on the current hub): stop, last sync to R2, release the lease"
     cmd: deploy/failover/stepdown.sh
 
   hub:kit-install:

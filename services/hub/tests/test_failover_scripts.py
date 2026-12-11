@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -27,7 +28,11 @@ def test_allow_list_limits_and_deny_wins():
     assert not promotable("t", FAILOVER_ALLOW="t")
 
 
-def test_every_script_refuses_while_off():
+def test_every_script_refuses_while_off(tmp_path):
+    # a copy without failover.local.env: on a live hub that file says on, and the real
+    # promote.sh would run
+    fo = tmp_path / "deploy" / "failover"
+    shutil.copytree(FO, fo, ignore=shutil.ignore_patterns("failover.local.env"))
     for name in ("promote.sh", "stepdown.sh", "replicate.sh", "watch.sh"):
-        r = sh(f'"{FO}/{name}"')
+        r = sh(f'"{fo}/{name}"')
         assert r.returncode == 1 and "HUB_FAILOVER is off" in r.stderr, name
