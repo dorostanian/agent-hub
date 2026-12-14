@@ -643,6 +643,45 @@ def test_notify_uploads_files_after_the_message(tmp_path, monkeypatch):
     assert sent == []  # nothing sent when a file is missing or too large
 
 
+def test_notify_blocked_file_read_does_not_freeze_the_node(tmp_path, monkeypatch):
+    """A read that never returns (macOS privacy prompt on ~/Documents, a cloud file that is not
+    downloaded; here a FIFO with no writer) times out with an error while the loop keeps running."""
+    from fastapi import HTTPException
+
+    from node.main import NotifyIn
+
+    sent = []
+    fifo = tmp_path / "blocked.pdf"
+    os.mkfifo(fifo)
+    monkeypatch.setattr("pathlib.Path.is_file", lambda self: True)
+    monkeypatch.setattr("node.main.FILE_READ_SECONDS", 0.3)
+    node = node_with(tmp_path, lambda req: sent.append(req) or httpx.Response(200, json={}))
+
+    async def run():
+        ticks = 0
+
+        async def ticker():
+            nonlocal ticks
+            while True:
+                ticks += 1
+                await asyncio.sleep(0.05)
+
+        t = asyncio.create_task(ticker())
+        try:
+            with pytest.raises(HTTPException) as e:
+                await node.notify(NotifyIn(html="x", files=[str(fifo)]))
+        finally:
+            t.cancel()
+            # release the stuck read so the test's thread ends
+            os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        return e.value, ticks
+
+    err, ticks = asyncio.run(asyncio.wait_for(run(), 5))
+    assert err.status_code == 504 and "blocked.pdf" in err.detail
+    assert ticks >= 3  # the event loop kept running during the read
+    assert sent == []  # no message without its file
+
+
 def test_hub_notify_refuses_plain_questions():
     notify = load_script("hub-notify")
     with pytest.raises(SystemExit):

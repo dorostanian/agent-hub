@@ -79,6 +79,9 @@ SYSTEM_SECONDS = 30
 USAGE_STATS_SECONDS = 600  # transcript scan for usage_stats, reused between pushes
 # hub-notify --file: the hub's limit, checked here before anything is sent
 MAX_FILE_BYTES = 25 * 1024 * 1024
+# a --file read that takes longer gives up: it runs off the event loop, since a read can hang
+# (macOS privacy prompt on ~/Documents, a cloud file not downloaded) and froze the node
+FILE_READ_SECONDS = 60
 # the pane is checked for a usage limit (backup account switch) this often
 ACCOUNT_SECONDS = 10
 # connector health (MCP servers, CLIs, connectors file) is checked and sent this often
@@ -321,6 +324,15 @@ def expired(p: dict, now: datetime | None = None) -> bool:
     if sent.tzinfo is None:
         sent = sent.replace(tzinfo=UTC)
     return (now or datetime.now(UTC)) - sent > timedelta(seconds=ttl)
+
+
+def read_upload(path: Path) -> bytes:
+    """A hub-notify --file, checked and read whole; blocking, so run it in a thread."""
+    if not path.is_file():
+        raise HTTPException(400, f"not a file: {path}")
+    if path.stat().st_size > MAX_FILE_BYTES:
+        raise HTTPException(413, f"{path.name} is larger than 25 MB")
+    return path.read_bytes()
 
 
 async def sse_lines(r: httpx.Response):
@@ -1967,22 +1979,30 @@ class Node:
 
     async def notify(self, body: NotifyIn) -> dict:
         paths = [Path(f) for f in body.files]
+        datas = []
         for path in paths:
-            if not path.is_file():
-                raise HTTPException(400, f"not a file: {path}")
-            if path.stat().st_size > MAX_FILE_BYTES:
-                raise HTTPException(413, f"{path.name} is larger than 25 MB")
+            try:
+                datas.append(
+                    await asyncio.wait_for(asyncio.to_thread(read_upload, path), FILE_READ_SECONDS)
+                )
+            except TimeoutError:
+                raise HTTPException(
+                    504,
+                    f"{path.name}: no read in {FILE_READ_SECONDS:g} s (macOS privacy for its "
+                    "folder, or a cloud file not downloaded?); copy it to /tmp and send that",
+                ) from None
+            except OSError as e:
+                raise HTTPException(400, f"{path.name}: cannot read: {e}") from None
         r = await self.client.post("/messages", json=body.model_dump(exclude={"voice", "files"}))
         if r.is_error:
             raise HTTPException(r.status_code, r.text)
         m = r.json()
         checklist = m.get("checklist", [])
-        for path in paths:
+        for path, data in zip(paths, datas, strict=True):
             ctype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            with path.open("rb") as f:
-                r = await self.client.post(
-                    f"/messages/{m['id']}/files", files={"file": (path.name, f, ctype)}, timeout=120
-                )
+            r = await self.client.post(
+                f"/messages/{m['id']}/files", files={"file": (path.name, data, ctype)}, timeout=120
+            )
             if r.is_error:
                 raise HTTPException(r.status_code, r.text)
             m = {**r.json(), "checklist": checklist}
