@@ -232,7 +232,7 @@ newest one. The transcript is `session-state/<id>/events.jsonl`; the node reads 
 compacting or idle state and the model and effort in use from it.
 
 Models and effort (**Settings → Assistants → (Copilot host) → Effort**): a Copilot model picker
-per row, with the 31 model ids the Copilot CLI `/model` picker lists (the same ids as the
+per row, with the 33 model ids the Copilot CLI `/model` picker lists (the same ids as the
 hub's list in `services/node/node/copilot.py`), plus the effort levels. Defaults: Sonnet 5.5 / low for the
 main session, Opus 5.5 / xhigh for subagents. The main model and level are launch flags, so a
 change there resumes the conversation with the new flags (the current turn stops). The

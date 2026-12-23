@@ -137,6 +137,8 @@ def test_claude_models_saved_queued_and_kept_next_to_codex(client):
     assert both["claude"] == models and both["codex"] == codex
     partial = client.put(url(), json={"claude": {"main": "claude-fable-5-1"}}).json()
     assert partial["claude"] == {"main": "claude-fable-5-1", "agents": "default"}
+    newest = {"main": "claude-opus-5-6", "agents": "claude-opus-5-6"}
+    assert client.put(url(), json={"claude": newest}).json()["claude"] == newest
     assert client.put(url(), json={"claude": {"main": "gpt-6-luna"}}).status_code == 422
 
 
@@ -211,6 +213,7 @@ COPILOT_IDS = [
     "claude-fable-5.2",
     "claude-fable-5.1",
     "claude-fable-5",
+    "claude-opus-5.6",
     "claude-opus-5.5",
     "claude-opus-5",
     "claude-opus-4.8",

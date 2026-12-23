@@ -153,6 +153,15 @@ def test_claude_models_ignore_unknown_ids(tmp_path, sent):
     assert not [t for _, t in sent if "model" in t]
 
 
+def test_claude_opus_5_6_switches_main_and_maps_to_the_opus_alias(tmp_path, sent, monkeypatch):
+    monkeypatch.setattr(tmux, "confirm_model_switch", lambda target: False)
+    node = make_node(tmp_path)
+    claude = {"main": "claude-opus-5-6", "agents": "claude-opus-5-6"}
+    asyncio.run(node.handle({"cmd": "effort", "main": "low", "agents": "xhigh", "claude": claude}))
+    typed = [t for _, t in sent if "model" in t]
+    assert typed == ["/model claude-opus-5-6", "[web] [model] agents opus"]
+
+
 def test_model_switch_keeps_saved_default_model(tmp_path, monkeypatch):
     """`/model` saves the model as the default for new sessions; the node puts it back."""
     path = tmp_path / "settings.json"
